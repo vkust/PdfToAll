@@ -105,12 +105,17 @@ jobs:
         working-directory: desktop
         run: npm run build
 
+      - name: Stage installers flat
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path desktop-installers | Out-Null
+          Copy-Item desktop/src-tauri/target/release/bundle/nsis/*.exe desktop-installers\
+          Copy-Item desktop/src-tauri/target/release/bundle/msi/*.msi desktop-installers\
+
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-package
-          path: |
-            desktop/src-tauri/target/release/bundle/nsis/*.exe
-            desktop/src-tauri/target/release/bundle/msi/*.msi
+          path: desktop-installers/*
           if-no-files-found: error
 
   publish:
