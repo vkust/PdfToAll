@@ -16,9 +16,8 @@ PdfToAll. Читай целиком перед первой правкой: зд
 (FastAPI), десктоп-оболочка планируется на Tauri. Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.3`; релиз v0.1.2 опубликован с `.deb` (~56,6 МБ), `.rpm` (~56,8 МБ), `.tar.gz` (~55,6 МБ),
-windows `.zip` (~40,2 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.2 остаются в истории. Версия 0.1.3 (API-задания,
-пакетный CLI, очистка temp) готовится к публикации тем же workflow.
+Текущая версия `0.1.3`; релиз v0.1.3 опубликован с `.deb` (~56,7 МБ), `.rpm` (~56,8 МБ), `.tar.gz` (~55,6 МБ),
+windows `.zip` (~40,2 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.2 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -71,6 +70,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.2 (тег `v0.1.2`, коммит `352a0c9`): release workflow зелёный (`windows`, `linux`, `publish`),
   ассеты опубликованы; локально `build-windows.ps1` в чистой venv дал zip 38,25 МБ и прошёл смоук-тест `convert`;
   `-e auto` на скане выбрал docling и выдал русский текст
+- Релиз v0.1.3 (тег `v0.1.3`, коммит `488daec`): release workflow зелёный (`windows`, `linux`, `publish`),
+  ассеты опубликованы; локальная сборка Windows zip 38,26 МБ в чистой venv, смоук `convert` прошёл; 68 тестов
+  passed, 1 skipped
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -327,8 +329,8 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
    Версия 0.1.2 опубликована тегом `v0.1.2`, release workflow зелёный.
 3. **[сделано]** API и CLI под оболочку: очистка temp и threadpool в API, `/jobs` с прогрессом/отменой/zip,
    `JobManager` в `jobs.py`, пакетный CLI с каталогами/`--progress`/continue-on-error, `convert(progress, cancel)`.
-   Покрыто `tests/test_jobs.py`, `tests/test_cli_batch.py`, `tests/test_api.py`. Версия 0.1.3 — осталось
-   опубликовать тегом `v0.1.3`.
+   Покрыто `tests/test_jobs.py`, `tests/test_cli_batch.py`, `tests/test_api.py`. Версия 0.1.3 опубликована тегом
+   `v0.1.3`, release workflow зелёный.
 4. Tauri-оболочка: drag&drop, пакетный режим, предпросмотр (pdf.js, docxjs, SheetJS), локальный API уже есть
    (включая `/jobs` с прогрессом и отменой)
 5. Сборка: тексты лицензий сторонних библиотек внутри пакетов, версия в одном месте (дефект 11), MSI, подпись
