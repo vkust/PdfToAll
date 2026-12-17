@@ -10,6 +10,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.pdfencrypt import StandardEncryption
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
@@ -199,6 +200,39 @@ def header_footer_pdf(tmp_path_factory) -> str:
 @pytest.fixture(scope="session")
 def encrypted_pdf(tmp_path_factory) -> str:
     return build_encrypted_pdf(str(tmp_path_factory.mktemp("encrypted") / "encrypted.pdf"))
+
+
+def build_two_column_pdf(path: str) -> str:
+    c = canvas.Canvas(path, pagesize=A4)
+    left = [
+        "Field researchers visited northern stations during the autumn survey. Each team recorded temperature, "
+        "rainfall and soil moisture at fixed plots across the valley.",
+        "Local coordinators reported that access roads remained open throughout the month and all measurements "
+        "were completed before the deadline.",
+    ]
+    right = [
+        "Retail managers along the coast reported steady demand for household goods. Grocery sales grew slightly "
+        "while seasonal clothing remained flat in most towns.",
+        "Distributors expect shipping costs to stabilise next quarter and several stores plan to expand online "
+        "ordering with pickup lockers near busy routes.",
+    ]
+    for x, heading, paragraphs in ((56, "Field Notes: Northern Survey", left), (312, "Market Notes: Coastal Panel", right)):
+        c.setFont("Helvetica-Bold", 12.5)
+        c.drawString(x, 780, heading)
+        c.setFont("Helvetica", 9.5)
+        y = 758
+        for paragraph in paragraphs:
+            for line in simpleSplit(paragraph, "Helvetica", 9.5, 230):
+                c.drawString(x, y, line)
+                y -= 13.2
+            y -= 7
+    c.save()
+    return path
+
+
+@pytest.fixture(scope="session")
+def two_column_pdf(tmp_path_factory) -> str:
+    return build_two_column_pdf(str(tmp_path_factory.mktemp("two-col") / "two-column.pdf"))
 
 
 @pytest.fixture(scope="session")

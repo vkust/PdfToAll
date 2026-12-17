@@ -191,11 +191,20 @@ def test_marker_builder_missing_page_bbox_falls_back_to_actual_size():
 
 def test_resolve_engine_auto_routes_via_detect(monkeypatch):
     convert_mod = importlib.import_module("pdftoall.convert")
-    monkeypatch.setattr(convert_mod, "detect", lambda src: {"scanned": False, "recommended_engine": "docling"})
+    monkeypatch.setattr(
+        convert_mod, "detect", lambda src: {"scanned": False, "multi_column": False, "recommended_engine": "native"}
+    )
     assert resolve_engine("auto", "text.pdf") == "native"
 
-    monkeypatch.setattr(convert_mod, "detect", lambda src: {"scanned": True, "recommended_engine": "docling"})
+    monkeypatch.setattr(
+        convert_mod, "detect", lambda src: {"scanned": True, "multi_column": False, "recommended_engine": "marker"}
+    )
     monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": True, "marker": True})
+    assert resolve_engine("auto", "scan.pdf") == "marker"
+
+    monkeypatch.setattr(
+        convert_mod, "detect", lambda src: {"scanned": True, "multi_column": False, "recommended_engine": "docling"}
+    )
     assert resolve_engine("auto", "scan.pdf") == "docling"
 
     monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": False, "marker": True})
@@ -204,6 +213,23 @@ def test_resolve_engine_auto_routes_via_detect(monkeypatch):
     monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": False, "marker": False})
     with pytest.raises(EngineError, match="no OCR engine is installed"):
         resolve_engine("auto", "scan.pdf")
+
+
+def test_detect_multicolumn_and_auto_routes(two_column_pdf, sample_pdf, monkeypatch):
+    from pdftoall.convert import detect
+
+    info = detect(two_column_pdf)
+    assert info["multi_column"] is True
+    assert info["scanned"] is False
+    assert info["recommended_engine"] == "docling"
+    assert detect(sample_pdf)["multi_column"] is False
+
+    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": True, "marker": True})
+    assert resolve_engine("auto", two_column_pdf) == "docling"
+    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": False, "marker": True})
+    assert resolve_engine("auto", two_column_pdf) == "marker"
+    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": False, "marker": False})
+    assert resolve_engine("auto", two_column_pdf) == "native"
 
 
 def test_parse_auto_on_digital_pdf_uses_native(sample_pdf):

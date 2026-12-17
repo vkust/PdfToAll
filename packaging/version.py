@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 INIT = ROOT / "src" / "pdftoall" / "__init__.py"
 PYPROJECT = ROOT / "pyproject.toml"
 CARGO = ROOT / "desktop" / "src-tauri" / "Cargo.toml"
+CARGO_LOCK = ROOT / "desktop" / "src-tauri" / "Cargo.lock"
 TAURI_CONF = ROOT / "desktop" / "src-tauri" / "tauri.conf.json"
 MANPAGE = ROOT / "packaging" / "pdftoall.1"
 PACKAGE_JSON = ROOT / "desktop" / "package.json"
@@ -37,6 +38,16 @@ def cargo_version() -> str | None:
     return match.group(1) if match else None
 
 
+def cargo_lock_version() -> str | None:
+    if not CARGO_LOCK.exists():
+        return None
+    match = re.search(
+        r'(?ms)^name = "pdftoall-desktop"\s*$.*?^version = "([^"]+)"',
+        CARGO_LOCK.read_text(encoding="utf-8"),
+    )
+    return match.group(1) if match else None
+
+
 def write_cargo(version: str) -> None:
     text = CARGO.read_text(encoding="utf-8")
     new, count = re.subn(
@@ -48,6 +59,16 @@ def write_cargo(version: str) -> None:
     if count != 1:
         raise SystemExit(f"cannot find [package] version in {CARGO}")
     CARGO.write_text(new, encoding="utf-8")
+    if CARGO_LOCK.exists():
+        lock_text = CARGO_LOCK.read_text(encoding="utf-8")
+        lock_new, lock_count = re.subn(
+            r'(?ms)(^name = "pdftoall-desktop"\s*$.*?^version = ")[^"]+(")',
+            rf"\g<1>{version}\g<2>",
+            lock_text,
+            count=1,
+        )
+        if lock_count == 1:
+            CARGO_LOCK.write_text(lock_new, encoding="utf-8")
 
 
 def check(expected: str | None = None) -> list[str]:
@@ -57,6 +78,8 @@ def check(expected: str | None = None) -> list[str]:
         errors.append(f"tag/expected version '{expected}' != canonical '{version}'")
     if cargo_version() != version:
         errors.append(f"Cargo.toml version '{cargo_version()}' != canonical '{version}'")
+    if cargo_lock_version() is not None and cargo_lock_version() != version:
+        errors.append(f"Cargo.lock pdftoall-desktop version '{cargo_lock_version()}' != canonical '{version}'")
     pyproject = PYPROJECT.read_text(encoding="utf-8")
     project_block = pyproject.split("[project]", 1)[1].split("\n[", 1)[0] if "[project]" in pyproject else ""
     if re.search(r'^version\s*=', project_block, re.MULTILINE):

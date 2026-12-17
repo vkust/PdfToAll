@@ -1,0 +1,233 @@
+{
+  "documents": [
+    {
+      "id": "digital_report",
+      "file": "01_digital_report.pdf",
+      "kind": [
+        "digital",
+        "english",
+        "table"
+      ],
+      "text": "Annual Service Report\nPrepared by the service team. All figures are preliminary and unaudited.\n1. Overview\nThe service team handled 18 400 requests this quarter. Response time improved to 2.4 hours across all regions. No critical incidents were recorded during the period.\n2. Key actions\nReplace the intake form with a shorter online version.\nAdd weekly quality checks for the support queue.\nPublish the escalation guide for regional managers.\n3. Service desk by region\nRegion Requests Answered Rate\nNorth 6 200 5 828 94%\nSouth 4 800 4 368 91%\nEast 7 400 6 808 92%\n4. Next steps\nThe team will keep the weekly review cadence and update the regional handbook before the next quarter.",
+      "tables": [
+        [
+          [
+            "Region",
+            "Requests",
+            "Answered",
+            "Rate"
+          ],
+          [
+            "North",
+            "6 200",
+            "5 828",
+            "94%"
+          ],
+          [
+            "South",
+            "4 800",
+            "4 368",
+            "91%"
+          ],
+          [
+            "East",
+            "7 400",
+            "6 808",
+            "92%"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "two_column",
+      "file": "02_two_column.pdf",
+      "kind": [
+        "digital",
+        "english",
+        "two_column"
+      ],
+      "text": "Field Notes: Northern Survey\nField researchers visited twelve northern stations during the autumn survey. Each team recorded temperature, rainfall and soil moisture at fixed plots. Early readings suggest a wetter season than last year.\nLocal coordinators reported that access roads remained open throughout the month. Two stations were rescheduled after heavy fog, but all measurements were completed before the deadline.\nMarket Notes: Coastal Panel\nRetail managers along the coast reported steady demand for household goods. Grocery sales grew slightly while seasonal clothing remained flat. Discount campaigns lifted weekend traffic in smaller towns.\nDistributors expect shipping costs to stabilise next quarter. Several stores plan to expand online ordering and add pickup lockers near busy routes.",
+      "tables": []
+    },
+    {
+      "id": "tables",
+      "file": "03_tables.pdf",
+      "kind": [
+        "digital",
+        "english",
+        "tables"
+      ],
+      "text": "Financial Tables\nThe two tables below summarise revenue by quarter and the regional pipeline.\nQuarter Revenue Costs Margin\nQ1 120 000 84 000 30%\nQ2 132 500 90 100 32%\nQ3 141 000 95 200 32%\nQ4 158 400 104 500 34%\nThe second table lists open deals by region.\nRegion Open deals Value\nEMEA 14 2.8M\nAPAC 9 1.7M\nAmericas 17 3.4M",
+      "tables": [
+        [
+          [
+            "Quarter",
+            "Revenue",
+            "Costs",
+            "Margin"
+          ],
+          [
+            "Q1",
+            "120 000",
+            "84 000",
+            "30%"
+          ],
+          [
+            "Q2",
+            "132 500",
+            "90 100",
+            "32%"
+          ],
+          [
+            "Q3",
+            "141 000",
+            "95 200",
+            "32%"
+          ],
+          [
+            "Q4",
+            "158 400",
+            "104 500",
+            "34%"
+          ]
+        ],
+        [
+          [
+            "Region",
+            "Open deals",
+            "Value"
+          ],
+          [
+            "EMEA",
+            "14",
+            "2.8M"
+          ],
+          [
+            "APAC",
+            "9",
+            "1.7M"
+          ],
+          [
+            "Americas",
+            "17",
+            "3.4M"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "cyrillic_digital",
+      "file": "04_cyrillic_digital.pdf",
+      "kind": [
+        "digital",
+        "cyrillic",
+        "table"
+      ],
+      "text": "Отчёт о работе сервиса\nСервис обработал 12 480 обращений за квартал. Среднее время ответа сократилось до 2,4 часа. Критических сбоев не зафиксировано.\nОсновные показатели\nРегион Обращений Решено Доля\nМосква 4 200 3 990 95%\nСевер 2 800 2 604 93%\nВосток 3 100 2 883 93%",
+      "tables": [
+        [
+          [
+            "Регион",
+            "Обращений",
+            "Решено",
+            "Доля"
+          ],
+          [
+            "Москва",
+            "4 200",
+            "3 990",
+            "95%"
+          ],
+          [
+            "Север",
+            "2 800",
+            "2 604",
+            "93%"
+          ],
+          [
+            "Восток",
+            "3 100",
+            "2 883",
+            "93%"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "scan_cyrillic",
+      "file": "05_scan_cyrillic.pdf",
+      "kind": [
+        "scan",
+        "cyrillic",
+        "table"
+      ],
+      "text": "Отчёт о работе сервиса\nСервис обработал 12 480 обращений за квартал. Среднее время ответа сократилось до 2,4 часа. Критических сбоев не зафиксировано.\nОсновные показатели\nРегион Обращений Решено Доля\nМосква 4 200 3 990 95%\nСевер 2 800 2 604 93%\nВосток 3 100 2 883 93%",
+      "tables": [
+        [
+          [
+            "Регион",
+            "Обращений",
+            "Решено",
+            "Доля"
+          ],
+          [
+            "Москва",
+            "4 200",
+            "3 990",
+            "95%"
+          ],
+          [
+            "Север",
+            "2 800",
+            "2 604",
+            "93%"
+          ],
+          [
+            "Восток",
+            "3 100",
+            "2 883",
+            "93%"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "scan_english",
+      "file": "06_scan_english.pdf",
+      "kind": [
+        "scan",
+        "english",
+        "table"
+      ],
+      "text": "Annual Service Report\nPrepared by the service team. All figures are preliminary and unaudited.\n1. Overview\nThe service team handled 18 400 requests this quarter. Response time improved to 2.4 hours across all regions. No critical incidents were recorded during the period.\n2. Key actions\nReplace the intake form with a shorter online version.\nAdd weekly quality checks for the support queue.\nPublish the escalation guide for regional managers.\n3. Service desk by region\nRegion Requests Answered Rate\nNorth 6 200 5 828 94%\nSouth 4 800 4 368 91%\nEast 7 400 6 808 92%",
+      "tables": [
+        [
+          [
+            "Region",
+            "Requests",
+            "Answered",
+            "Rate"
+          ],
+          [
+            "North",
+            "6 200",
+            "5 828",
+            "94%"
+          ],
+          [
+            "South",
+            "4 800",
+            "4 368",
+            "91%"
+          ],
+          [
+            "East",
+            "7 400",
+            "6 808",
+            "92%"
+          ]
+        ]
+      ]
+    }
+  ]
+}

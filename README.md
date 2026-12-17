@@ -12,7 +12,7 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.5 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
+**Статус:** v0.1.6 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
 списки, колонтитулы и ошибки на битых PDF. Адаптеры нейродвижков (docling, marker) сохраняют геометрию, заголовки,
 списки и таблицы; docling использует EasyOCR для русского/английского, есть `--engine auto` по `detect()`.
 CLI умеет пакетный режим (файлы/каталоги) и команду `pdftoall serve` (локальный API входит в Windows/Linux
@@ -38,18 +38,18 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.5_amd64.deb
+sudo dpkg -i pdftoall_0.1.6_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.5-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.6-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.5-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.6-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.5-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
+Windows: распаковать `pdftoall-0.1.6-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
 (внутри `pdftoall.exe serve` для локального API и `THIRD_PARTY_LICENSES.txt`). Десктоп-оболочка: установщики
-`PdfToAll_0.1.5_x64-setup.exe` (NSIS) и `PdfToAll_0.1.5_x64_en-US.msi`. Для конвертации ей нужен запущенный
+`PdfToAll_0.1.6_x64-setup.exe` (NSIS) и `PdfToAll_0.1.6_x64_en-US.msi`. Для конвертации ей нужен запущенный
 локальный API: `pdftoall serve --port 8765` (входит в сборки Windows/Linux) или
 `uvicorn pdftoall.api:app --port 8765` (в Python-установке с `.[api]`).
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
@@ -159,12 +159,15 @@ npm run build     # NSIS + MSI в desktop/src-tauri/target/release/bundle/
 ## План
 
 - [x] native-движок + три рендерера + CLI + локальный API + тесты
+- [x] `--engine auto`: `detect()` выбирает native / docling (две колонки) / marker (сканы)
+- [x] бенчмарк качества и скорости на воспроизводимом корпусе (`benchmarks/corpus`, `docs/benchmark.md`)
+- [x] десктоп-оболочка Tauri 2 (drag&drop, пакетный режим, предпросмотр, NSIS/MSI)
 - [ ] извлечение и размещение изображений
-- [ ] docling по умолчанию для сложных макетов (авто-роутинг по `detect()`)
-- [ ] бенчмарк качества против LibreOffice/Stirling на публичном корпусе PDF
-- [ ] десктоп-оболочка на Tauri (drag & drop, предпросмотр «до/после» через pdf.js/docxjs/SheetJS, пакетный режим)
-- [ ] OCR для сканов без GPU
-- [ ] подписанные инсталляторы для Windows/macOS/Linux
+- [ ] публичный корпус PDF и сравнение с LibreOffice/Stirling
+- [ ] расширение правил авто-роутинга по публичному корпусу
+- [ ] упаковка API как sidecar внутрь установщика Tauri (сейчас `pdftoall serve` запускается рядом)
+- [ ] OCR-качество на корпусе сканов разных языков
+- [ ] подпись сборок (Authenticode/GPG), macOS dmg, arm64
 
 ## Лицензия
 

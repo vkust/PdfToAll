@@ -262,13 +262,74 @@ def convert_with_libreoffice(src: str, fmt: str, out_dir: str | None = None) -> 
     return target
 
 
+def _has_multi_column_layout(path: str, doc: Document) -> bool:
+    """Detect a central gutter on enough text rows to call the page two-column.
+
+    A row qualifies when it has words on both sides of the page centre with no
+    word crossing the centre and a visible gap (>=4% of page width). Words inside
+    detected tables are ignored so table rows do not look like columns.
+    """
+    table_boxes = [
+        [block.bbox for block in page.blocks if block.kind == "table" and block.bbox]
+        for page in doc.pages
+    ]
+    try:
+        import pdfplumber
+
+        with pdfplumber.open(path) as pdf:
+            for index, page in enumerate(pdf.pages):
+                width = float(page.width)
+                if width <= 0:
+                    continue
+                center = width / 2
+                boxes = table_boxes[index] if index < len(table_boxes) else []
+                words = page.extract_words(x_tolerance=1.5, y_tolerance=2, keep_blank_chars=False)
+                filtered = []
+                for word in words:
+                    cx = (word["x0"] + word["x1"]) / 2
+                    cy = (word["top"] + word["bottom"]) / 2
+                    if any(box[0] - 1 <= cx <= box[2] + 1 and box[1] - 1 <= cy <= box[3] + 1 for box in boxes):
+                        continue
+                    filtered.append(word)
+                rows: list[dict] = []
+                for word in sorted(filtered, key=lambda item: ((item["top"] + item["bottom"]) / 2, item["x0"])):
+                    cy = (word["top"] + word["bottom"]) / 2
+                    if rows and abs(rows[-1]["cy"] - cy) <= 3.0:
+                        rows[-1]["words"].append(word)
+                    else:
+                        rows.append({"cy": cy, "words": [word]})
+                total_rows = 0
+                qualifying = 0
+                for row in rows:
+                    row_words = sorted(row["words"], key=lambda item: item["x0"])
+                    if len(row_words) < 4:
+                        continue
+                    total_rows += 1
+                    crossing = any(w["x0"] < center - 1 and w["x1"] > center + 1 for w in row_words)
+                    left = [w for w in row_words if w["x1"] <= center - 0.025 * width]
+                    right = [w for w in row_words if w["x0"] >= center + 0.025 * width]
+                    if crossing or len(left) < 2 or len(right) < 2:
+                        continue
+                    gap = right[0]["x0"] - left[-1]["x1"]
+                    if gap >= 0.04 * width:
+                        qualifying += 1
+                if qualifying >= 5 and qualifying >= 0.6 * max(1, total_rows):
+                    return True
+    except Exception:
+        return False
+    return False
+
+
 def detect(path: str) -> dict:
-    """Cheap pre-flight: is this a scan (needs OCR) or born-digital?"""
+    """Cheap pre-flight: scan (needs OCR), multi-column layout or simple digital PDF."""
     doc = parse(path, engine="native")
+    multi_column = False if doc.scanned else _has_multi_column_layout(path, doc)
+    recommended = "marker" if doc.scanned else ("docling" if multi_column else "native")
     return {
         "pages": doc.page_count,
         "chars": doc.char_count,
         "tables": len(doc.tables),
         "scanned": doc.scanned,
-        "recommended_engine": "docling" if doc.scanned else "native",
+        "multi_column": multi_column,
+        "recommended_engine": recommended,
     }

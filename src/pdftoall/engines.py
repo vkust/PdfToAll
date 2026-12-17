@@ -59,23 +59,29 @@ def get_engine(name: str) -> EngineInfo:
 
 
 def resolve_engine(name: str, src: str) -> str:
-    """Resolve `auto` via the native scan detector; never guesses silently on a scan."""
+    """Resolve `auto` via detect(): native for simple digital PDFs, docling/marker for
+    multi-column digital layouts, marker (fallback docling) for scans. Never silently
+    returns an empty native result for a scan when no OCR engine is installed."""
     if name != "auto":
         return name
     from .convert import detect  # local import: convert imports this module
 
     info = detect(src)
-    if not info.get("scanned"):
+    scanned = bool(info.get("scanned"))
+    multi_column = bool(info.get("multi_column"))
+    if not scanned and not multi_column:
         return "native"
     available = available_engines()
-    preferred = info.get("recommended_engine") or "docling"
+    preferred = info.get("recommended_engine") or ("marker" if scanned else "docling")
     for candidate in (preferred, "marker", "docling"):
         if available.get(candidate):
             return candidate
-    raise EngineError(
-        "scanned PDF detected, but no OCR engine is installed; "
-        "install pdftoall[docling] or pdftoall[marker]"
-    )
+    if scanned:
+        raise EngineError(
+            "scanned PDF detected, but no OCR engine is installed; "
+            "install pdftoall[docling] or pdftoall[marker]"
+        )
+    return "native"
 
 
 # ---------------------------------------------------------------- native

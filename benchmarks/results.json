@@ -1,0 +1,421 @@
+{
+  "generated_at": "2026-12-17T19:20:33+00:00",
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "versions": {
+      "pdftoall": "0.1.6",
+      "docling": "2.159.1",
+      "marker-pdf": "2.2.1",
+      "easyocr": "1.7.2"
+    }
+  },
+  "warmup_seconds": {
+    "native": 0.253,
+    "docling": 38.306,
+    "marker": 7.414
+  },
+  "documents": [
+    {
+      "id": "digital_report",
+      "file": "01_digital_report.pdf",
+      "kind": [
+        "digital",
+        "english",
+        "table"
+      ]
+    },
+    {
+      "id": "two_column",
+      "file": "02_two_column.pdf",
+      "kind": [
+        "digital",
+        "english",
+        "two_column"
+      ]
+    },
+    {
+      "id": "tables",
+      "file": "03_tables.pdf",
+      "kind": [
+        "digital",
+        "english",
+        "tables"
+      ]
+    },
+    {
+      "id": "cyrillic_digital",
+      "file": "04_cyrillic_digital.pdf",
+      "kind": [
+        "digital",
+        "cyrillic",
+        "table"
+      ]
+    },
+    {
+      "id": "scan_cyrillic",
+      "file": "05_scan_cyrillic.pdf",
+      "kind": [
+        "scan",
+        "cyrillic",
+        "table"
+      ]
+    },
+    {
+      "id": "scan_english",
+      "file": "06_scan_english.pdf",
+      "kind": [
+        "scan",
+        "english",
+        "table"
+      ]
+    }
+  ],
+  "summary": {
+    "native": {
+      "documents_ok": 6,
+      "documents_total": 6,
+      "avg_text_f1": 0.6625,
+      "avg_order": 0.5865,
+      "avg_table_recall": 0.6,
+      "avg_table_cell_accuracy": 0.6,
+      "total_seconds": 0.188,
+      "avg_seconds": 0.031
+    },
+    "docling": {
+      "documents_ok": 6,
+      "documents_total": 6,
+      "avg_text_f1": 0.9957,
+      "avg_order": 0.9923,
+      "avg_table_recall": 1.0,
+      "avg_table_cell_accuracy": 1.0,
+      "total_seconds": 88.619,
+      "avg_seconds": 14.77
+    },
+    "marker": {
+      "documents_ok": 6,
+      "documents_total": 6,
+      "avg_text_f1": 0.9939,
+      "avg_order": 0.9939,
+      "avg_table_recall": 1.0,
+      "avg_table_cell_accuracy": 1.0,
+      "total_seconds": 18.745,
+      "avg_seconds": 3.124
+    }
+  },
+  "results": {
+    "native": {
+      "digital_report": {
+        "seconds": 0.05,
+        "chars": 710,
+        "scanned": false,
+        "tables": 1,
+        "text_f1": 0.975,
+        "order": 0.975,
+        "precision": 0.9512,
+        "recall": 1.0,
+        "expected_words": 117,
+        "actual_words": 123,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 1,
+        "tables_predicted": 1,
+        "auto_choice": "native"
+      },
+      "two_column": {
+        "seconds": 0.045,
+        "chars": 801,
+        "scanned": false,
+        "tables": 0,
+        "text_f1": 1.0,
+        "order": 0.5439,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 114,
+        "actual_words": 114,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 0,
+        "tables_predicted": 0,
+        "auto_choice": "docling"
+      },
+      "tables": {
+        "seconds": 0.033,
+        "chars": 322,
+        "scanned": false,
+        "tables": 2,
+        "text_f1": 1.0,
+        "order": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 66,
+        "actual_words": 66,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 2,
+        "tables_predicted": 2,
+        "auto_choice": "native"
+      },
+      "cyrillic_digital": {
+        "seconds": 0.05,
+        "chars": 267,
+        "scanned": false,
+        "tables": 1,
+        "text_f1": 1.0,
+        "order": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 47,
+        "actual_words": 47,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 1,
+        "tables_predicted": 1,
+        "auto_choice": "native"
+      },
+      "scan_cyrillic": {
+        "seconds": 0.005,
+        "chars": 0,
+        "scanned": true,
+        "tables": 0,
+        "text_f1": 0.0,
+        "order": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "expected_words": 47,
+        "actual_words": 0,
+        "table_recall": 0.0,
+        "table_cell_accuracy": 0.0,
+        "tables_expected": 1,
+        "tables_predicted": 0,
+        "auto_choice": "marker"
+      },
+      "scan_english": {
+        "seconds": 0.005,
+        "chars": 0,
+        "scanned": true,
+        "tables": 0,
+        "text_f1": 0.0,
+        "order": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "expected_words": 97,
+        "actual_words": 0,
+        "table_recall": 0.0,
+        "table_cell_accuracy": 0.0,
+        "tables_expected": 1,
+        "tables_predicted": 0,
+        "auto_choice": "marker"
+      }
+    },
+    "docling": {
+      "digital_report": {
+        "seconds": 12.895,
+        "chars": 677,
+        "scanned": false,
+        "tables": 1,
+        "text_f1": 0.9957,
+        "order": 0.9957,
+        "precision": 1.0,
+        "recall": 0.9915,
+        "expected_words": 117,
+        "actual_words": 116,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 1,
+        "tables_predicted": 1,
+        "auto_choice": "native"
+      },
+      "two_column": {
+        "seconds": 8.72,
+        "chars": 801,
+        "scanned": false,
+        "tables": 0,
+        "text_f1": 1.0,
+        "order": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 114,
+        "actual_words": 114,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 0,
+        "tables_predicted": 0,
+        "auto_choice": "docling"
+      },
+      "tables": {
+        "seconds": 13.229,
+        "chars": 322,
+        "scanned": false,
+        "tables": 2,
+        "text_f1": 1.0,
+        "order": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 66,
+        "actual_words": 66,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 2,
+        "tables_predicted": 2,
+        "auto_choice": "native"
+      },
+      "cyrillic_digital": {
+        "seconds": 10.624,
+        "chars": 267,
+        "scanned": false,
+        "tables": 1,
+        "text_f1": 1.0,
+        "order": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 47,
+        "actual_words": 47,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 1,
+        "tables_predicted": 1,
+        "auto_choice": "native"
+      },
+      "scan_cyrillic": {
+        "seconds": 19.958,
+        "chars": 267,
+        "scanned": false,
+        "tables": 1,
+        "text_f1": 0.9787,
+        "order": 0.9787,
+        "precision": 0.9787,
+        "recall": 0.9787,
+        "expected_words": 47,
+        "actual_words": 47,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 1,
+        "tables_predicted": 1,
+        "auto_choice": "marker"
+      },
+      "scan_english": {
+        "seconds": 23.193,
+        "chars": 563,
+        "scanned": false,
+        "tables": 1,
+        "text_f1": 1.0,
+        "order": 0.9794,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 97,
+        "actual_words": 97,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 1,
+        "tables_predicted": 1,
+        "auto_choice": "marker"
+      }
+    },
+    "marker": {
+      "digital_report": {
+        "seconds": 3.326,
+        "chars": 680,
+        "scanned": false,
+        "tables": 1,
+        "text_f1": 1.0,
+        "order": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 117,
+        "actual_words": 117,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 1,
+        "tables_predicted": 1,
+        "auto_choice": "native"
+      },
+      "two_column": {
+        "seconds": 2.866,
+        "chars": 744,
+        "scanned": false,
+        "tables": 0,
+        "text_f1": 0.9636,
+        "order": 0.9636,
+        "precision": 1.0,
+        "recall": 0.9298,
+        "expected_words": 114,
+        "actual_words": 106,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 0,
+        "tables_predicted": 0,
+        "auto_choice": "docling"
+      },
+      "tables": {
+        "seconds": 3.277,
+        "chars": 322,
+        "scanned": false,
+        "tables": 2,
+        "text_f1": 1.0,
+        "order": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 66,
+        "actual_words": 66,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 2,
+        "tables_predicted": 2,
+        "auto_choice": "native"
+      },
+      "cyrillic_digital": {
+        "seconds": 3.078,
+        "chars": 267,
+        "scanned": false,
+        "tables": 1,
+        "text_f1": 1.0,
+        "order": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 47,
+        "actual_words": 47,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 1,
+        "tables_predicted": 1,
+        "auto_choice": "native"
+      },
+      "scan_cyrillic": {
+        "seconds": 3.167,
+        "chars": 267,
+        "scanned": false,
+        "tables": 1,
+        "text_f1": 1.0,
+        "order": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 47,
+        "actual_words": 47,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 1,
+        "tables_predicted": 1,
+        "auto_choice": "marker"
+      },
+      "scan_english": {
+        "seconds": 3.031,
+        "chars": 564,
+        "scanned": false,
+        "tables": 1,
+        "text_f1": 1.0,
+        "order": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "expected_words": 97,
+        "actual_words": 97,
+        "table_recall": 1.0,
+        "table_cell_accuracy": 1.0,
+        "tables_expected": 1,
+        "tables_predicted": 1,
+        "auto_choice": "marker"
+      }
+    }
+  }
+}

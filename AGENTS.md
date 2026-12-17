@@ -5,12 +5,14 @@ PdfToAll. Читай целиком перед первой правкой: зд
 выглядит рабочим, но не проверено.
 
 Обновлено 17.12.2026 на Windows-машине: движки docling и marker проверены на реальных PDF; дефекты 1–11
-исправлены (раздел «Дефекты: исправлено и осталось»); адаптеры docling/marker передают геометрию, уровни
-заголовков, списки и таблицы; добавлен `--engine auto`; API получил фоновые задания с прогрессом/отменой и
-очистку temp, CLI — пакетный режим и `serve`; добавлена десктоп-оболочка Tauri 2 в `desktop/` (drag&drop,
-пакетный режим, предпросмотр PDF/DOCX/XLSX/PPTX, сохранение через нативный диалог, NSIS + MSI); добавлены
-`packaging/version.py` (единый источник версии), `packaging/collect_licenses.py` (лицензии внутри пакетов);
-версия 0.1.5. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
+исправлены (раздел «Дефекты: все исправлены»); адаптеры docling/marker передают геометрию, уровни
+заголовков, списки и таблицы; добавлен `--engine auto` с проверенной на бенчмарке логикой (native / docling для
+двух колонок / marker для сканов); API получил фоновые задания с прогрессом/отменой и очистку temp, CLI —
+пакетный режим и `serve`; добавлена десктоп-оболочка Tauri 2 в `desktop/` (drag&drop, пакетный режим,
+предпросмотр PDF/DOCX/XLSX/PPTX, сохранение через нативный диалог, NSIS + MSI); добавлены
+`packaging/version.py` (единый источник версии), `packaging/collect_licenses.py` (лицензии внутри пакетов),
+`benchmarks/` (корпус, раннер, `docs/benchmark.md`); версия 0.1.6. Как устроено окружение на той машине — в
+разделе «Окружение на Windows-машине».
 
 ## Что это за проект
 
@@ -18,9 +20,10 @@ PdfToAll. Читай целиком перед первой правкой: зд
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.5`; релиз v0.1.5 опубликован с `.deb` (~60,4 МБ), `.rpm` (~60,5 МБ), `.tar.gz` (~59,2 МБ),
+Текущая версия `0.1.6`; релиз v0.1.5 опубликован с `.deb` (~60,4 МБ), `.rpm` (~60,5 МБ), `.tar.gz` (~59,2 МБ),
 windows `.zip` (~44,7 МБ), `PdfToAll_0.1.5_x64-setup.exe` (~3,13 МБ), `PdfToAll_0.1.5_x64_en-US.msi` (~4,04 МБ)
-и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.4 остаются в истории.
+и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.5 остаются в истории. Версия 0.1.6 (уточнённый `--engine auto` по
+бенчмарку: `multi_column` → docling, сканы → marker) готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -45,6 +48,12 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - `cli.py` — `convert` принимает файлы и каталоги (рекурсивно `*.pdf`), пакетный режим, `--progress`,
   продолжает пакет при ошибке отдельного файла (exit 2), Ctrl+C → 130; `serve [--host --port]` запускает
   локальный API (`uvicorn.run(app, ...)`) — в Windows/Linux-сборки входят API-зависимости.
+- `detect()` возвращает `scanned`, `multi_column`, `recommended_engine`: простой цифровой → native; цифровой с
+  центральной колонкой → docling; скан → marker. `resolve_engine("auto")`: multi-column fallback docling→marker→native,
+  скан fallback marker→docling→`EngineError` (нет OCR). Эвристика колонок — `_has_multi_column_layout()` в `convert.py`.
+- `benchmarks/build_corpus.py` генерирует 6 PDF + `ground_truth.json` (нужен Edge для кириллицы); `run_benchmark.py`
+  считает text F1, order (SequenceMatcher), table recall/cell accuracy и время; результаты — `docs/benchmark.md`,
+  `benchmarks/results.json`.
 - `packaging/version.py` — каноническая версия в `src/pdftoall/__init__.py` (`__version__`); `pyproject.toml`
   читает её динамически, `tauri.conf.json` без `version` (Tauri берёт из `Cargo.toml`), manpage без версии;
   `--write` синхронизирует `Cargo.toml`, `--check --tag X` проверяет всё (используется в release workflow).
@@ -58,17 +67,18 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 71 тест: 70 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~10 с; тесты открывают полученные
-  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 70 passed,
-  1 skipped, `ruff` чистый (включая `packaging/`). Регрессионные тесты исправлений — `tests/test_render_quality.py`,
-  `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX, управляющие символы, TTF-кириллица,
-  списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека, API 422), `python -m pdftoall`, CORS
-  для Tauri origin'ов (и запрет чужого Origin), `pdftoall serve` через monkeypatch `uvicorn.run`. Адаптеры без
-  тяжёлых зависимостей — `tests/test_engines.py` (11 тестов): bbox docling с переворотом Y, уровни, списки,
-  таблицы; marker HTML-таблицы/списки/bbox; `--engine auto`; CLI `-e auto` на цифровом PDF. API/CLI заданий —
-  `tests/test_jobs.py` (прогресс, отмена, ошибка, zip, очистка), `tests/test_cli_batch.py` (пакет файлов/каталог,
-  коллизии имён, continue-on-error, `--progress`, Ctrl+C, `serve`), новые тесты `tests/test_api.py` (cleanup
-  temp после `/convert`, вызов вне event loop, `/jobs` flow и cancel)
+- 72 теста: 71 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~11 с; тесты открывают полученные
+  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 71 passed,
+  1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). Регрессионные тесты исправлений —
+  `tests/test_render_quality.py`, `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX,
+  управляющие символы, TTF-кириллица, списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека,
+  API 422), `python -m pdftoall`, CORS для Tauri origin'ов (и запрет чужого Origin), `pdftoall serve` через
+  monkeypatch `uvicorn.run`. Адаптеры без тяжёлых зависимостей — `tests/test_engines.py` (13 тестов): bbox
+  docling с переворотом Y, уровни, списки, таблицы; marker HTML-таблицы/списки/bbox; `--engine auto`
+  (включая `multi_column` → docling/marker/native и скан → marker/docling); CLI `-e auto` на цифровом PDF.
+  API/CLI заданий — `tests/test_jobs.py` (прогресс, отмена, ошибка, zip, очистка), `tests/test_cli_batch.py`
+  (пакет файлов/каталог, коллизии имён, continue-on-error, `--progress`, Ctrl+C, `serve`), новые тесты
+  `tests/test_api.py` (cleanup temp после `/convert`, вызов вне event loop, `/jobs` flow и cancel)
 - `.deb`: установка → `env -i` запуск → конвертация → `dpkg -r`; `.rpm`: payload распакован, бинарник работает
 - Windows: `.exe` собран локально (PyInstaller 6.22.3, 71,8 МБ в 717 файлах) и запущен на Windows 11 Pro.
   `--version`, `info`, `engines`, `convert` работают; все три файла открываются библиотеками с ожидаемым
@@ -110,15 +120,24 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   Windows zip (~44,7 МБ), NSIS (~3,13 МБ) и MSI (~4,04 МБ); все ассеты и `SHA256SUMS.txt` опубликованы.
   Первый запуск publish упал на `sha256sum *` из-за подпапок `nsis/`/`msi/` в артефакте — исправлено staging-
   папкой `desktop-installers/` и перестановкой тега до публикации
+- Бенчмарк 0.1.6 (6 PDF, CPU, Windows, без LibreOffice): native — avg text F1 0.662 / order 0.587 / table recall
+  0.600 / 0.19 с; docling — 0.996 / 0.992 / 1.000 / 88.6 с (avg 14.8 с); marker — 0.994 / 0.994 / 1.000 /
+  18.8 с (avg 3.1 с). Ключевое: two_column native order 0.544 при тексте 1.0 (смешение колонок), docling 1.000,
+  marker 0.964 (теряет мелкие заголовки сверху); сканы: marker 1.000 за ~3.1 с, docling 0.979–1.000 за 20–23 с,
+  native 0 (пусто, scanned=True). Авто-роутинг после фикса: simple digital → native, two_column → docling,
+  scan → marker; все 6 документов корпуса получили ожидаемый `auto_choice`.
 
 ## Что НЕ проверено (главный техдолг)
 
-1. **Нейродвижки проверены на двух PDF (тестовый цифровой и скан с кириллицей), не на корпусе.** Известные
-   ограничения текущих адаптеров: docling на тестовом PDF вернул `level=1` для всех `section_header` (адаптер
-   честно передаёт `item.level`, но иерархию docling не дал); marker на первой таблице тестового PDF склеил шапку
-   (`Q1 Q2`, пустая колонка, 6 колонок вместо 5) — это поведение самой модели marker; на скане marker не распознал
-   таблицу как таблицу (текст остался абзацами); docling+EasyOCR путает пару букв/разделителей и склеивает ячейки
-   таблицы. Нужен бенчмарк на корпусе (приоритет 6).
+1. **Нейродвижки проверены на двух реальных PDF и синтетическом корпусе из 6 документов, не на публичном
+   корпусе.** Известные ограничения текущих адаптеров: docling на тестовом PDF вернул `level=1` для всех
+   `section_header` (адаптер честно передаёт `item.level`, но иерархию docling не дал); marker на первой таблице
+   тестового PDF склеил шапку (`Q1 Q2`, пустая колонка, 6 колонок вместо 5) — это поведение самой модели marker;
+   на синтетическом two-column marker теряет мелкие заголовки сверху (text F1 0.964); docling+EasyOCR путает пару
+   букв/разделителей. Бенчмарк — синтетический воспроизводимый корпус (`benchmarks/corpus`), без публичных PDF,
+   LibreOffice/Stirling (нет `unoconvert`) и без GPU; эвристика `multi_column` проверена на 1 двухколоночном PDF
+   (центральная пустота в ≥5 строках и ≥60% строк, слова в таблицах исключены) — 3+ колонки/сложные макеты могут
+   не определяться. Нужен публичный корпус и расширение правил.
 2. **Windows-сборка проверена на одной машине и только библиотеками.** Не проверены реакция SmartScreen
    и антивируса, открытие в настоящих Word/PowerPoint/Excel, MSI.
 3. **Подписи нет** (Authenticode, GPG для rpm). Нужны ключи и Windows-машина.
@@ -276,9 +295,17 @@ API marker, проверенное в версии 2.2.1:
   в `~/.EasyOCR` при первом OCR-запуске. RapidOCR-фолбэк требует `lang=["cyrillic"], backend="torch"`.
 - **Пайплайн docling с EasyOCR работает и на цифровых PDF** (~38 с на 3 страницы против ~27 с по умолчанию);
   всё равно включать OCR по умолчанию (`do_ocr=True`) полезно для смешанных документов.
-- **`resolve_engine("auto")`** сначала гоняет native `detect()`; для цифрового PDF возвращает `native` без загрузки
-  моделей; для скана выбирает `recommended_engine` из `detect()` (docling), затем marker; если ни одного OCR-движка
-  нет — `EngineError`, а не пустой файл.
+- **`resolve_engine("auto")`** использует `detect()`: простой цифровой PDF — `native` без загрузки моделей;
+  цифровой с `multi_column=True` — `docling` (fallback `marker`, затем `native`); скан — `marker` (fallback
+  `docling`; если нет ни одного OCR-движка — `EngineError`, а не пустой файл). `multi_column` определяется
+  `_has_multi_column_layout()`: на странице ≥5 строк с центральной пустотой ≥4% ширины и словами по обе стороны
+  (без пересечения центра), доля ≥60% строк, слова внутри найденных таблиц исключаются. Тест — фикстура
+  `two_column_pdf` в `conftest.py`; на corpus все 6 документов дают ожидаемый `auto_choice`.
+- **Корпус бенчмарка:** `benchmarks/build_corpus.py` требует Edge (кириллический PDF печатается из HTML, сканы
+  растрируются pypdfium2 + Pillow); в `benchmarks/corpus/` лежат готовые PDF + `ground_truth.json`. Пересборка
+  корпуса перезаписывает PDF; после правок корпуса перезапускайте `run_benchmark.py` (docling ~90 с, marker ~19 с,
+  время на CPU зависит от машины). `run_benchmark.py` выводит `auto_choice` из реального `resolve_engine("auto")`,
+  так что отчёт сразу показывает, согласован ли `auto` с метриками.
 - **API-задания процесс-локальные:** `JobManager` хранит статусы в памяти одного процесса; uvicorn запускать без
   `--workers` > 1, рестарт теряет задания. Отмена кооперативная: проверяется между стадиями parse/render и между
   файлами; длинный вызов docling/marker внутри одной стадии не прерывается посреди инференса.
@@ -350,8 +377,8 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 71 тест: 70 проходят, 1 skip без unoconvert; ~10 с
-python -m ruff check src tests packaging
+python -m pytest -q            # 72 теста: 71 проходят, 1 skip без unoconvert; ~11 с
+python -m ruff check src tests packaging benchmarks
 python packaging/version.py --check  # единый источник версии
 
 # нейродвижки: ~1,4 ГБ зависимостей + ~0,6 ГБ моделей HF + ~0,1 ГБ моделей EasyOCR
@@ -440,8 +467,13 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
    опубликован тегом `v0.1.5`: ассеты включают `.deb`, `.rpm`, `.tar.gz`, windows zip, NSIS, MSI, `SHA256SUMS.txt`.
    Осталось (заблокировано ключами/платформами): подпись Authenticode/GPG, macOS dmg и arm64; встраивание API
    как sidecar в Tauri installer — опционально позже.
-6. Бенчмарк качества на корпусе PDF (скан, многоколоночный, таблицы, кириллица): он должен подтвердить выбор
-   движка для `--engine auto`
+6. **[сделано]** Бенчмарк: `benchmarks/build_corpus.py` + `benchmarks/run_benchmark.py` + `benchmarks/corpus/`
+   + `docs/benchmark.md` + `benchmarks/results.json`; по результатам исправлен `detect()`/`resolve_engine("auto")`
+   (`multi_column` → docling, скан → marker с fallback docling), добавлены тесты и фикстура two-column.
+   Версия 0.1.6 — осталось опубликовать тегом `v0.1.6`.
+7. После исходного плана (см. README roadmap): извлечение изображений/графики, публичный корпус PDF и
+   сравнение с LibreOffice/Stirling, расширение правил `auto`, подпись сборок, macOS dmg, arm64, sidecar API
+   внутри Tauri installer.
 
 ## Как передать мне работу обратно
 
