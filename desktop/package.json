@@ -1,12 +1,11 @@
 {
   "name": "pdftoall-desktop",
   "private": true,
-  "version": "0.1.4",
   "description": "PdfToAll desktop shell (Tauri 2)",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
-    "build": "tauri build --bundles nsis"
+    "build": "tauri build --bundles nsis,msi"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1"

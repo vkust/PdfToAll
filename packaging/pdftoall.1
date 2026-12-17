@@ -1,4 +1,4 @@
-.TH PDFTOALL 1 "2026-12-17" "pdftoall 0.1.4" "User Commands"
+.TH PDFTOALL 1 "2026-12-17" "PdfToAll" "User Commands"
 .SH NAME
 pdftoall \- convert PDF into DOCX, XLSX and PPTX locally
 .SH SYNOPSIS
@@ -9,6 +9,9 @@ pdftoall \- convert PDF into DOCX, XLSX and PPTX locally
 FILE
 .br
 .B pdftoall engines
+.br
+.B pdftoall serve
+[\-\-host HOST] [\-\-port PORT]
 .SH DESCRIPTION
 .B pdftoall
 parses one or more PDF files (directories are searched recursively for
@@ -33,6 +36,9 @@ Print conversion progress to stderr.
 .TP
 .B \-\-json
 Machine-readable output; batch mode prints results and errors keyed by input.
+.TP
+.B serve [\-\-host HOST] [\-\-port PORT]
+Run the local HTTP API (127.0.0.1:8765 by default) for the desktop shell.
 .SH EXAMPLES
 pdftoall convert report.pdf -o out/
 .br

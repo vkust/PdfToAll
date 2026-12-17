@@ -76,3 +76,22 @@ def test_cli_single_file_failure_still_returns_2(tmp_path, capsys):
     bad.write_bytes(b"not a pdf" * 30)
     assert main(["convert", str(bad), "-o", str(tmp_path), "-f", "docx"]) == 2
     assert capsys.readouterr().err.startswith("error: cannot read PDF")
+
+
+def test_cli_serve_starts_uvicorn_with_api_app(monkeypatch):
+    import pytest
+
+    uvicorn = pytest.importorskip("uvicorn")
+    pytest.importorskip("fastapi")
+    api_mod = importlib.import_module("pdftoall.api")
+    seen = {}
+
+    def fake_run(app, **kwargs):
+        seen["app"] = app
+        seen.update(kwargs)
+
+    monkeypatch.setattr(uvicorn, "run", fake_run)
+    assert main(["serve", "--host", "127.0.0.1", "--port", "8799"]) == 0
+    assert seen["app"] is api_mod.app
+    assert seen["host"] == "127.0.0.1"
+    assert seen["port"] == 8799

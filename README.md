@@ -12,12 +12,13 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.4 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
+**Статус:** v0.1.5 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
 списки, колонтитулы и ошибки на битых PDF. Адаптеры нейродвижков (docling, marker) сохраняют геометрию, заголовки,
 списки и таблицы; docling использует EasyOCR для русского/английского, есть `--engine auto` по `detect()`.
-CLI умеет пакетный режим (файлы/каталоги), API — фоновые задания с прогрессом и отменой. Добавлена
-десктоп-оболочка Tauri 2 (`desktop/`): drag&drop, пакетный режим, предпросмотр PDF/DOCX/XLSX/PPTX; локальный API
-пока запускается отдельно.
+CLI умеет пакетный режим (файлы/каталоги) и команду `pdftoall serve` (локальный API входит в Windows/Linux
+сборки), API — фоновые задания с прогрессом и отменой. Добавлена десктоп-оболочка Tauri 2 (`desktop/`):
+drag&drop, пакетный режим, предпросмотр PDF/DOCX/XLSX/PPTX, установщики NSIS и MSI. В пакетах лежат
+`THIRD_PARTY_LICENSES.txt` и `LICENSE`, версия берётся из одного источника (`packaging/version.py`).
 
 ```bash
 # текстовый PDF, без моделей, ~50 мс на страницу
@@ -25,6 +26,7 @@ pip install -e .[dev]
 pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, report.xlsx
 pdftoall convert scan.pdf -e auto -o out/      # native для цифрового PDF, neural для скана (если установлен)
 pdftoall convert a.pdf b.pdf folder/ -o out/ --progress  # пакетный режим (каталоги рекурсивно)
+pdftoall serve --port 8765                     # локальный API для десктоп-оболочки
 pdftoall info report.pdf                       # скан? сколько таблиц? какой движок?
 pdftoall engines                               # что установлено
 ```
@@ -36,18 +38,20 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.4_amd64.deb
+sudo dpkg -i pdftoall_0.1.5_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.4-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.5-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.4-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.5-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.4-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется.
-Десктоп-оболочка: установщик `PdfToAll_0.1.4_x64-setup.exe` (Tauri 2, NSIS). Для конвертации ей нужен запущенный
-локальный API: `uvicorn pdftoall.api:app --port 8765`.
+Windows: распаковать `pdftoall-0.1.5-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
+(внутри `pdftoall.exe serve` для локального API и `THIRD_PARTY_LICENSES.txt`). Десктоп-оболочка: установщики
+`PdfToAll_0.1.5_x64-setup.exe` (NSIS) и `PdfToAll_0.1.5_x64_en-US.msi`. Для конвертации ей нужен запущенный
+локальный API: `pdftoall serve --port 8765` (входит в сборки Windows/Linux) или
+`uvicorn pdftoall.api:app --port 8765` (в Python-установке с `.[api]`).
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
 а `rpm` ругнётся на отсутствие GPG-подписи. Контрольные суммы — в `SHA256SUMS.txt` рядом с файлами.
 
@@ -106,7 +110,7 @@ src/pdftoall/
 ## API для десктоп-оболочки
 
 ```bash
-uvicorn pdftoall.api:app --port 8765
+pdftoall serve --port 8765
 # один файл: синхронный /convert (конвертация вне event loop, temp-папка чистится после ответа)
 curl -F file=@report.pdf -F formats=docx,pptx http://127.0.0.1:8765/convert -o out.zip
 # задания: пакетная загрузка, прогресс, отмена и результат (zip)
@@ -132,7 +136,7 @@ curl -X DELETE http://127.0.0.1:8765/jobs/<id>      # удалить задан�
 ```bash
 cd desktop
 npm install
-npm run build     # NSIS-установщик в desktop/src-tauri/target/release/bundle/nsis/
+npm run build     # NSIS + MSI в desktop/src-tauri/target/release/bundle/
 ```
 
 Подробности и требования (Rust, WebView2, запущенный API) — в `desktop/README.md`.

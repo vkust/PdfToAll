@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdftoall"
-version = "0.1.4"
+dynamic = ["version"]
 description = "Convert PDF into DOCX, XLSX and PPTX locally and privately."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -35,6 +35,9 @@ pdftoall = "pdftoall.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "pdftoall.__version__"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

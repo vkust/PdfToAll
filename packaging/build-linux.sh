@@ -37,6 +37,11 @@ python -m PyInstaller \
   --collect-all pptx \
   --collect-all docx \
   --collect-all openpyxl \
+  --collect-all fastapi \
+  --collect-all starlette \
+  --collect-all uvicorn \
+  --collect-all pydantic \
+  --hidden-import pdftoall.api \
   --distpath "$DIST" --workpath "$BUILD/pyinstaller" --specpath "$BUILD/pyinstaller" \
   packaging/pyinstaller_entry.py
 
@@ -54,6 +59,30 @@ for fmt in docx pptx xlsx; do
   test -s "$BUILD/smoke/quarterly-review.$fmt"
 done
 echo "smoke conversion ok (docx, pptx, xlsx)"
+
+echo "== API smoke test =="
+SMOKE_PORT="${PDFTOALL_SMOKE_PORT:-18765}"
+"$BIN" serve --port "$SMOKE_PORT" > "$BUILD/serve.log" 2>&1 &
+SERVE_PID=$!
+API_OK=0
+for attempt in $(seq 1 40); do
+  if curl -fsS "http://127.0.0.1:${SMOKE_PORT}/health" >/dev/null 2>&1; then
+    API_OK=1
+    break
+  fi
+  sleep 0.25
+done
+kill "$SERVE_PID" 2>/dev/null || true
+wait "$SERVE_PID" 2>/dev/null || true
+if [ "$API_OK" != "1" ]; then
+  echo "API smoke failed; log:" >&2
+  cat "$BUILD/serve.log" >&2 || true
+  exit 1
+fi
+echo "API smoke ok (pdftoall serve -> /health)"
+
+cp "$ROOT/LICENSE" "$DIST/pdftoall/LICENSE"
+python packaging/collect_licenses.py --output "$DIST/pdftoall/THIRD_PARTY_LICENSES.txt"
 
 echo "== packages =="
 python packaging/render_nfpm.py "$VERSION" > "$DIST/packages/nfpm.yaml"

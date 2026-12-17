@@ -27,6 +27,14 @@ contents:
     dst: /usr/share/man/man1/pdftoall.1
     file_info:
       mode: 0644
+  - src: dist/pdftoall/THIRD_PARTY_LICENSES.txt
+    dst: /usr/share/doc/pdftoall/THIRD_PARTY_LICENSES.txt
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/pdftoall/LICENSE
+    file_info:
+      mode: 0644
 rpm:
   group: Applications/Productivity
   summary: Offline PDF to DOCX/XLSX/PPTX converter

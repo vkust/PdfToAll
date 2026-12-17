@@ -140,7 +140,7 @@ async function checkHealth(silent = false) {
     $('api-status').className = 'api-pill api-offline';
     $('api-status-text').textContent = 'API недоступен';
     $('api-status').title = String(error);
-    $('api-hint').innerHTML = 'Запустите сервис: <code>uvicorn pdftoall.api:app --port 8765</code>';
+    $('api-hint').innerHTML = 'Запустите сервис: <code>pdftoall serve --port 8765</code> (или <code>uvicorn pdftoall.api:app --port 8765</code>)';
     if (!silent) toast('Локальный API не отвечает — проверьте, что он запущен', 'error');
     return false;
   } finally {

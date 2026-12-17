@@ -31,6 +31,11 @@ def _build() -> argparse.ArgumentParser:
     d.add_argument("src")
 
     sub.add_parser("engines", help="list engines and availability")
+
+    s = sub.add_parser("serve", help="run the local HTTP API for the desktop shell")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--log-level", default="info")
     return p
 
 
@@ -86,6 +91,20 @@ def _run_libreoffice(src: str, formats: tuple[str, ...], out_dir: str | None, pr
 
 def main(argv: list[str] | None = None) -> int:
     args = _build().parse_args(argv)
+
+    if args.cmd == "serve":
+        try:
+            import uvicorn
+
+            from .api import app
+        except ImportError:
+            print(
+                "error: local API dependencies are not installed; pip install 'pdftoall[api]'",
+                file=sys.stderr,
+            )
+            return 2
+        uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level)
+        return 0
 
     if args.cmd == "engines":
         avail = available_engines()

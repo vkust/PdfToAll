@@ -4,12 +4,13 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
-Обновлено 17.12.2026 на Windows-машине: движки docling и marker проверены на реальных PDF; дефекты 1–10
+Обновлено 17.12.2026 на Windows-машине: движки docling и marker проверены на реальных PDF; дефекты 1–11
 исправлены (раздел «Дефекты: исправлено и осталось»); адаптеры docling/marker передают геометрию, уровни
 заголовков, списки и таблицы; добавлен `--engine auto`; API получил фоновые задания с прогрессом/отменой и
-очистку temp, CLI — пакетный режим; добавлена десктоп-оболочка Tauri 2 в `desktop/` (drag&drop, пакетный режим,
-предпросмотр PDF/DOCX/XLSX/PPTX, сохранение через нативный диалог); версия поднята до 0.1.4. Как устроено
-окружение на той машине — в разделе «Окружение на Windows-машине».
+очистку temp, CLI — пакетный режим и `serve`; добавлена десктоп-оболочка Tauri 2 в `desktop/` (drag&drop,
+пакетный режим, предпросмотр PDF/DOCX/XLSX/PPTX, сохранение через нативный диалог, NSIS + MSI); добавлены
+`packaging/version.py` (единый источник версии), `packaging/collect_licenses.py` (лицензии внутри пакетов);
+версия 0.1.5. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
 
@@ -17,9 +18,10 @@ PdfToAll. Читай целиком перед первой правкой: зд
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.4`; релиз v0.1.4 опубликован с `.deb` (~56,7 МБ), `.rpm` (~56,8 МБ), `.tar.gz` (~55,6 МБ),
+Текущая версия `0.1.5`; релиз v0.1.4 опубликован с `.deb` (~56,7 МБ), `.rpm` (~56,8 МБ), `.tar.gz` (~55,6 МБ),
 windows `.zip` (~40,2 МБ), `PdfToAll_0.1.4_x64-setup.exe` (~3,1 МБ, CI MSVC) и `SHA256SUMS.txt`; релизы
-v0.1.0–v0.1.3 остаются в истории.
+v0.1.0–v0.1.4 остаются в истории. Версия 0.1.5 (`pdftoall serve` в сборках, лицензии в пакетах, единый источник
+версии, MSI) готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -42,7 +44,13 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - `jobs.py` — `JobManager`: daemon-потоки, in-memory задания, кооперативная отмена, очистка workspace;
   процесс-локальный (один uvicorn worker).
 - `cli.py` — `convert` принимает файлы и каталоги (рекурсивно `*.pdf`), пакетный режим, `--progress`,
-  продолжает пакет при ошибке отдельного файла (exit 2), Ctrl+C → 130.
+  продолжает пакет при ошибке отдельного файла (exit 2), Ctrl+C → 130; `serve [--host --port]` запускает
+  локальный API (`uvicorn.run(app, ...)`) — в Windows/Linux-сборки входят API-зависимости.
+- `packaging/version.py` — каноническая версия в `src/pdftoall/__init__.py` (`__version__`); `pyproject.toml`
+  читает её динамически, `tauri.conf.json` без `version` (Tauri берёт из `Cargo.toml`), manpage без версии;
+  `--write` синхронизирует `Cargo.toml`, `--check --tag X` проверяет всё (используется в release workflow).
+- `packaging/collect_licenses.py` — собирает тексты лицензий всех установленных runtime-распределений в
+  `THIRD_PARTY_LICENSES.txt` (запускается в чистой build-venv; в пакеты также кладётся `LICENSE` проекта).
 - `desktop/` — Tauri 2: `src-tauri` (Rust-команда `save_file`, окно, встраивание `web`), `web/` — статический
   офлайн-фронтенд без сборщика (`index.html`, `styles.css`, `app.js`, вендорные pdf.js/docx-preview/JSZip/SheetJS/
   fflate + лицензии); `package.json` только с `@tauri-apps/cli`; `README.md` с требованиями и сборкой.
@@ -51,16 +59,17 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 70 тестов: 69 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~10 с; тесты открывают полученные
-  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 69 passed,
-  1 skipped, `ruff` чистый. Регрессионные тесты исправлений — `tests/test_render_quality.py`, `tests/test_api.py`:
-  числа в XLSX, масштаб/кегль/перенос таблиц PPTX, управляющие символы, TTF-кириллица, списки, колонтитулы,
-  битые/запароленные PDF (CLI exit 2 без трейсбека, API 422), `python -m pdftoall`, CORS для Tauri origin'ов
-  (и запрет чужого Origin). Адаптеры без тяжёлых зависимостей — `tests/test_engines.py` (11 тестов): bbox docling
-  с переворотом Y, уровни, списки, таблицы; marker HTML-таблицы/списки/bbox; `--engine auto`; CLI `-e auto` на
-  цифровом PDF. API/CLI заданий — `tests/test_jobs.py` (прогресс, отмена, ошибка, zip, очистка),
-  `tests/test_cli_batch.py` (пакет файлов/каталог, коллизии имён, continue-on-error, `--progress`, Ctrl+C),
-  новые тесты `tests/test_api.py` (cleanup temp после `/convert`, вызов вне event loop, `/jobs` flow и cancel)
+- 71 тест: 70 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~10 с; тесты открывают полученные
+  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 70 passed,
+  1 skipped, `ruff` чистый (включая `packaging/`). Регрессионные тесты исправлений — `tests/test_render_quality.py`,
+  `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX, управляющие символы, TTF-кириллица,
+  списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека, API 422), `python -m pdftoall`, CORS
+  для Tauri origin'ов (и запрет чужого Origin), `pdftoall serve` через monkeypatch `uvicorn.run`. Адаптеры без
+  тяжёлых зависимостей — `tests/test_engines.py` (11 тестов): bbox docling с переворотом Y, уровни, списки,
+  таблицы; marker HTML-таблицы/списки/bbox; `--engine auto`; CLI `-e auto` на цифровом PDF. API/CLI заданий —
+  `tests/test_jobs.py` (прогресс, отмена, ошибка, zip, очистка), `tests/test_cli_batch.py` (пакет файлов/каталог,
+  коллизии имён, continue-on-error, `--progress`, Ctrl+C, `serve`), новые тесты `tests/test_api.py` (cleanup
+  temp после `/convert`, вызов вне event loop, `/jobs` flow и cancel)
 - `.deb`: установка → `env -i` запуск → конвертация → `dpkg -r`; `.rpm`: payload распакован, бинарник работает
 - Windows: `.exe` собран локально (PyInstaller 6.22.3, 71,8 МБ в 717 файлах) и запущен на Windows 11 Pro.
   `--version`, `info`, `engines`, `convert` работают; все три файла открываются библиотеками с ожидаемым
@@ -92,6 +101,11 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `desktop`, `publish`); CI job `desktop` собрал NSIS-установщик на windows-latest (3,1 МБ) и опубликовал его в
   Release; ассеты v0.1.4 включают `.deb`, `.rpm`, `.tar.gz`, windows zip, `PdfToAll_0.1.4_x64-setup.exe`,
   `SHA256SUMS.txt`; 69 тестов passed, 1 skipped
+- Сборка 0.1.5 локально: чистая build-venv с `pip install -e ".[api]"`; `build-windows.ps1` собрал zip 44,8 МБ,
+  смоук `convert` и смоук `pdftoall.exe serve` → `/health` прошли; `THIRD_PARTY_LICENSES.txt` (262 КБ) и `LICENSE`
+  внутри zip. Tauri `build --bundles nsis,msi` из чистого target (GNU): NSIS 4,99 MiB, MSI 6,92 MiB; версия
+  `PdfToAll_0.1.5` подхватилась из `Cargo.toml` при отсутствии `version` в `tauri.conf.json`.
+  `packaging/version.py --check` — ok
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -104,12 +118,15 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 2. **Windows-сборка проверена на одной машине и только библиотеками.** Не проверены реакция SmartScreen
    и антивируса, открытие в настоящих Word/PowerPoint/Excel, MSI.
 3. **Подписи нет** (Authenticode, GPG для rpm). Нужны ключи и Windows-машина.
-4. **Десктоп-оболочка проверена локально, но не установщиком на чистой машине.** NSIS-установщик собран (локально
-   GNU и в CI job `desktop` на MSVC), но не устанавливался/не удалялся на чистой системе; API-сервис запускается
-   отдельно (`uvicorn pdftoall.api:app --port 8765`) и пока не встроен в Tauri как sidecar; успешное сохранение
-   через нативный диалог `save_file` не автоматизировано; drag&drop HTML5 в реальном WebView2 не проверялся
-   (работает `input type=file` и программный drop в Edge). Ограничения превью: PDF до 60 страниц,
-   PPTX — текст первых 40 слайдов; очень большие файлы через base64 IPC лучше перевести на потоковый IPC.
+4. **Десктоп-оболочка проверена локально, но не установщиком на чистой машине.** NSIS и MSI собраны (локально
+   GNU и в CI job `desktop` на MSVC), но не устанавливались/не удалялись на чистой системе; API-сервис в Tauri
+   installer не встроен как sidecar — выбран вариант `pdftoall serve` в Windows/Linux-сборках CLI (запускается
+   отдельно); успешное сохранение через нативный диалог `save_file` не автоматизировано; drag&drop HTML5 в
+   реальном WebView2 не проверялся (работает `input type=file` и программный drop в Edge). Ограничения превью:
+   PDF до 60 страниц, PPTX — текст первых 40 слайдов; очень большие файлы через base64 IPC лучше перевести на
+   потоковый IPC.
+5. **Подпись и зарубежные платформы не сделаны.** Authenticode/GPG-ключей нет; macOS dmg и arm64-сборки на
+   Windows-машине не проверить (нужны macOS/arm64 runner и подпись); MSI/NSIS не подписаны.
 
 ## Движки: что показал запуск (17.12.2026, CPU, Windows, после исправления адаптеров)
 
@@ -166,7 +183,7 @@ API marker, проверенное в версии 2.2.1:
 
 ## Дефекты: исправлено и осталось (17.12.2026)
 
-### Исправлено (дефекты 1–10), покрыто тестами
+### Исправлено (дефекты 1–11), покрыто тестами
 
 1. **XLSX искажал числа.** `render/xlsx.py`, `_parse_number` различает английскую и континентальную запись:
    `1,234` → 1234, `1,234.56` → 1234.56, `1 234,56` / `1.234,56` → 1234.56, `31%` → 0.31 с форматом `0%`,
@@ -204,19 +221,15 @@ API marker, проверенное в версии 2.2.1:
    непустые `.docx/.pptx/.xlsx`; туда же добавлена защита от сборки в venv с torch/docling/marker. Windows-релиз
    v0.1.1 собран и проверен этим скриптом (zip 38,2 МБ, 717 файлов). Скрипт `build-windows.ps1` принимает
    `-OutputRoot`, `build-linux.sh` — `PDFTOALL_DIST_DIR`/`PDFTOALL_BUILD_DIR`, чтобы не засорять репозиторий.
-11. **Мелочи:** README размеры Linux-пакетов (~55–56 МБ) и Windows zip (~40 МБ) исправлены; `--collect-data pypdf`
-    из скриптов сборки убран; версия по-прежнему прописана в `pyproject.toml`, `src/pdftoall/__init__.py` и
-    `packaging/pdftoall.1` (одно место — отдельная задача).
-
 10. **docling и marker конфликтовали через `huggingface-hub`.** `pyproject.toml`: extra `docling` теперь
     `docling>=2.0`, `transformers>=4.45,<5.18`, `easyocr>=1.7` — это совместимо с `surya-ocr` (требует
     `huggingface-hub<2`); в dev venv стоят `transformers` 5.17.0 / `huggingface-hub` 1.33.0, `pip check` чистый,
     оба движка работают. Если ставить зависимости руками — держите пин `transformers<5.18`.
-
-### Осталось (дефект 11)
-
-11. **Версия в нескольких местах** (`pyproject.toml`, `src/pdftoall/__init__.py`, `packaging/pdftoall.1`, тег);
-    при смене версии обновлять все. Единый источник — позже (например, динамическая версия из пакета).
+11. **Версия была в нескольких местах.** Теперь каноническая версия — `src/pdftoall/__init__.py` (`__version__`);
+    `pyproject.toml` читает её динамически (`dynamic = ["version"]`, `[tool.setuptools.dynamic]`);
+    `desktop/src-tauri/tauri.conf.json` без `version` (Tauri берёт из `Cargo.toml`); `desktop/package.json` без
+    `version`; manpage без версии. `packaging/version.py --write` синхронизирует `Cargo.toml`,
+    `--check --tag X` проверяет все метаданные (в release workflow Linux job). README-версии — документация.
 
 ## Грабли, на которые уже наступали (не повторяй)
 
@@ -301,9 +314,26 @@ API marker, проверенное в версии 2.2.1:
   headless сценарий: API на 8765 + `http.server` на 8766, CDP `DOM.setFileInputFiles` на `#file-input`,
   клик `#btn-start`, ожидание `#result-tabs .tab-btn`; `Page.captureScreenshot` кладёт скриншоты. NSIS-установщик
   собирается `tauri build --bundles nsis`, требует загрузки NSIS/nsis-tauri-utils (сеть).
-- **Tauri-оболочка требует запущенного API:** пока не встроен sidecar; `uvicorn pdftoall.api:app --port 8765`.
-  При оффлайн API в сайдбаре показывается баннер «API недоступен» и команда запуска; `save_file` передаёт файл
-  base64 через IPC (`window.__TAURI__.core.invoke('save_file', {defaultName, dataBase64})`), диалог — `rfd`.
+- **`pdftoall serve` в замороженном exe требует API-deps в сборке:** build-скрипты ставятся из `.[api]`, а
+  PyInstaller получает `--collect-all fastapi --collect-all starlette --collect-all uvicorn --collect-all pydantic`
+  и `--hidden-import pdftoall.api` (иначе `uvicorn.run(app)` падает на импортах). Оба build-скрипта проверяют
+  `serve --port 18765` → `/health`; Windows zip 0.1.5 вырос с ~38 до 44,8 МБ и содержит `THIRD_PARTY_LICENSES.txt`.
+- **Лицензии в пакетах:** `packaging/collect_licenses.py` сканирует все установленные distributions и пишет
+  `THIRD_PARTY_LICENSES.txt`; запускать в ЧИСТОЙ build-venv (в dev-venv с docling/marker/torch файл раздувается
+  до ~1 МБ лишних пакетов). Скрипты сборки кладут `LICENSE` и `THIRD_PARTY_LICENSES.txt` в `dist/pdftoall/`
+  (Windows zip), а nfpm-шаблон — в `/usr/share/doc/pdftoall/` (deb/rpm). В чистом build-env 0.1.5 файл 262 КБ.
+- **Версия:** `python packaging/version.py --check [--tag 0.1.5]` проверяет канонический `__version__`,
+  `dynamic=["version"]` в pyproject, отсутствие `version` в `tauri.conf.json`/`package.json`/manpage и совпадение
+  `Cargo.toml`; `--write` обновляет только `Cargo.toml`. `package-lock.json` без корневой версии (npm
+  `--package-lock-only` после удаления `version` из package.json). Новые версии: править `__init__.py`, затем
+  `version.py --write`, README-артефакты и тег.
+- **MSI:** `tauri build --bundles nsis,msi` скачивает WiX 3.14 в `%LOCALAPPDATA%\tauri\WixTools314` (сеть);
+  локально GNU собрал NSIS 4,99 MiB и MSI 6,92 MiB; CI upload-artifact забирает `bundle/nsis/*.exe` и
+  `bundle/msi/*.msi`. `desktop/package.json` build = `tauri build --bundles nsis,msi`.
+- **Tauri-оболочка требует запущенного API:** пока не встроен sidecar; выбран вариант `pdftoall serve`
+  (входит в Windows/Linux сборки CLI; `uvicorn pdftoall.api:app` — Python-путь с `.[api]`). При оффлайн API в
+  сайдбаре показывается баннер «API недоступен» и команда запуска; `save_file` передаёт файл base64 через IPC
+  (`window.__TAURI__.core.invoke('save_file', {defaultName, dataBase64})`), диалог — `rfd`.
 - **Кириллица в OCR:** у docling язык задают кодом `cyrillic` или `iso:ru`, а не `ru`; у `RapidOcrOptions` нужен
   бэкенд `torch`. Подробности — в разделе «Движки: что показал запуск».
 
@@ -312,8 +342,9 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 70 тестов: 69 проходят, 1 skip без unoconvert; ~10 с
-python -m ruff check src tests # обязано быть чисто, CI это проверяет
+python -m pytest -q            # 71 тест: 70 проходят, 1 skip без unoconvert; ~10 с
+python -m ruff check src tests packaging
+python packaging/version.py --check  # единый источник версии
 
 # нейродвижки: ~1,4 ГБ зависимостей + ~0,6 ГБ моделей HF + ~0,1 ГБ моделей EasyOCR
 pip install -e ".[docling,marker]" "transformers>=4.45,<5.18"
@@ -359,10 +390,10 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `winget install -e --id BrechtSanders.WinLibs.POSIX.UCRT --scope user`, MinGW в
   `%LOCALAPPDATA%\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.UCRT_...\mingw64\bin`. Node v26.14.0,
   npm 11.21.3. Tauri CLI 2.13.1 — вне репо в `C:\Users\vkust\.cache\pdftoall-tauri-cli`.
-- Cargo target вне папки репо: использовался `CARGO_TARGET_DIR=C:\Users\vkust\AppData\Local\Temp\opencode\tauri-release-target`
-  (release ~1,2 ГБ, debug ~2,7 ГБ); после релиза 0.1.4 каталоги удалены — при сборке пересоздать. Команды из `desktop/`:
-  `PATH=~/.cargo/bin;<mingw64>\bin;...`, `tauri.cmd build --bundles nsis` → установщик в
-  `...\release\bundle\nsis\PdfToAll_<version>_x64-setup.exe`. Для быстрой проверки: `tauri.cmd build --debug --no-bundle`.
+- Cargo target вне папки репо: использовался `CARGO_TARGET_DIR=C:\Users\vkust\AppData\Local\Temp\opencode\tauri-release-target-015`
+  (release ~1,2 ГБ, debug ~2,7 ГБ); после релиза 0.1.5 каталоги удалить/пересоздать. Команды из `desktop/`:
+  `PATH=~/.cargo/bin;<mingw64>\bin;...`, `tauri.cmd build --bundles nsis,msi` → установщики в
+  `...\release\bundle\{nsis,msi}\`. Для быстрой проверки: `tauri.cmd build --debug --no-bundle`.
 - Rust для Tauri: MSVC Build Tools/Visual Studio на машине нет; GNU-тулчейн + WinLibs работает. LibreOffice и
   unoserver не установлены: путь `--libreoffice` на этой машине не проверить.
 - Сборку Python-exe запускайте из чистой venv `pdftoall-build` и с выводом вне папки репозитория:
@@ -395,10 +426,11 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
    workflow получил job `desktop`.
    Проверено на реальном WebView2 через CDP и скриншотом `docs/desktop.png`. Версия 0.1.4 опубликована тегом
    `v0.1.4`; CI job `desktop` собрал и приложил `PdfToAll_0.1.4_x64-setup.exe`.
-5. Сборка и упаковка: встроить API-сервер в десктоп-оболочку (sidecar PyInstaller + запуск из Tauri) или
-   добавить `pdftoall serve` с API-deps в Windows-сборку; тексты лицензий сторонних библиотек внутри пакетов
-   Python; версия в одном месте (дефект 11 — сейчас в pyproject/__init__/manpage/Cargo/tauri.conf/README);
-   MSI, подпись (нужны ключи), macOS dmg, arm64; CI-сборка пакетов по тегу уже есть (включая desktop job)
+5. **[сделано, кроме заблокированного окружением]** `pdftoall serve` добавлен и входит в Windows/Linux сборки
+   (`.[api]` в build-окружении); `THIRD_PARTY_LICENSES.txt` + `LICENSE` собираются в пакеты; версия — единый
+   источник (`packaging/version.py --check`); MSI добавлен (`nsis,msi`) и проверен локально; CI пока собирал только
+   NSIS. Осталось: подпись Authenticode/GPG (нужны ключи), macOS dmg и arm64 (нужны соответствующие runner'ы),
+   встраивание API как sidecar в Tauri installer — опционально позже. Версия 0.1.5 — опубликовать тегом `v0.1.5`.
 6. Бенчмарк качества на корпусе PDF (скан, многоколоночный, таблицы, кириллица): он должен подтвердить выбор
    движка для `--engine auto`
 

@@ -12,12 +12,13 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.4 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
+**Status:** v0.1.5 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
 PPTX geometry, lists, headers/footers and broken-PDF errors are fixed. Neural adapters (docling, marker) now
 preserve geometry, headings, lists and tables; docling uses EasyOCR for Russian/English, and `--engine auto`
-routes via `detect()`. The CLI supports batch mode (files/directories); the API has background jobs with
-progress and cancellation. Added a Tauri 2 desktop shell (`desktop/`): drag & drop, batch queue, PDF/DOCX/XLSX/PPTX
-preview; the local API must currently be started separately.
+routes via `detect()`. The CLI supports batch mode (files/directories) and `pdftoall serve` (the local API is included in Windows/Linux
+builds); the API has background jobs with progress and cancellation. Added a Tauri 2 desktop shell (`desktop/`):
+drag & drop, batch queue, PDF/DOCX/XLSX/PPTX preview, NSIS and MSI installers. Packages include
+`THIRD_PARTY_LICENSES.txt` and `LICENSE`; the version comes from one source (`packaging/version.py`).
 
 ```bash
 # text-based PDF, no models, ~50 ms/page
@@ -25,6 +26,7 @@ pip install -e .[dev]
 pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, report.xlsx
 pdftoall convert scan.pdf -e auto -o out/      # native for digital PDFs, neural for scans (if installed)
 pdftoall convert a.pdf b.pdf folder/ -o out/ --progress  # batch mode (directories recursively)
+pdftoall serve --port 8765                     # local API for the desktop shell
 pdftoall info report.pdf                       # scanned? how many tables? which engine?
 pdftoall engines                               # what is installed
 ```
@@ -36,18 +38,19 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.4_amd64.deb
+sudo dpkg -i pdftoall_0.1.5_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.4-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.5-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.4-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.5-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.4-windows-x64.zip` and run `pdftoall.exe` — no installation step.
-Desktop shell: run `PdfToAll_0.1.4_x64-setup.exe` (Tauri 2, NSIS). It connects to the local API, so start
-`uvicorn pdftoall.api:app --port 8765` first.
+Windows: unzip `pdftoall-0.1.5-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.5_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.5_x64_en-US.msi`. It connects to the local API: start `pdftoall serve --port 8765`
+(included in Windows/Linux builds) or `uvicorn pdftoall.api:app --port 8765` (Python install with `.[api]`).
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
 Checksums are published as `SHA256SUMS.txt` next to the files.
 
@@ -106,7 +109,7 @@ Deliberately **not** used: PyMuPDF (AGPL-3.0) — see `docs/licensing.md` before
 ## API (for the desktop shell)
 
 ```bash
-uvicorn pdftoall.api:app --port 8765
+pdftoall serve --port 8765
 # single file: synchronous /convert (runs off the event loop, temp dir cleaned after response)
 curl -F file=@report.pdf -F formats=docx,pptx http://127.0.0.1:8765/convert -o out.zip
 # jobs: batch upload, progress, cancel and zip result
@@ -132,7 +135,7 @@ format/engine selection, progress/cancel via `/jobs`, source PDF preview (pdf.js
 ```bash
 cd desktop
 npm install
-npm run build     # NSIS installer in desktop/src-tauri/target/release/bundle/nsis/
+npm run build     # NSIS + MSI in desktop/src-tauri/target/release/bundle/
 ```
 
 Requirements (Rust, WebView2, running API) are in `desktop/README.md`.

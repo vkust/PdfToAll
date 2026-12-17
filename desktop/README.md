@@ -20,11 +20,13 @@
 ## Требования
 
 - Windows 10/11 с WebView2 Runtime (в Windows 11 встроен);
-- запущенный локальный API:
+- запущенный локальный API (в Windows/Linux-сборках это `pdftoall.exe serve --port 8765`; в Python-установке
+  достаточно `.[api]`):
 
 ```powershell
-# из корня репозитория, в venv где установлен pdftoall[api]
 uvicorn pdftoall.api:app --host 127.0.0.1 --port 8765
+# или из архива/пакета:
+pdftoall serve --port 8765
 ```
 
 - для сборки: Node.js 20+ и Rust (MSVC Build Tools на Windows или GNU-тулчейн + MinGW WinLibs).
@@ -38,14 +40,18 @@ uvicorn pdftoall.api:app --host 127.0.0.1 --port 8765
 cd desktop
 npm install
 npm run dev                      # dev-сборка Tauri
-npm run build                    # release + NSIS установщик
+npm run build                    # release + NSIS + MSI установщики
 ```
 
-Готовый установщик:
+Готовые установщики:
 
 ```
 desktop/src-tauri/target/release/bundle/nsis/PdfToAll_<version>_x64-setup.exe
+desktop/src-tauri/target/release/bundle/msi/PdfToAll_<version>_x64_en-US.msi
 ```
+
+Версия берётся из `desktop/src-tauri/Cargo.toml` (в `tauri.conf.json` поле `version` намеренно отсутствует);
+`python packaging/version.py --check --tag <version>` сверяет её с `src/pdftoall/__init__.py`.
 
 Фронтенд статический (`desktop/web/`), без сборщика: Tauri встраивает файлы из `../web` (`frontendDist`).
 Сторонние библиотеки лежат в `desktop/web/vendor/` вместе с текстами лицензий (`vendor/licenses/`):
