@@ -54,7 +54,8 @@ Windows: unzip `pdftoall-0.1.5-windows-x64.zip` and run `pdftoall.exe` — no in
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
 Checksums are published as `SHA256SUMS.txt` next to the files.
 
-Size: Linux packages `~55–56 MB`, Windows zip `~40 MB`. Only the native engine (pdfplumber) is included;
+Size: Linux packages `~59–61 MB`, Windows zip `~45 MB`, desktop installers NSIS `~3.1 MB` / MSI `~4 MB`.
+Includes the native engine (pdfplumber), local API (`pdftoall serve`), `THIRD_PARTY_LICENSES.txt` and `LICENSE`;
 docling/marker are installed separately and are not part of the package.
 
 ## What it actually does

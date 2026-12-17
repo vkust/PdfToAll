@@ -18,10 +18,9 @@ PdfToAll. Читай целиком перед первой правкой: зд
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.5`; релиз v0.1.4 опубликован с `.deb` (~56,7 МБ), `.rpm` (~56,8 МБ), `.tar.gz` (~55,6 МБ),
-windows `.zip` (~40,2 МБ), `PdfToAll_0.1.4_x64-setup.exe` (~3,1 МБ, CI MSVC) и `SHA256SUMS.txt`; релизы
-v0.1.0–v0.1.4 остаются в истории. Версия 0.1.5 (`pdftoall serve` в сборках, лицензии в пакетах, единый источник
-версии, MSI) готовится к публикации.
+Текущая версия `0.1.5`; релиз v0.1.5 опубликован с `.deb` (~60,4 МБ), `.rpm` (~60,5 МБ), `.tar.gz` (~59,2 МБ),
+windows `.zip` (~44,7 МБ), `PdfToAll_0.1.5_x64-setup.exe` (~3,13 МБ), `PdfToAll_0.1.5_x64_en-US.msi` (~4,04 МБ)
+и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.4 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -106,6 +105,11 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   внутри zip. Tauri `build --bundles nsis,msi` из чистого target (GNU): NSIS 4,99 MiB, MSI 6,92 MiB; версия
   `PdfToAll_0.1.5` подхватилась из `Cargo.toml` при отсутствии `version` в `tauri.conf.json`.
   `packaging/version.py --check` — ok
+- Релиз v0.1.5 (тег `v0.1.5`, коммит `7b70c51`; релизный код — `114b512`): release workflow зелёный, 4 job'а
+  (`linux`, `windows`, `desktop`, `publish`); CI собрал Linux-пакеты с `pdftoall serve` и лицензиями (~60 МБ),
+  Windows zip (~44,7 МБ), NSIS (~3,13 МБ) и MSI (~4,04 МБ); все ассеты и `SHA256SUMS.txt` опубликованы.
+  Первый запуск publish упал на `sha256sum *` из-за подпапок `nsis/`/`msi/` в артефакте — исправлено staging-
+  папкой `desktop-installers/` и перестановкой тега до публикации
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -181,7 +185,7 @@ API marker, проверенное в версии 2.2.1:
 - `metadata.table_of_contents` содержит `heading_level`/`page_id`, но геометрия берётся из `children`.
 - Режим маркера `balanced`/`fast` зависит от устройства; на CPU по умолчанию `fast`.
 
-## Дефекты: исправлено и осталось (17.12.2026)
+## Дефекты: все исправлены (17.12.2026)
 
 ### Исправлено (дефекты 1–11), покрыто тестами
 
@@ -330,6 +334,10 @@ API marker, проверенное в версии 2.2.1:
 - **MSI:** `tauri build --bundles nsis,msi` скачивает WiX 3.14 в `%LOCALAPPDATA%\tauri\WixTools314` (сеть);
   локально GNU собрал NSIS 4,99 MiB и MSI 6,92 MiB; CI upload-artifact забирает `bundle/nsis/*.exe` и
   `bundle/msi/*.msi`. `desktop/package.json` build = `tauri build --bundles nsis,msi`.
+- **upload-artifact с двумя каталогами сохраняет подпапки:** после добавления MSI артефакт `desktop-package`
+  получил `nsis/...exe` и `msi/...msi`; `download-artifact merge-multiple` разложил подпапки, и `sha256sum *`
+  в publish упал. Перед upload desktop job копирует установщики в плоскую `desktop-installers/`, артефакт — `desktop-installers/*`.
+  При падении publish до релиза тег `v0.1.5` был переставлен на исправленный коммит (release не успел создаться).
 - **Tauri-оболочка требует запущенного API:** пока не встроен sidecar; выбран вариант `pdftoall serve`
   (входит в Windows/Linux сборки CLI; `uvicorn pdftoall.api:app` — Python-путь с `.[api]`). При оффлайн API в
   сайдбаре показывается баннер «API недоступен» и команда запуска; `save_file` передаёт файл base64 через IPC
@@ -428,9 +436,10 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
    `v0.1.4`; CI job `desktop` собрал и приложил `PdfToAll_0.1.4_x64-setup.exe`.
 5. **[сделано, кроме заблокированного окружением]** `pdftoall serve` добавлен и входит в Windows/Linux сборки
    (`.[api]` в build-окружении); `THIRD_PARTY_LICENSES.txt` + `LICENSE` собираются в пакеты; версия — единый
-   источник (`packaging/version.py --check`); MSI добавлен (`nsis,msi`) и проверен локально; CI пока собирал только
-   NSIS. Осталось: подпись Authenticode/GPG (нужны ключи), macOS dmg и arm64 (нужны соответствующие runner'ы),
-   встраивание API как sidecar в Tauri installer — опционально позже. Версия 0.1.5 — опубликовать тегом `v0.1.5`.
+   источник (`packaging/version.py --check`); MSI добавлен (`nsis,msi`), проверен локально и в CI. Релиз 0.1.5
+   опубликован тегом `v0.1.5`: ассеты включают `.deb`, `.rpm`, `.tar.gz`, windows zip, NSIS, MSI, `SHA256SUMS.txt`.
+   Осталось (заблокировано ключами/платформами): подпись Authenticode/GPG, macOS dmg и arm64; встраивание API
+   как sidecar в Tauri installer — опционально позже.
 6. Бенчмарк качества на корпусе PDF (скан, многоколоночный, таблицы, кириллица): он должен подтвердить выбор
    движка для `--engine auto`
 
