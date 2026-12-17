@@ -1,0 +1,982 @@
+import * as pdfjsLib from './vendor/pdf.min.mjs';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
+const STANDARD_FONTS_URL = new URL('./vendor/standard_fonts/', import.meta.url).href;
+
+const $ = (id) => document.getElementById(id);
+const FORMATS = ['docx', 'xlsx', 'pptx'];
+const MIME = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  zip: 'application/zip',
+};
+const ENGINE_HINTS = {
+  native: 'native работает без моделей и сети — оптимален для цифровых PDF.',
+  auto: 'auto запускает detect(): цифровой PDF → native, скан → docling/marker.',
+  docling: 'docling нужен для колонок, сложных таблиц и OCR (тяжёлые модели, первый запуск дольше).',
+  marker: 'marker — максимальная точность на сканах; требует установленного pdftoall[marker].',
+};
+
+const state = {
+  items: [],
+  selectedId: null,
+  resultTab: null,
+  resultRenderToken: 0,
+  pdfRenderToken: 0,
+  pdfLoadingTask: null,
+  previewedItemId: null,
+  pollTimer: null,
+  polling: false,
+  healthTimer: null,
+  healthChecking: false,
+  apiOnline: false,
+  dragDepth: 0,
+  idSeq: 0,
+};
+
+const stored = readSettings();
+const apiInput = $('api-url');
+apiInput.value = stored.apiUrl || 'http://127.0.0.1:8765';
+$('engine-select').value = stored.engine || 'native';
+for (const fmt of FORMATS) {
+  const box = $(`fmt-${fmt}`);
+  if (box && typeof stored.formats?.[fmt] === 'boolean') box.checked = stored.formats[fmt];
+}
+updateEngineHint();
+
+/* ------------------------------------------------------------------ helpers */
+
+function readSettings() {
+  try {
+    return JSON.parse(localStorage.getItem('pdftoall.settings') || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function saveSettings() {
+  const formats = Object.fromEntries(FORMATS.map((fmt) => [fmt, $(`fmt-${fmt}`).checked]));
+  const settings = { apiUrl: apiInput.value.trim().replace(/\/+$/, ''), engine: $('engine-select').value, formats };
+  try { localStorage.setItem('pdftoall.settings', JSON.stringify(settings)); } catch { /* ignore */ }
+}
+
+function apiUrl() {
+  return (apiInput.value.trim() || 'http://127.0.0.1:8765').replace(/\/+$/, '');
+}
+
+function selectedFormats() {
+  return FORMATS.filter((fmt) => $(`fmt-${fmt}`).checked);
+}
+
+function updateEngineHint() {
+  $('engine-hint').textContent = ENGINE_HINTS[$('engine-select').value] || '';
+}
+
+function baseName(name) {
+  return name.replace(/\.pdf$/i, '');
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes)) return '';
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} КБ`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function toast(message, kind = 'ok') {
+  const node = el('div', `toast toast-${kind}`, message);
+  $('toasts').appendChild(node);
+  window.setTimeout(() => {
+    node.style.opacity = '0';
+    node.style.transition = 'opacity .25s';
+    window.setTimeout(() => node.remove(), 280);
+  }, 4200);
+}
+
+function currentItem() {
+  return state.items.find((item) => item.id === state.selectedId) || null;
+}
+
+async function errorDetail(response) {
+  try {
+    const data = await response.json();
+    if (typeof data?.detail === 'string') return data.detail;
+    if (Array.isArray(data?.detail)) return data.detail.map((d) => d.msg || JSON.stringify(d)).join('; ');
+    return JSON.stringify(data);
+  } catch {
+    return `${response.status} ${response.statusText}`;
+  }
+}
+
+/* ------------------------------------------------------------------ API health */
+
+async function checkHealth(silent = false) {
+  if (state.healthChecking) return state.apiOnline;
+  state.healthChecking = true;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 2400);
+  try {
+    const response = await fetch(`${apiUrl()}/health`, { signal: controller.signal, cache: 'no-store' });
+    if (!response.ok) throw new Error(`${response.status}`);
+    const data = await response.json();
+    state.apiOnline = true;
+    $('api-status').className = 'api-pill api-online';
+    const engines = Object.entries(data.engines || {}).filter(([, ok]) => ok).map(([name]) => name).join(', ');
+    $('api-status-text').textContent = `API на связи · ${data.version || ''}`;
+    $('api-status').title = `Доступные движки: ${engines || 'native'}`;
+    $('api-hint').textContent = 'Локальный сервис отвечает; документы обрабатываются на этом компьютере.';
+    if (!silent) toast('Локальный API доступен', 'ok');
+    return true;
+  } catch (error) {
+    state.apiOnline = false;
+    $('api-status').className = 'api-pill api-offline';
+    $('api-status-text').textContent = 'API недоступен';
+    $('api-status').title = String(error);
+    $('api-hint').innerHTML = 'Запустите сервис: <code>uvicorn pdftoall.api:app --port 8765</code>';
+    if (!silent) toast('Локальный API не отвечает — проверьте, что он запущен', 'error');
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+    state.healthChecking = false;
+  }
+}
+
+function scheduleHealth() {
+  window.clearInterval(state.healthTimer);
+  state.healthTimer = window.setInterval(() => {
+    if (!document.hidden) checkHealth(true);
+  }, 5000);
+}
+
+/* ------------------------------------------------------------------ files & queue */
+
+function addFiles(fileList) {
+  const incoming = Array.from(fileList).filter(
+    (file) => file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf',
+  );
+  if (!incoming.length) {
+    toast('Нужны PDF-файлы — другие форматы не поддерживаются', 'warn');
+    return;
+  }
+  for (const file of incoming) {
+    state.items.push({
+      id: `f${++state.idSeq}`,
+      name: file.name,
+      size: file.size,
+      file,
+      status: 'ready',
+      progress: 0,
+      stage: '',
+      jobId: null,
+      error: null,
+      outputs: null,
+      zipBytes: null,
+      formats: [],
+      engine: 'native',
+      pollFailures: 0,
+    });
+  }
+  if (!state.selectedId) state.selectedId = state.items[0].id;
+  renderAll();
+  toast(`Добавлено файлов: ${incoming.length}`, 'ok');
+}
+
+async function removeItem(item) {
+  if (item.jobId) {
+    await cancelJobOnServer(item.jobId);
+    await deleteJobOnServer(item.jobId);
+  }
+  const index = state.items.findIndex((entry) => entry.id === item.id);
+  if (index === -1) return;
+  state.items.splice(index, 1);
+  if (state.selectedId === item.id) {
+    const next = state.items[Math.min(index, state.items.length - 1)] || null;
+    state.selectedId = next ? next.id : null;
+  }
+  renderAll();
+}
+
+function retryItem(item) {
+  item.status = 'ready';
+  item.progress = 0;
+  item.stage = '';
+  item.error = null;
+  item.outputs = null;
+  item.zipBytes = null;
+  item.jobId = null;
+  item.pollFailures = 0;
+  state.selectedId = item.id;
+  renderAll();
+}
+
+function activeStatus(status) {
+  return ['uploading', 'queued', 'running', 'cancelling'].includes(status);
+}
+
+function statusText(item) {
+  switch (item.status) {
+    case 'ready': return 'Готов к конвертации';
+    case 'uploading': return 'Отправка в локальный API…';
+    case 'queued': return 'В очереди…';
+    case 'running': return `${Math.round(item.progress * 100)}% · ${item.stage || 'конвертация'}`;
+    case 'cancelling': return 'Останавливаем…';
+    case 'done': return 'Готово';
+    case 'failed': return item.error || 'Ошибка конвертации';
+    case 'cancelled': return 'Отменено';
+    default: return item.status;
+  }
+}
+
+function createQueueCard(item) {
+  const card = el('div', `queue-card status-${item.status}${item.id === state.selectedId ? ' selected' : ''}`);
+  card.dataset.id = item.id;
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', `${item.name}: ${statusText(item)}`);
+  card.addEventListener('click', () => selectItem(item.id));
+  card.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      selectItem(item.id);
+    }
+  });
+
+  const top = el('div', 'q-top');
+  top.appendChild(el('span', 'pdf-badge', 'PDF'));
+  const text = el('div', 'q-text');
+  text.appendChild(el('div', 'q-name', item.name));
+  text.title = item.name;
+  text.appendChild(el('div', 'q-size', formatBytes(item.size)));
+  top.appendChild(text);
+  const remove = el('button', 'q-remove', '×');
+  remove.type = 'button';
+  remove.title = 'Убрать из очереди';
+  remove.setAttribute('aria-label', `Убрать ${item.name}`);
+  remove.addEventListener('click', (event) => {
+    event.stopPropagation();
+    removeItem(item);
+  });
+  top.appendChild(remove);
+  card.appendChild(top);
+
+  const status = el('div', 'q-status');
+  status.title = statusText(item);
+  status.appendChild(el('span', 'q-status-dot'));
+  status.appendChild(el('span', 'q-status-text', statusText(item)));
+  card.appendChild(status);
+
+  const progress = el('div', 'q-progress');
+  const fill = el('div', 'q-progress-fill');
+  const pct = item.status === 'done' ? 100 : Math.max(0, Math.min(100, Math.round((item.progress || 0) * 100)));
+  fill.style.width = `${pct}%`;
+  progress.appendChild(fill);
+  card.appendChild(progress);
+
+  const actions = el('div', 'q-actions');
+  if (activeStatus(item.status)) {
+    const cancel = el('button', 'q-mini-btn danger', item.status === 'cancelling' ? 'Останавливаем…' : 'Отменить');
+    cancel.type = 'button';
+    cancel.disabled = item.status === 'cancelling';
+    cancel.addEventListener('click', (event) => {
+      event.stopPropagation();
+      cancelItem(item);
+    });
+    actions.appendChild(cancel);
+  } else if (item.status === 'failed' || item.status === 'cancelled') {
+    const retry = el('button', 'q-mini-btn', 'Повторить');
+    retry.type = 'button';
+    retry.addEventListener('click', (event) => {
+      event.stopPropagation();
+      retryItem(item);
+    });
+    actions.appendChild(retry);
+  } else if (item.status === 'done') {
+    const downloads = el('div', 'q-formats');
+    for (const fmt of FORMATS) {
+      if (item.outputs && item.outputs[fmt]) downloads.appendChild(el('span', 'q-fmt-tag', fmt.toUpperCase()));
+    }
+    actions.appendChild(downloads);
+  }
+  card.appendChild(actions);
+  return card;
+}
+
+function updateQueueCard(item) {
+  const old = document.querySelector(`.queue-card[data-id="${item.id}"]`);
+  if (!old) return;
+  old.replaceWith(createQueueCard(item));
+}
+
+function renderQueue() {
+  const strip = $('queue-strip');
+  strip.hidden = state.items.length === 0;
+  const list = $('queue-list');
+  list.replaceChildren(...state.items.map(createQueueCard));
+}
+
+function updateToolbar() {
+  const items = state.items;
+  const done = items.filter((item) => item.status === 'done').length;
+  const active = items.filter((item) => activeStatus(item.status)).length;
+  const failed = items.filter((item) => item.status === 'failed').length;
+  const runnable = items.filter((item) => ['ready', 'failed', 'cancelled'].includes(item.status)).length;
+  const ready = items.filter((item) => item.status === 'ready').length;
+
+  $('btn-start').disabled = runnable === 0;
+  $('btn-start').textContent = runnable > 0 ? `Конвертировать (${runnable})` : 'Конвертировать';
+  $('btn-cancel-all').disabled = active === 0;
+  $('btn-clear').disabled = items.length === 0;
+
+  if (!items.length) {
+    $('queue-summary').textContent = 'Перетащите файлы в окно или добавьте через панель слева';
+    return;
+  }
+  const parts = [`Файлов: ${items.length}`];
+  if (ready) parts.push(`готово к запуску: ${ready}`);
+  if (active) parts.push(`в работе: ${active}`);
+  if (done) parts.push(`готово: ${done}`);
+  if (failed) parts.push(`ошибок: ${failed}`);
+  $('queue-summary').textContent = parts.join(' · ');
+}
+
+function renderAll() {
+  renderQueue();
+  updateToolbar();
+  renderSelection();
+}
+
+/* ------------------------------------------------------------------ selection & PDF preview */
+
+function selectItem(id) {
+  if (state.selectedId === id) return;
+  state.selectedId = id;
+  state.resultTab = null;
+  renderQueue();
+  renderSelection();
+}
+
+function cancelPdfPreview() {
+  state.pdfRenderToken += 1;
+  if (state.pdfLoadingTask) {
+    state.pdfLoadingTask.destroy().catch(() => {});
+    state.pdfLoadingTask = null;
+  }
+}
+
+function pdfPlaceholder(title, text, kind = '') {
+  const wrap = el('div', 'preview-placeholder');
+  wrap.appendChild(el('div', `placeholder-icon ${kind}`, kind === 'error' ? '!' : 'PDF'));
+  wrap.appendChild(el('strong', '', title));
+  wrap.appendChild(el('p', '', text));
+  return wrap;
+}
+
+async function renderPdfPreview(item) {
+  const container = $('pdf-preview');
+  container.replaceChildren();
+  cancelPdfPreview();
+  const token = ++state.pdfRenderToken;
+  $('source-meta').textContent = `${formatBytes(item.size)} · PDF`;
+
+  const loading = el('div', 'pdf-page');
+  loading.style.minHeight = '300px';
+  loading.style.display = 'grid';
+  loading.style.placeItems = 'center';
+  loading.style.color = '#7a837c';
+  loading.style.fontSize = '12px';
+  loading.textContent = 'Рендерим страницы PDF…';
+  container.appendChild(loading);
+
+  try {
+    const data = new Uint8Array(await item.file.arrayBuffer());
+    if (token !== state.pdfRenderToken) return;
+    const loadingTask = pdfjsLib.getDocument({ data, standardFontDataUrl: STANDARD_FONTS_URL });
+    state.pdfLoadingTask = loadingTask;
+    const pdf = await loadingTask.promise;
+    if (token !== state.pdfRenderToken) return;
+    container.replaceChildren();
+    const pageLimit = Math.min(pdf.numPages, 60);
+    if (pdf.numPages > pageLimit) {
+      container.appendChild(el('div', 'preview-note', `Показаны первые ${pageLimit} из ${pdf.numPages} страниц`));
+    }
+    for (let pageNumber = 1; pageNumber <= pageLimit; pageNumber += 1) {
+      if (token !== state.pdfRenderToken) return;
+      const page = await pdf.getPage(pageNumber);
+      if (token !== state.pdfRenderToken) return;
+      const viewport = page.getViewport({ scale: 1.5 });
+      const pageWrap = el('div', 'pdf-page');
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      pageWrap.appendChild(canvas);
+      pageWrap.appendChild(el('div', 'pdf-page-label', `Страница ${pageNumber} из ${pdf.numPages}`));
+      container.appendChild(pageWrap);
+      const context = canvas.getContext('2d', { alpha: false });
+      await page.render({ canvasContext: context, viewport }).promise;
+    }
+  } catch (error) {
+    if (token !== state.pdfRenderToken) return;
+    container.replaceChildren(pdfPlaceholder(
+      'Не удалось показать PDF',
+      `Файл всё равно можно конвертировать. ${error?.message || error}`,
+      'warn',
+    ));
+  }
+}
+
+function renderSelection() {
+  const item = currentItem();
+  $('empty-state').hidden = Boolean(item);
+  $('preview-shell').hidden = !item;
+  if (!item) {
+    cancelPdfPreview();
+    state.previewedItemId = null;
+    return;
+  }
+  if (state.previewedItemId !== item.id) {
+    state.previewedItemId = item.id;
+    state.resultTab = null;
+    renderPdfPreview(item);
+  }
+  renderResultPanel(item);
+}
+
+/* ------------------------------------------------------------------ conversion jobs */
+
+async function cancelJobOnServer(jobId) {
+  if (!jobId) return;
+  try { await fetch(`${apiUrl()}/jobs/${jobId}/cancel`, { method: 'POST' }); } catch { /* offline */ }
+}
+
+async function deleteJobOnServer(jobId) {
+  if (!jobId) return;
+  try { await fetch(`${apiUrl()}/jobs/${jobId}`, { method: 'DELETE' }); } catch { /* ignore */ }
+}
+
+function ensurePolling() {
+  if (state.pollTimer) return;
+  state.pollTimer = window.setInterval(pollJobs, 350);
+}
+
+async function startItem(item, formats, engine) {
+  item.status = 'uploading';
+  item.progress = 0.01;
+  item.stage = 'Отправка на локальный API…';
+  item.error = null;
+  item.outputs = null;
+  item.zipBytes = null;
+  item.jobId = null;
+  item.formats = formats;
+  item.engine = engine;
+  item.pollFailures = 0;
+  updateQueueCard(item);
+  renderToolbarAndSelection(item);
+
+  try {
+    const fd = new FormData();
+    fd.append('files', item.file, item.file.name);
+    fd.append('formats', formats.join(','));
+    fd.append('engine', engine);
+    const response = await fetch(`${apiUrl()}/jobs`, { method: 'POST', body: fd });
+    if (!response.ok) throw new Error(await errorDetail(response));
+    const job = await response.json();
+    item.jobId = job.id;
+    item.status = job.status === 'running' ? 'running' : 'queued';
+    item.stage = job.stage || 'В очереди';
+    item.progress = Math.max(item.progress, job.progress || 0.01);
+    ensurePolling();
+  } catch (error) {
+    item.status = 'failed';
+    item.stage = 'Ошибка';
+    item.error = error?.message || String(error);
+  }
+  updateQueueCard(item);
+  renderToolbarAndSelection(item);
+}
+
+function renderToolbarAndSelection(item) {
+  updateToolbar();
+  if (item && item.id === state.selectedId) renderResultPanel(item);
+}
+
+async function finishItem(item, jobId) {
+  item.stage = 'Сборка результата…';
+  updateQueueCard(item);
+  const response = await fetch(`${apiUrl()}/jobs/${jobId}/result`, { cache: 'no-store' });
+  if (!response.ok) throw new Error(await errorDetail(response));
+  const zipBytes = new Uint8Array(await response.arrayBuffer());
+  const entries = fflate.unzipSync(zipBytes);
+  const outputs = {};
+  for (const [name, data] of Object.entries(entries)) {
+    const ext = name.split('.').pop().toLowerCase();
+    if (FORMATS.includes(ext)) outputs[ext] = data;
+  }
+  if (!Object.keys(outputs).length) throw new Error('в результате не найдено Office-файлов');
+  item.outputs = outputs;
+  item.zipBytes = zipBytes;
+  item.progress = 1;
+  item.stage = 'Готово';
+  item.status = 'done';
+  item.jobId = null;
+  await deleteJobOnServer(jobId);
+}
+
+async function pollJobs() {
+  if (state.polling) return;
+  state.polling = true;
+  const active = state.items.filter(
+    (item) => item.jobId && ['uploading', 'queued', 'running', 'cancelling'].includes(item.status),
+  );
+  if (!active.length) {
+    window.clearInterval(state.pollTimer);
+    state.pollTimer = null;
+    state.polling = false;
+    updateToolbar();
+    return;
+  }
+  await Promise.all(active.map(async (item) => {
+    const jobId = item.jobId;
+    if (!jobId) return;
+    try {
+      const response = await fetch(`${apiUrl()}/jobs/${jobId}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(await errorDetail(response));
+      const job = await response.json();
+      if (item.jobId !== jobId) return;
+      item.pollFailures = 0;
+      item.progress = Math.max(0, Math.min(1, job.progress || 0));
+      item.stage = job.stage || '';
+      if (job.status === 'running' || job.status === 'queued') {
+        item.status = job.status;
+      } else if (job.status === 'cancelling') {
+        item.status = 'cancelling';
+      } else if (job.status === 'done') {
+        await finishItem(item, jobId);
+      } else if (job.status === 'failed') {
+        item.status = 'failed';
+        item.stage = 'Ошибка';
+        item.error = job.error || 'Ошибка конвертации';
+        item.jobId = null;
+        await deleteJobOnServer(jobId);
+      } else if (job.status === 'cancelled') {
+        item.status = 'cancelled';
+        item.stage = 'Отменено';
+        item.jobId = null;
+        await deleteJobOnServer(jobId);
+      }
+    } catch (error) {
+      item.pollFailures = (item.pollFailures || 0) + 1;
+      if (item.pollFailures >= 5) {
+        item.status = 'failed';
+        item.stage = 'Ошибка связи';
+        item.error = `Потеряна связь с локальным API: ${error?.message || error}`;
+        item.jobId = null;
+      }
+    }
+    updateQueueCard(item);
+    if (item.id === state.selectedId) renderResultPanel(item);
+  }));
+  state.polling = false;
+  updateToolbar();
+}
+
+async function startAll() {
+  const formats = selectedFormats();
+  if (!formats.length) {
+    toast('Выберите хотя бы один выходной формат', 'warn');
+    return;
+  }
+  if (!state.apiOnline) {
+    const ok = await checkHealth(true);
+    if (!ok) {
+      toast('Локальный API недоступен — запустите uvicorn pdftoall.api:app --port 8765', 'error');
+      return;
+    }
+  }
+  const engine = $('engine-select').value;
+  const targets = state.items.filter((item) => ['ready', 'failed', 'cancelled'].includes(item.status));
+  if (!targets.length) return;
+  saveSettings();
+  for (const item of targets) {
+    startItem(item, formats, engine);
+  }
+}
+
+async function cancelItem(item) {
+  if (!item.jobId || !activeStatus(item.status) || item.status === 'cancelling') return;
+  item.status = 'cancelling';
+  item.stage = 'Останавливаем…';
+  updateQueueCard(item);
+  if (item.id === state.selectedId) renderResultPanel(item);
+  updateToolbar();
+  await cancelJobOnServer(item.jobId);
+  ensurePolling();
+}
+
+async function cancelAll() {
+  const active = state.items.filter((item) => activeStatus(item.status));
+  await Promise.all(active.map((item) => cancelItem(item)));
+}
+
+async function clearAll() {
+  const active = state.items.filter((item) => item.jobId && activeStatus(item.status));
+  await Promise.all(active.map(async (item) => {
+    await cancelJobOnServer(item.jobId);
+    await deleteJobOnServer(item.jobId);
+  }));
+  state.items = [];
+  state.selectedId = null;
+  state.previewedItemId = null;
+  state.resultTab = null;
+  cancelPdfPreview();
+  renderAll();
+}
+
+/* ------------------------------------------------------------------ result preview */
+
+function placeholderForStatus(item) {
+  const wrap = el('div', 'preview-placeholder');
+  if (item.status === 'ready') {
+    wrap.appendChild(el('div', 'placeholder-icon', '→'));
+    wrap.appendChild(el('strong', '', 'Файл готов к конвертации'));
+    wrap.appendChild(el('p', '', 'Нажмите «Конвертировать» — здесь появится предпросмотр DOCX, XLSX или PPTX.'));
+  } else if (activeStatus(item.status)) {
+    wrap.appendChild(el('div', 'placeholder-icon', '◌'));
+    wrap.appendChild(el('strong', '', item.status === 'cancelling' ? 'Останавливаем задание…' : 'Идёт конвертация…'));
+    wrap.appendChild(el('p', '', item.stage || statusText(item)));
+    const progress = el('div', 'placeholder-progress');
+    const fill = el('i');
+    fill.style.width = `${Math.round((item.progress || 0) * 100)}%`;
+    progress.appendChild(fill);
+    wrap.appendChild(progress);
+  } else if (item.status === 'failed') {
+    wrap.appendChild(el('div', 'placeholder-icon error', '!'));
+    wrap.appendChild(el('strong', '', 'Не удалось сконвертировать'));
+    wrap.appendChild(el('p', '', item.error || 'Неизвестная ошибка'));
+    const retry = el('button', 'btn btn-ghost', 'Повторить');
+    retry.type = 'button';
+    retry.addEventListener('click', () => {
+      retryItem(item);
+      startAll();
+    });
+    wrap.appendChild(retry);
+  } else if (item.status === 'cancelled') {
+    wrap.appendChild(el('div', 'placeholder-icon warn', '×'));
+    wrap.appendChild(el('strong', '', 'Конвертация отменена'));
+    wrap.appendChild(el('p', '', 'Файл остался в очереди — можно запустить снова.'));
+    const retry = el('button', 'btn btn-ghost', 'Запустить снова');
+    retry.type = 'button';
+    retry.addEventListener('click', () => {
+      retryItem(item);
+      startAll();
+    });
+    wrap.appendChild(retry);
+  } else {
+    wrap.appendChild(el('div', 'placeholder-icon', '…'));
+    wrap.appendChild(el('strong', '', 'Ожидаем результат'));
+  }
+  return wrap;
+}
+
+function renderResultPanel(item) {
+  const meta = $('result-meta');
+  const tabs = $('result-tabs');
+  const actions = $('download-actions');
+  const body = $('result-preview');
+  const formats = item.status === 'done' && item.outputs
+    ? FORMATS.filter((fmt) => Boolean(item.outputs[fmt]))
+    : [];
+
+  if (!formats.length) {
+    tabs.replaceChildren();
+    actions.replaceChildren();
+    meta.textContent = statusText(item);
+    body.replaceChildren(placeholderForStatus(item));
+    state.resultRenderToken += 1;
+    return;
+  }
+
+  if (!formats.includes(state.resultTab)) state.resultTab = formats[0];
+  const active = state.resultTab;
+  meta.textContent = `${item.name} → ${formats.map((f) => f.toUpperCase()).join(' · ')} · готово`;
+
+  tabs.replaceChildren(...formats.map((fmt) => {
+    const btn = el('button', `tab-btn${fmt === active ? ' active' : ''}`, fmt.toUpperCase());
+    btn.type = 'button';
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(fmt === active));
+    btn.addEventListener('click', () => {
+      state.resultTab = fmt;
+      renderResultPanel(item);
+    });
+    return btn;
+  }));
+
+  actions.replaceChildren();
+  const dl = el('button', 'dl-btn', `Скачать ${active.toUpperCase()}`);
+  dl.type = 'button';
+  dl.addEventListener('click', () => downloadOutput(item, active));
+  actions.appendChild(dl);
+  if (item.zipBytes) {
+    const zip = el('button', 'dl-btn', 'Скачать ZIP');
+    zip.type = 'button';
+    zip.addEventListener('click', () => saveBytes(`${baseName(item.name)}-pdftoall.zip`, item.zipBytes, MIME.zip));
+    actions.appendChild(zip);
+  }
+
+  const token = ++state.resultRenderToken;
+  const loading = el('div', 'preview-placeholder');
+  loading.appendChild(el('div', 'placeholder-icon', '◌'));
+  loading.appendChild(el('strong', '', 'Готовим предпросмотр…'));
+  body.replaceChildren(loading);
+
+  const data = item.outputs[active];
+  renderResultContent(active, data, body, item, token).catch((error) => {
+    if (token !== state.resultRenderToken) return;
+    body.replaceChildren(placeholderForStatus({ ...item, status: 'failed', error: `Предпросмотр не построен: ${error?.message || error}` }));
+  });
+}
+
+function asArrayBuffer(bytes) {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
+
+async function renderResultContent(fmt, data, container, item, token) {
+  if (fmt === 'docx') {
+    if (!window.docx || !window.JSZip) throw new Error('docx-preview не загружен');
+    const styleHost = el('div', 'docx-style-host');
+    const bodyHost = el('div', 'docx-body');
+    container.replaceChildren(styleHost, bodyHost);
+    await window.docx.renderAsync(
+      asArrayBuffer(data),
+      bodyHost,
+      styleHost,
+      { className: 'docx', inWrapper: true, ignoreWidth: true, ignoreHeight: true, breakPages: true },
+    );
+    if (token !== state.resultRenderToken) return;
+    if (!bodyHost.childNodes.length) throw new Error('пустой документ');
+    // docx-preview keeps the original page width; scale the rendered pages down to the pane.
+    for (const page of bodyHost.querySelectorAll('section.docx')) {
+      const width = page.scrollWidth;
+      const available = Math.max(200, bodyHost.clientWidth);
+      if (width > available) page.style.zoom = String((available / width) * 0.98);
+    }
+    return;
+  }
+
+  if (fmt === 'xlsx') {
+    if (!window.XLSX) throw new Error('SheetJS не загружен');
+    const wb = window.XLSX.read(data, { type: 'array' });
+    if (!wb.SheetNames.length) throw new Error('в книге нет листов');
+    if (token !== state.resultRenderToken) return;
+    const wrap = el('div', 'result-toolbar');
+    const sheetTabs = el('div', 'sheet-tabs');
+    const tableHost = el('div');
+    wrap.appendChild(sheetTabs);
+    const preview = el('div');
+    preview.appendChild(wrap);
+    preview.appendChild(tableHost);
+    container.replaceChildren(preview);
+
+    const renderSheet = (name) => {
+      for (const btn of sheetTabs.children) btn.classList.toggle('active', btn.dataset.name === name);
+      const sheet = wb.Sheets[name];
+      const rows = window.XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+      const maxRows = Math.min(rows.length, 220);
+      const maxCols = Math.max(1, Math.min(rows.reduce((m, r) => Math.max(m, r.length), 0), 36));
+      tableHost.replaceChildren();
+      if (rows.length > maxRows) {
+        tableHost.appendChild(el('p', 'preview-caption', `Показаны первые ${maxRows} из ${rows.length} строк`));
+      }
+      const tableWrap = el('div', 'xlsx-table-wrap');
+      const table = el('table', 'xlsx-table');
+      for (let r = 0; r < maxRows; r += 1) {
+        const row = rows[r] || [];
+        const tr = document.createElement('tr');
+        for (let c = 0; c < maxCols; c += 1) {
+          const cell = document.createElement(r === 0 ? 'th' : 'td');
+          const value = row[c] ?? '';
+          cell.textContent = String(value);
+          if (r > 0 && /^[-+]?\d[\d\s.,%]*$/.test(String(value).trim())) cell.classList.add('num');
+          tr.appendChild(cell);
+        }
+        table.appendChild(tr);
+      }
+      tableWrap.appendChild(table);
+      tableHost.appendChild(tableWrap);
+    };
+
+    for (const name of wb.SheetNames) {
+      const btn = el('button', 'tab-btn', name);
+      btn.type = 'button';
+      btn.dataset.name = name;
+      btn.addEventListener('click', () => renderSheet(name));
+      sheetTabs.appendChild(btn);
+    }
+    renderSheet(wb.SheetNames[0]);
+    return;
+  }
+
+  if (fmt === 'pptx') {
+    if (!window.fflate) throw new Error('fflate не загружен');
+    const entries = window.fflate.unzipSync(data);
+    const slideNames = Object.keys(entries)
+      .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+      .sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1]));
+    if (token !== state.resultRenderToken) return;
+    if (!slideNames.length) throw new Error('в презентации нет слайдов');
+    const decoder = new TextDecoder('utf-8');
+    const parser = new DOMParser();
+    const wrap = el('div', 'pptx-slides');
+    if (slideNames.length > 40) {
+      wrap.appendChild(el('p', 'preview-caption', `Показаны первые 40 из ${slideNames.length} слайдов`));
+    }
+    for (const name of slideNames.slice(0, 40)) {
+      const xml = parser.parseFromString(decoder.decode(entries[name]), 'application/xml');
+      const texts = Array.from(xml.getElementsByTagNameNS('*', 't')).map((node) => node.textContent.trim()).filter(Boolean);
+      const card = el('div', 'pptx-slide');
+      const head = el('div', 'pptx-slide-head');
+      const index = Number(name.match(/(\d+)\.xml$/)[1]);
+      head.appendChild(el('span', '', `Слайд ${index}`));
+      head.appendChild(el('span', '', `${texts.length} текст. блоков`));
+      card.appendChild(head);
+      if (!texts.length) {
+        card.appendChild(el('p', '', 'На слайде только изображения или графика'));
+      } else {
+        for (const text of texts.slice(0, 24)) card.appendChild(el('p', '', text));
+        if (texts.length > 24) card.appendChild(el('p', '', `…ещё ${texts.length - 24} блоков`));
+      }
+      wrap.appendChild(card);
+    }
+    container.replaceChildren(wrap);
+    return;
+  }
+
+  container.replaceChildren(placeholderForStatus({ ...item, status: 'failed', error: `Предпросмотр ${fmt.toUpperCase()} пока не поддерживается` }));
+}
+
+/* ------------------------------------------------------------------ saving files */
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function tauriInvoke() {
+  return window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke || null;
+}
+
+async function saveBytes(name, bytes, mime) {
+  const invoke = tauriInvoke();
+  if (invoke) {
+    try {
+      const path = await invoke('save_file', { defaultName: name, dataBase64: bytesToBase64(bytes) });
+      if (path) toast(`Сохранено: ${path}`, 'ok');
+      else toast('Сохранение отменено', 'warn');
+    } catch (error) {
+      toast(`Не удалось сохранить файл: ${error}`, 'error');
+    }
+    return;
+  }
+  const blob = new Blob([bytes], { type: mime || 'application/octet-stream' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  toast(`Скачивание: ${name}`, 'ok');
+}
+
+function downloadOutput(item, fmt) {
+  if (!item.outputs || !item.outputs[fmt]) return;
+  saveBytes(`${baseName(item.name)}.${fmt}`, item.outputs[fmt], MIME[fmt]);
+}
+
+/* ------------------------------------------------------------------ events */
+
+$('pick-files').addEventListener('click', () => $('file-input').click());
+$('empty-pick').addEventListener('click', () => $('file-input').click());
+$('pick-folder').addEventListener('click', () => $('folder-input').click());
+$('file-input').addEventListener('change', (event) => {
+  addFiles(event.target.files);
+  event.target.value = '';
+});
+$('folder-input').addEventListener('change', (event) => {
+  addFiles(event.target.files);
+  event.target.value = '';
+});
+
+$('btn-start').addEventListener('click', startAll);
+$('btn-cancel-all').addEventListener('click', cancelAll);
+$('btn-clear').addEventListener('click', clearAll);
+
+$('api-check').addEventListener('click', async () => {
+  saveSettings();
+  await checkHealth(false);
+});
+apiInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    saveSettings();
+    checkHealth(false);
+  }
+});
+$('engine-select').addEventListener('change', () => {
+  updateEngineHint();
+  saveSettings();
+});
+for (const fmt of FORMATS) {
+  $(`fmt-${fmt}`).addEventListener('change', saveSettings);
+}
+
+function hasFiles(event) {
+  return Array.from(event.dataTransfer?.types || []).includes('Files');
+}
+
+window.addEventListener('dragenter', (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  state.dragDepth += 1;
+  $('drop-overlay').hidden = false;
+});
+window.addEventListener('dragover', (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'copy';
+});
+window.addEventListener('dragleave', (event) => {
+  if (!hasFiles(event)) return;
+  state.dragDepth = Math.max(0, state.dragDepth - 1);
+  if (state.dragDepth === 0) $('drop-overlay').hidden = true;
+});
+window.addEventListener('drop', (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  state.dragDepth = 0;
+  $('drop-overlay').hidden = true;
+  if (event.dataTransfer?.files?.length) addFiles(event.dataTransfer.files);
+});
+
+window.addEventListener('beforeunload', () => {
+  cancelPdfPreview();
+});
+
+/* ------------------------------------------------------------------ boot */
+
+renderAll();
+checkHealth(true);
+scheduleHealth();

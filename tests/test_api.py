@@ -46,6 +46,16 @@ def test_health():
     assert r.json()["engines"]["native"] is True
 
 
+def test_cors_allows_tauri_and_localhost_only():
+    for origin in ("http://tauri.localhost", "tauri://localhost", "http://127.0.0.1:8766"):
+        r = client.get("/health", headers={"Origin": origin})
+        assert r.status_code == 200
+        assert r.headers.get("access-control-allow-origin") == origin
+    r = client.get("/health", headers={"Origin": "https://evil.example"})
+    assert r.status_code == 200
+    assert "access-control-allow-origin" not in r.headers
+
+
 def test_convert_single_and_zip(sample_pdf):
     data = open(sample_pdf, "rb").read()
 

@@ -12,11 +12,12 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.3 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
+**Status:** v0.1.4 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
 PPTX geometry, lists, headers/footers and broken-PDF errors are fixed. Neural adapters (docling, marker) now
 preserve geometry, headings, lists and tables; docling uses EasyOCR for Russian/English, and `--engine auto`
 routes via `detect()`. The CLI supports batch mode (files/directories); the API has background jobs with
-progress and cancellation. The desktop shell is not shipped.
+progress and cancellation. Added a Tauri 2 desktop shell (`desktop/`): drag & drop, batch queue, PDF/DOCX/XLSX/PPTX
+preview; the local API must currently be started separately.
 
 ```bash
 # text-based PDF, no models, ~50 ms/page
@@ -35,16 +36,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.3_amd64.deb
+sudo dpkg -i pdftoall_0.1.4_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.3-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.4-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.3-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.4-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.3-windows-x64.zip` and run `pdftoall.exe` — no installation step.
+Windows: unzip `pdftoall-0.1.4-windows-x64.zip` and run `pdftoall.exe` — no installation step.
+Desktop shell: run `PdfToAll_0.1.4_x64-setup.exe` (Tauri 2, NSIS). It connects to the local API, so start
+`uvicorn pdftoall.api:app --port 8765` first.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
 Checksums are published as `SHA256SUMS.txt` next to the files.
 
@@ -118,11 +121,27 @@ curl -X DELETE http://127.0.0.1:8765/jobs/<id>      # delete job and its temp fi
 Jobs are process-local in memory: run the local service with one worker (uvicorn default).
 Cancellation is cooperative — checked between parse/render stages and between batch files.
 
+## Desktop shell (Tauri 2)
+
+![PdfToAll Desktop](docs/desktop.png)
+
+`desktop/` contains a Tauri 2 window with a static offline frontend (`desktop/web`): PDF drag & drop, batch queue,
+format/engine selection, progress/cancel via `/jobs`, source PDF preview (pdf.js) and result preview
+(DOCX — docx-preview, XLSX — SheetJS, PPTX — extracted slide text), saving via the native Windows dialog.
+
+```bash
+cd desktop
+npm install
+npm run build     # NSIS installer in desktop/src-tauri/target/release/bundle/nsis/
+```
+
+Requirements (Rust, WebView2, running API) are in `desktop/README.md`.
+
 ## Disk footprint
 
 Measured on this repo's test machine (`docs/footprint.md` has the breakdown):
 
-- code + tests: **< 5 MB**
+- code, tests and vendored UI libraries (pdf.js/docx-preview/SheetJS): **~10 MB**
 - `pip install -e .[dev]`: **172 MB** (venv, incl. FastAPI)
 - LibreOffice bridge: **186 MB download / ~765 MB installed**
 - + docling: **~2 GB** (torch 539 MB + models 530 MB)

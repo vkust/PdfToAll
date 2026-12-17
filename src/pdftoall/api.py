@@ -23,6 +23,7 @@ import zipfile
 from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -32,6 +33,14 @@ from .engines import EngineError, available_engines
 from .jobs import JobManager
 
 app = FastAPI(title="PdfToAll", version=__version__)
+# Desktop shell origins: Tauri serves the webview from tauri.localhost (Windows) or tauri://localhost
+# (macOS/Linux); a localhost dev/preview server is allowed too. Remote websites remain blocked.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"^(https?://(localhost|127\.0\.0\.1|tauri\.localhost)(:\d+)?|tauri://localhost)$",
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 jobs = JobManager()
 
 

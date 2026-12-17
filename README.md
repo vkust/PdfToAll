@@ -12,11 +12,12 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.3 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
+**Статус:** v0.1.4 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
 списки, колонтитулы и ошибки на битых PDF. Адаптеры нейродвижков (docling, marker) сохраняют геометрию, заголовки,
 списки и таблицы; docling использует EasyOCR для русского/английского, есть `--engine auto` по `detect()`.
-CLI умеет пакетный режим (файлы/каталоги), API — фоновые задания с прогрессом и отменой. Десктоп-оболочка
-не поставлена.
+CLI умеет пакетный режим (файлы/каталоги), API — фоновые задания с прогрессом и отменой. Добавлена
+десктоп-оболочка Tauri 2 (`desktop/`): drag&drop, пакетный режим, предпросмотр PDF/DOCX/XLSX/PPTX; локальный API
+пока запускается отдельно.
 
 ```bash
 # текстовый PDF, без моделей, ~50 мс на страницу
@@ -35,16 +36,18 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.3_amd64.deb
+sudo dpkg -i pdftoall_0.1.4_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.3-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.4-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.3-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.4-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.3-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется.
+Windows: распаковать `pdftoall-0.1.4-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется.
+Десктоп-оболочка: установщик `PdfToAll_0.1.4_x64-setup.exe` (Tauri 2, NSIS). Для конвертации ей нужен запущенный
+локальный API: `uvicorn pdftoall.api:app --port 8765`.
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
 а `rpm` ругнётся на отсутствие GPG-подписи. Контрольные суммы — в `SHA256SUMS.txt` рядом с файлами.
 
@@ -118,11 +121,27 @@ curl -X DELETE http://127.0.0.1:8765/jobs/<id>      # удалить задан�
 Задания живут в памяти процесса: локальный сервис запускайте в один worker (uvicorn по умолчанию).
 Отмена кооперативная — проверяется между стадиями разбора/рендера и между файлами пакета.
 
+## Десктоп-оболочка (Tauri 2)
+
+![PdfToAll Desktop](docs/desktop.png)
+
+В `desktop/` — окно Tauri 2 со статическим офлайн-фронтендом (`desktop/web`): drag&drop PDF, пакетная очередь,
+выбор форматов и движка, прогресс/отмена через `/jobs`, предпросмотр исходного PDF (pdf.js) и результата
+(DOCX — docx-preview, XLSX — SheetJS, PPTX — текст слайдов), сохранение через нативный диалог Windows.
+
+```bash
+cd desktop
+npm install
+npm run build     # NSIS-установщик в desktop/src-tauri/target/release/bundle/nsis/
+```
+
+Подробности и требования (Rust, WebView2, запущенный API) — в `desktop/README.md`.
+
 ## Место на диске
 
 Замерено на тестовой машине этого репозитория (разбивка — в `docs/footprint.md`):
 
-- код и тесты: **< 5 МБ**
+- код, тесты и вендор UI (pdf.js/docx-preview/SheetJS): **~10 МБ**
 - `pip install -e .[dev]`: **172 МБ** (venv, включая FastAPI)
 - мост LibreOffice: **186 МБ скачать / ~765 МБ установить**
 - + docling: **~2 ГБ** (torch 539 МБ + модели 530 МБ)

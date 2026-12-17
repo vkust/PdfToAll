@@ -12,11 +12,13 @@ dist/
 .pytest_cache/
 .ruff_cache/
 
-# Node / Tauri (desktop shell, later)
+# Node / Tauri (desktop shell)
 node_modules/
 target/
 src-tauri/target/
 dist-desktop/
+desktop/src-tauri/gen/
+desktop/src-tauri/target/
 
 # Artefacts produced while testing
 samples/out/
