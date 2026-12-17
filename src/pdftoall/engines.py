@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib.util
+import io
 import os
 import re
 import shutil
@@ -21,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
-from .model import Block, Document, Page, Table, sanitize_text
+from .model import Block, Document, ImageAsset, Page, Table, sanitize_text
 
 DEFAULT_PAGE = (595.0, 842.0)
 LIST_MARKERS = "\u2022\u25cf\u25aa\u25e6"
@@ -134,9 +135,28 @@ def _docling_table_rows(item) -> list[list[str]]:
     return rows
 
 
-def _docling_block(item, label: str, bbox: tuple[float, float, float, float]) -> Block | None:
-    if label in ("page_header", "page_footer", "picture", "chart", "form"):
+def _docling_block(
+    item, label: str, bbox: tuple[float, float, float, float], dl_doc=None
+) -> Block | None:
+    if label in ("page_header", "page_footer", "chart", "form"):
         return None
+    if label == "picture":
+        if dl_doc is None:
+            return None
+        try:
+            pil_image = item.get_image(dl_doc)
+            if pil_image is None:
+                return None
+            buffer = io.BytesIO()
+            pil_image.convert("RGB").save(buffer, format="PNG", optimize=True)
+            data = buffer.getvalue()
+            return Block(
+                kind="image",
+                bbox=bbox,
+                image=ImageAsset(data=data, ext="png", width=int(pil_image.width), height=int(pil_image.height)),
+            )
+        except Exception:
+            return None
     text = sanitize_text(str(getattr(item, "text", "") or "")).strip()
     if label == "table":
         rows = _docling_table_rows(item)
@@ -211,7 +231,7 @@ def _document_from_docling(
                 page_no = 1
             page_no = min(page_no, max_page)
             bbox = _docling_bbox(getattr(prov[0], "bbox", None), pages[page_no - 1].height)
-        block = _docling_block(item, label, bbox)
+        block = _docling_block(item, label, bbox, dl_doc)
         if block is not None:
             pages[page_no - 1].blocks.append(block)
 
@@ -225,6 +245,8 @@ def _docling_pipeline_options():
 
     opts = PdfPipelineOptions()
     opts.do_ocr = True
+    opts.generate_picture_images = True
+    opts.images_scale = 1.0
     langs = [part.strip() for part in os.environ.get("PDFTOALL_OCR_LANG", "ru,en").split(",") if part.strip()]
     langs = langs or ["ru", "en"]
     if _module("easyocr"):

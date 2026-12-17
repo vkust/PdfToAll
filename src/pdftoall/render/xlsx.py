@@ -140,6 +140,8 @@ def render_xlsx(doc: Document, out_path: str) -> str:
                     ws.column_dimensions[get_column_letter(c)].width = min(max(width + 2, 10), 60)
                 ws.freeze_panes = "A2"
                 label = f"{len(block.table.rows)}x{block.table.n_cols} table"
+            elif block.kind == "image" and block.image:
+                label = f"image {block.image.width}x{block.image.height}"
             else:
                 label = sanitize_text(block.text or "")[:120]
             index.append([page.number, bi, block.kind, label])

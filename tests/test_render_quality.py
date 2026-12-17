@@ -14,6 +14,7 @@ import pytest
 from docx import Document as Docx
 from openpyxl import load_workbook
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from pdftoall import Block, Document, Page, Table, convert, parse
 from pdftoall.cli import main
@@ -188,6 +189,42 @@ def test_control_characters_are_stripped_in_all_renderers(tmp_path):
     ws = wb[wb.sheetnames[1]]
     assert ws["A1"].value == "A"
     assert ws["A2"].value == "C"
+
+
+def test_image_extracted_and_placed(image_pdf, tmp_path):
+    doc = parse(image_pdf)
+    images = [block for page in doc.pages for block in page.blocks if block.kind == "image"]
+    assert len(images) == 1 and images[0].image is not None
+    asset = images[0].image
+    assert asset.data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert asset.width >= 300 and asset.height >= 150
+    x0, top, x1, bottom = images[0].bbox
+    assert x0 == pytest.approx(60, abs=2) and x1 == pytest.approx(360, abs=2)
+    assert top == pytest.approx(231.9, abs=2) and bottom == pytest.approx(391.9, abs=2)
+
+    out = convert(image_pdf, str(tmp_path), ("docx", "pptx", "xlsx"))
+    d = Docx(out["docx"])
+    assert len(d.inline_shapes) == 1
+    prs = Presentation(out["pptx"])
+    pictures = [
+        shape
+        for slide in prs.slides
+        for shape in slide.shapes
+        if shape.shape_type == MSO_SHAPE_TYPE.PICTURE
+    ]
+    assert len(pictures) == 1
+    wb = load_workbook(out["xlsx"])
+    index_values = [str(cell.value) for row in wb["Index"].iter_rows() for cell in row if cell.value is not None]
+    assert any(value.startswith("image ") for value in index_values)
+
+
+def test_image_only_scan_keeps_image_and_scanned_flag(image_only_pdf, tmp_path):
+    doc = parse(image_only_pdf)
+    assert doc.scanned is True
+    assert doc.char_count == 0
+    assert sum(1 for page in doc.pages for block in page.blocks if block.kind == "image") == 1
+    out = convert(image_only_pdf, str(tmp_path), ("docx",))
+    assert len(Docx(out["docx"]).inline_shapes) == 1
 
 
 def test_cyrillic_ttf_font_pdf_converts_without_crashing(cyrillic_ttf_pdf, tmp_path):

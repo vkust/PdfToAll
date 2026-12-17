@@ -31,12 +31,16 @@ def _item(label: str, text: str = "", prov=None, **extra):
 
 
 def test_docling_builder_geometry_levels_lists_and_tables():
+    from PIL import Image as PILImage
+
     cells = lambda row: [SimpleNamespace(text=value) for value in row]  # noqa: E731
     table_item = _item(
         "table",
         prov=[_prov(1, 100, 500, 400, 450)],
         data=SimpleNamespace(grid=[cells(["Region", "Q1"]), cells(["EMEA", "12 400"])]),
     )
+    picture_image = PILImage.new("RGB", (40, 20), (200, 50, 30))
+    picture_item = _item("picture", prov=[_prov(1, 200, 700, 360, 620)], get_image=lambda _doc: picture_image)
     dl_doc = SimpleNamespace(
         pages={
             1: SimpleNamespace(size=SimpleNamespace(width=595.0, height=842.0)),
@@ -48,8 +52,9 @@ def test_docling_builder_geometry_levels_lists_and_tables():
                 (_item("list_item", "First point", [_prov(1, 60, 740, 300, 730)], marker="\u25cf", enumerated=False), 2),
                 (_item("list_item", "Second point", [_prov(1, 60, 720, 300, 710)], marker="", enumerated=True), 2),
                 (table_item, 1),
+                (picture_item, 1),
                 (_item("page_header", "Confidential", [_prov(1, 20, 820, 200, 810)]), 1),
-                (_item("picture", "", [_prov(1, 0, 0, 10, 10)]), 1),
+                (_item("chart", "", [_prov(1, 0, 0, 10, 10)]), 1),
                 (_item("title", "Report Title", [_prov(1, 60, 800, 300, 790)]), 1),
                 (
                     _item(
@@ -89,6 +94,10 @@ def test_docling_builder_geometry_levels_lists_and_tables():
     assert table_block.table.rows == [["Region", "Q1"], ["EMEA", "12 400"]]
     assert table_block.bbox == pytest.approx((100.0, 342.0, 400.0, 392.0))
     assert table_block.table.bbox == table_block.bbox
+    image_block = next(block for block in page1 if block.kind == "image")
+    assert image_block.bbox == pytest.approx((200.0, 142.0, 360.0, 222.0))
+    assert image_block.image.data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert (image_block.image.width, image_block.image.height) == (40, 20)
 
     page2 = doc.pages[1].blocks
     assert page2[0].kind == "heading" and page2[0].level == 4

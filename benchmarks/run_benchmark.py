@@ -243,7 +243,7 @@ def to_markdown(data: dict) -> str:
         "docling медленнее (~20–24 с) и даёт 0.979–1.000; fallback docling, если marker недоступен; если нет "
         "ни одного OCR-движка — `EngineError` (не пустой файл).",
         "",
-        "Именно эта логика реализована в `detect()` + `resolve_engine(\"auto\", src)` (версия 0.1.6).",
+        "Именно эта логика реализована в `detect()` + `resolve_engine(\"auto\", src)`.",
         "",
         "## По документам",
         "",

@@ -8,6 +8,8 @@
 | Компонент | Лицензия | Роль |
 |---|---|---|
 | pdfplumber / pdfminer.six | MIT | native-разбор PDF |
+| pypdfium2 | BSD-3-Clause / Apache-2.0 | рендер страниц/картинок через pdfplumber |
+| Pillow | HPND (PIL) | PNG-кодирование извлечённых изображений |
 | python-docx | MIT | рендер DOCX |
 | python-pptx | MIT | рендер PPTX |
 | openpyxl | MIT | рендер XLSX |

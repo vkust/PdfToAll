@@ -55,6 +55,14 @@ class Table:
 
 
 @dataclass
+class ImageAsset:
+    data: bytes = b""
+    ext: str = "png"
+    width: int = 0
+    height: int = 0
+
+
+@dataclass
 class Block:
     kind: BlockKind
     text: str = ""
@@ -64,6 +72,7 @@ class Block:
     bold: bool = False
     table: Table | None = None
     marker: str = ""         # list marker as it appeared in the PDF ("•", "1.", ...)
+    image: ImageAsset | None = None
 
 
 @dataclass

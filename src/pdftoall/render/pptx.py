@@ -9,6 +9,8 @@ Long tables continue on new slides with the header row repeated; no truncation.
 
 from __future__ import annotations
 
+from io import BytesIO
+
 from pptx import Presentation
 from pptx.util import Emu, Inches, Pt
 
@@ -74,6 +76,14 @@ def _add_table(
                     run.font.bold = r == 0
 
 
+def _add_picture(slide, image, x: float, y: float, w: float, h: float) -> None:
+    if image is None or not getattr(image, "data", b""):
+        return
+    slide.shapes.add_picture(
+        BytesIO(image.data), Inches(x), Inches(y), Inches(max(w, 0.1)), Inches(max(h, 0.1))
+    )
+
+
 def _table_chunks(rows: list[list[str]]) -> list[list[list[str]]]:
     """Split a table vertically; every slide keeps the header row."""
     if len(rows) <= MAX_TABLE_ROWS:
@@ -112,7 +122,7 @@ def render_pptx(doc: Document, out_path: str, title_slides: bool = True) -> str:
                     chunk_y = y if index == 0 else 0.35
                     _add_table(target, chunk, x, chunk_y, w, h, font_pt)
             elif block.kind == "image":
-                continue
+                _add_picture(slide, block.image, x, y, w, h)
             elif block.text:
                 text = sanitize_text(block.text)
                 if block.kind == "bullet":

@@ -12,7 +12,7 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.6 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
+**Status:** v0.1.7 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
 PPTX geometry, lists, headers/footers and broken-PDF errors are fixed. Neural adapters (docling, marker) now
 preserve geometry, headings, lists and tables; docling uses EasyOCR for Russian/English, and `--engine auto`
 routes via `detect()`. The CLI supports batch mode (files/directories) and `pdftoall serve` (the local API is included in Windows/Linux
@@ -38,18 +38,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.6_amd64.deb
+sudo dpkg -i pdftoall_0.1.7_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.6-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.7-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.6-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.7-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.6-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.6_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.6_x64_en-US.msi`. It connects to the local API: start `pdftoall serve --port 8765`
+Windows: unzip `pdftoall-0.1.7-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.7_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.7_x64_en-US.msi`. It connects to the local API: start `pdftoall serve --port 8765`
 (included in Windows/Linux builds) or `uvicorn pdftoall.api:app --port 8765` (Python install with `.[api]`).
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
 Checksums are published as `SHA256SUMS.txt` next to the files.
@@ -66,7 +66,8 @@ docling/marker are installed separately and are not part of the package.
 | PPTX | One slide per PDF page, **geometry preserved** (blocks keep their relative position), native editable tables |
 | XLSX | One worksheet per detected table, header row styled, numbers stored as numbers, plus an index sheet |
 
-Not yet: images/figure extraction, vector graphics, fonts matching, page-faithful reflow.
+Raster images are extracted by native and docling and placed into DOCX/PPTX (XLSX gets an index note).
+Not yet: vector graphics, fonts matching, page-faithful reflow; marker returns text only.
 For "looks exactly like the PDF", there is an experimental LibreOffice bridge (`--libreoffice`) — it trades
 editability for fidelity and depends on the LibreOffice build, see `docs/libreoffice.md`.
 
@@ -161,7 +162,7 @@ docling bundled, **~150 MB** for the native-only build.
 - [x] `--engine auto`: `detect()` selects native / docling (two columns) / marker (scans)
 - [x] quality/speed benchmark on a reproducible corpus (`benchmarks/corpus`, `docs/benchmark.md`)
 - [x] Tauri 2 desktop shell (drag & drop, batch mode, previews, NSIS/MSI)
-- [ ] image/figure extraction and placement
+- [x] raster image extraction and placement (native/docling → DOCX/PPTX)
 - [ ] public PDF corpus and comparison with LibreOffice/Stirling
 - [ ] extended auto-routing rules based on a public corpus
 - [ ] bundle the API as a sidecar inside the Tauri installer (currently `pdftoall serve` runs alongside)

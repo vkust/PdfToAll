@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from io import BytesIO
+
 from docx import Document as DocxDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt
@@ -34,6 +36,16 @@ def render_docx(doc: Document, out_path: str) -> str:
                 for run in p.runs:
                     run.italic = True
                     run.font.size = Pt(9)
+            elif block.kind == "image" and block.image and block.image.data:
+                width_pt = block.bbox[2] - block.bbox[0] or float(block.image.width or 200)
+                height_pt = block.bbox[3] - block.bbox[1] or float(block.image.height or 120)
+                # python-docx default page: 6.5 x 9 in content box (468 x 648 pt).
+                scale = min(1.0, 468.0 / max(width_pt, 1.0), 648.0 / max(height_pt, 1.0))
+                paragraph = d.add_paragraph()
+                paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                paragraph.add_run().add_picture(
+                    BytesIO(block.image.data), width=Pt(width_pt * scale), height=Pt(height_pt * scale)
+                )
             elif block.kind == "table" and block.table and block.table.rows:
                 rows = block.table.normalized()
                 table = d.add_table(rows=len(rows), cols=len(rows[0]))

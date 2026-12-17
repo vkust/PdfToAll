@@ -11,8 +11,8 @@ PdfToAll. Читай целиком перед первой правкой: зд
 пакетный режим и `serve`; добавлена десктоп-оболочка Tauri 2 в `desktop/` (drag&drop, пакетный режим,
 предпросмотр PDF/DOCX/XLSX/PPTX, сохранение через нативный диалог, NSIS + MSI); добавлены
 `packaging/version.py` (единый источник версии), `packaging/collect_licenses.py` (лицензии внутри пакетов),
-`benchmarks/` (корпус, раннер, `docs/benchmark.md`); версия 0.1.6. Как устроено окружение на той машине — в
-разделе «Окружение на Windows-машине».
+`benchmarks/` (корпус, раннер, `docs/benchmark.md`); добавлено извлечение растровых изображений (native и
+docling → DOCX/PPTX); версия 0.1.7. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
 
@@ -20,9 +20,10 @@ PdfToAll. Читай целиком перед первой правкой: зд
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.6`; релиз v0.1.6 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+Текущая версия `0.1.7`; релиз v0.1.6 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
 windows `.zip` (~46,9 МБ), `PdfToAll_0.1.6_x64-setup.exe` (~3,29 МБ), `PdfToAll_0.1.6_x64_en-US.msi` (~4,23 МБ)
-и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.5 остаются в истории.
+и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.6 остаются в истории. Версия 0.1.7 (извлечение изображений
+native/docling → DOCX/PPTX) готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -31,13 +32,15 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
         native | docling | marker
 ```
 
-`model.py` — контракт продукта. Любой движок, возвращающий `Document`, автоматически получает все три
-рендерера; любой новый рендерер работает со всеми движками. Не ломай эту границу: если появляется
-логика, специфичная для формата, она живёт в `render/`, если для движка — в адаптере в `engines.py`.
-
-- `ingest.py` — native-движок: pdfplumber → символы → строки → блоки. Эвристики намеренно простые и
-  объяснимые (порог заголовка 1.18× от базового кегля, склейка строк по вертикальному зазору 0.95×).
-  Маркеры списков в ZapfDingbats приходят как буквы `l`/`n`/`u` — их склеивает `_merge_markers`.
+- `model.py` — контракт продукта (`Document/Page/Block/Table/ImageAsset`; `Block.image` для картинок).
+  Любой движок, возвращающий `Document`, автоматически получает все три рендерера; любой новый рендерер
+  работает со всеми движками. Не ломай эту границу: специфика формата — в `render/`, специфика движка — в
+  адаптере `engines.py`.
+- `ingest.py` — native-движок: pdfplumber → символы → строки → блоки + растровые изображения
+  (`page.images` → `page.crop(bbox).to_image(...).original` → PNG в `ImageAsset`); полноcтраничное изображение
+  при наличии текстового слоя (≥40 символов) пропускается, чтобы не дублировать скан и текст. Маркеры списков
+  в ZapfDingbats приходят как буквы `l`/`n`/`u` — их склеивает `_merge_markers`; `_match_list_marker` понимает
+  нумерованные списки; `_strip_furniture` убирает колонтитулы.
 - `convert.py` — фасад + путь через LibreOffice (`unoconvert`, не `soffice --convert-to`, см. ниже);
   `convert(progress=..., cancel=...)` сообщает стадии и проверяет отмену (`ConversionCancelled`).
 - `api.py` — FastAPI на 127.0.0.1: синхронный `/convert` (в threadpool, temp чистится BackgroundTasks),
@@ -66,8 +69,8 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 72 теста: 71 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~11 с; тесты открывают полученные
-  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 71 passed,
+- 74 теста: 73 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~11 с; тесты открывают полученные
+  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 73 passed,
   1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). Регрессионные тесты исправлений —
   `tests/test_render_quality.py`, `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX,
   управляющие символы, TTF-кириллица, списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека,
@@ -77,7 +80,10 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   (включая `multi_column` → docling/marker/native и скан → marker/docling); CLI `-e auto` на цифровом PDF.
   API/CLI заданий — `tests/test_jobs.py` (прогресс, отмена, ошибка, zip, очистка), `tests/test_cli_batch.py`
   (пакет файлов/каталог, коллизии имён, continue-on-error, `--progress`, Ctrl+C, `serve`), новые тесты
-  `tests/test_api.py` (cleanup temp после `/convert`, вызов вне event loop, `/jobs` flow и cancel)
+  `tests/test_api.py` (cleanup temp после `/convert`, вызов вне event loop, `/jobs` flow и cancel).
+  Изображения — `tests/test_render_quality.py::test_image_extracted_and_placed` (PNG, bbox, DOCX inline_shape,
+  PPTX picture, XLSX index) и `test_image_only_scan_keeps_image_and_scanned_flag`; docling picture — fake-тест
+  в `tests/test_engines.py` + реальная проверка на image PDF (1 картинка 301×161 PNG)
 - `.deb`: установка → `env -i` запуск → конвертация → `dpkg -r`; `.rpm`: payload распакован, бинарник работает
 - Windows: `.exe` собран локально (PyInstaller 6.22.3, 71,8 МБ в 717 файлах) и запущен на Windows 11 Pro.
   `--version`, `info`, `engines`, `convert` работают; все три файла открываются библиотеками с ожидаемым
@@ -119,12 +125,13 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   Windows zip (~44,7 МБ), NSIS (~3,13 МБ) и MSI (~4,04 МБ); все ассеты и `SHA256SUMS.txt` опубликованы.
   Первый запуск publish упал на `sha256sum *` из-за подпапок `nsis/`/`msi/` в артефакте — исправлено staging-
   папкой `desktop-installers/` и перестановкой тега до публикации
-- Бенчмарк 0.1.6 (6 PDF, CPU, Windows, без LibreOffice): native — avg text F1 0.662 / order 0.587 / table recall
-  0.600 / 0.19 с; docling — 0.996 / 0.992 / 1.000 / 88.6 с (avg 14.8 с); marker — 0.994 / 0.994 / 1.000 /
-  18.8 с (avg 3.1 с). Ключевое: two_column native order 0.544 при тексте 1.0 (смешение колонок), docling 1.000,
-  marker 0.964 (теряет мелкие заголовки сверху); сканы: marker 1.000 за ~3.1 с, docling 0.979–1.000 за 20–23 с,
-  native 0 (пусто, scanned=True). Авто-роутинг после фикса: simple digital → native, two_column → docling,
-  scan → marker; все 6 документов корпуса получили ожидаемый `auto_choice`.
+- Бенчмарк 0.1.7 (6 PDF, CPU, Windows, без LibreOffice; после извлечения картинок): native — avg text F1 0.662 /
+  order 0.587 / table recall 0.600 / 0.61 с (сканы native теперь ~0.21–0.24 с из-за рендера изображения);
+  docling — 0.996 / 0.992 / 1.000 / 84.9 с (avg 14.1 с); marker — 0.994 / 0.994 / 1.000 / 18.5 с (avg 3.1 с).
+  Ключевое: two_column native order 0.544 при тексте 1.0 (смешение колонок), docling 1.000, marker 0.964 (теряет
+  мелкие заголовки сверху); сканы: marker 1.000 за ~3.1 с, docling 0.979–1.000 за 19–22 с, native 0
+  (пусто, scanned=True). Авто-роутинг: simple digital → native, two_column → docling, scan → marker; все 6
+  документов корпуса получили ожидаемый `auto_choice`.
 - Релиз v0.1.6 (тег `v0.1.6`, коммит `cb5b443`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 3,29 МБ, MSI 4,23 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.6` прошёл в CI; 71 тест passed, 1 skipped
@@ -152,6 +159,11 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
    потоковый IPC.
 5. **Подпись и зарубежные платформы не сделаны.** Authenticode/GPG-ключей нет; macOS dmg и arm64-сборки на
    Windows-машине не проверить (нужны macOS/arm64 runner и подпись); MSI/NSIS не подписаны.
+6. **Извлечение изображений проверено на синтетическом PDF и одном docling-пробнике.** Берутся только растровые
+   изображения (векторная графика/графики не извлекаются); marker картинки не отдаёт; полноcтраничное изображение
+   при наличии текстового слоя пропускается; DOCX ставит картинку inline с масштабированием под 6.5×9 in (не
+   floating-обтекание), PPTX — picture в сохранённой геометрии; дедупликации повторяющихся логотипов нет;
+   XLSX только отмечает `image WxH` в индексе; на реальных многостраничных PDF с картинками не проверялось.
 
 ## Движки: что показал запуск (17.12.2026, CPU, Windows, после исправления адаптеров)
 
@@ -303,6 +315,14 @@ API marker, проверенное в версии 2.2.1:
   `_has_multi_column_layout()`: на странице ≥5 строк с центральной пустотой ≥4% ширины и словами по обе стороны
   (без пересечения центра), доля ≥60% строк, слова внутри найденных таблиц исключаются. Тест — фикстура
   `two_column_pdf` в `conftest.py`; на corpus все 6 документов дают ожидаемый `auto_choice`.
+- **Изображения:** pdfplumber тащит `pypdfium2` и `Pillow` как свои зависимости, они уже есть в чистой build-venv;
+  `page.crop((x0,top,x1,bottom)).to_image(resolution=...).original` даёт PIL-картинку (PNG в `ImageAsset`).
+  Разрешение считается из `srcsize` и ограничено 72–200 dpi; совсем мелкие (<8pt) пропускаются; полноcтраничное
+  изображение при наличии ≥40 символов текста пропускается (фон скана/водяной знак). DOCX `add_picture` не любит
+  картинки шире контента (6.5×9 in), поэтому масштабируем в 468×648pt. В PPTX `shape_type == MSO_SHAPE_TYPE.PICTURE`
+  (не сравнивать с shape по индексу: при `doc.title` добавляется cover-слайд). Docling отдаёт картинки только с
+  `opts.generate_picture_images=True, opts.images_scale=1.0` через `item.get_image(dl_doc)`; marker JSON картинки
+  не отдаёт.
 - **Корпус бенчмарка:** `benchmarks/build_corpus.py` требует Edge (кириллический PDF печатается из HTML, сканы
   растрируются pypdfium2 + Pillow); в `benchmarks/corpus/` лежат готовые PDF + `ground_truth.json`. Пересборка
   корпуса перезаписывает PDF; после правок корпуса перезапускайте `run_benchmark.py` (docling ~90 с, marker ~19 с,
@@ -379,7 +399,7 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 72 теста: 71 проходят, 1 skip без unoconvert; ~11 с
+python -m pytest -q            # 74 теста: 73 проходят, 1 skip без unoconvert; ~11 с
 python -m ruff check src tests packaging benchmarks
 python packaging/version.py --check  # единый источник версии
 
@@ -473,9 +493,14 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
    + `docs/benchmark.md` + `benchmarks/results.json`; по результатам исправлен `detect()`/`resolve_engine("auto")`
    (`multi_column` → docling, скан → marker с fallback docling), добавлены тесты и фикстура two-column.
    Версия 0.1.6 опубликована тегом `v0.1.6`, release workflow зелёный.
-7. После исходного плана (см. README roadmap): извлечение изображений/графики, публичный корпус PDF и
-   сравнение с LibreOffice/Stirling, расширение правил `auto`, подпись сборок, macOS dmg, arm64, sidecar API
-   внутри Tauri installer.
+7. **[сделано]** Извлечение и размещение растровых изображений: `ImageAsset`/`Block.image` в модели; native
+   через pdfplumber `page.images` + `crop(...).to_image()`; docling `generate_picture_images=True` +
+   `item.get_image(dl_doc)`; DOCX вставляет picture с fit в 468×648pt, PPTX — picture на сохранённой геометрии,
+   XLSX — отметка `image WxH` в индексе; тесты `image_pdf`/`image_only_pdf` и fake docling picture. Marker
+   изображения не отдаёт (только текст). Версия 0.1.7 — опубликовать тегом `v0.1.7`.
+8. После исходного плана (см. README roadmap): публичный корпус PDF и сравнение с LibreOffice/Stirling,
+   расширение правил `auto` (3+ колонки/сложные макеты), векторная графика, подпись сборок, macOS dmg, arm64,
+   sidecar API внутри Tauri installer.
 
 ## Как передать мне работу обратно
 

@@ -5,14 +5,15 @@ Public API:
     >>> convert("report.pdf", "out", ("docx", "pptx"), engine="native")
 """
 
-__version__ = "0.1.6"
+__version__ = "0.1.7"
 
 from .convert import convert, convert_with_libreoffice, detect, parse
-from .model import Block, Document, Page, Table
+from .model import Block, Document, ImageAsset, Page, Table
 
 __all__ = [
     "Block",
     "Document",
+    "ImageAsset",
     "Page",
     "Table",
     "__version__",

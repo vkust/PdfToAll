@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from PIL import Image as PILImage
+from PIL import ImageDraw
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.pdfencrypt import StandardEncryption
@@ -230,9 +232,38 @@ def build_two_column_pdf(path: str) -> str:
     return path
 
 
+def build_image_pdf(path: str, with_text: bool = True) -> str:
+    png = Path(path).with_suffix(".png")
+    picture = PILImage.new("RGB", (600, 320), (240, 245, 250))
+    draw = ImageDraw.Draw(picture)
+    draw.rectangle((20, 20, 580, 300), outline=(20, 90, 160), width=8)
+    draw.ellipse((240, 90, 360, 210), fill=(196, 96, 59))
+    picture.save(png)
+    c = canvas.Canvas(path, pagesize=A4)
+    if with_text:
+        c.setFont("Helvetica-Bold", 16)
+        c.drawString(60, 790, "Figure Demo")
+    c.drawImage(str(png), 60, 450, width=300, height=160)
+    if with_text:
+        c.setFont("Helvetica", 10)
+        c.drawString(60, 420, "Caption below the picture.")
+    c.save()
+    return path
+
+
 @pytest.fixture(scope="session")
 def two_column_pdf(tmp_path_factory) -> str:
     return build_two_column_pdf(str(tmp_path_factory.mktemp("two-col") / "two-column.pdf"))
+
+
+@pytest.fixture(scope="session")
+def image_pdf(tmp_path_factory) -> str:
+    return build_image_pdf(str(tmp_path_factory.mktemp("image") / "figure.pdf"), with_text=True)
+
+
+@pytest.fixture(scope="session")
+def image_only_pdf(tmp_path_factory) -> str:
+    return build_image_pdf(str(tmp_path_factory.mktemp("image-only") / "scan-only.pdf"), with_text=False)
 
 
 @pytest.fixture(scope="session")

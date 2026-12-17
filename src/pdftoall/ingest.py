@@ -13,6 +13,7 @@ Heuristics, deliberately simple and explainable:
 
 from __future__ import annotations
 
+import io
 import logging
 import re
 import statistics
@@ -20,7 +21,7 @@ from dataclasses import dataclass
 
 import pdfplumber
 
-from .model import Block, Document, Page, Table, sanitize_text
+from .model import Block, Document, ImageAsset, Page, Table, sanitize_text
 
 BULLET_PREFIXES = ("•", "·", "●", "▪", "-", "*", "\u2014", "\u2013")
 DASH_MARKERS = ("-", "\u2013", "\u2014")
@@ -205,6 +206,61 @@ def _inside(x: float, y: float, bbox: tuple[float, float, float, float], pad: fl
     return x0 - pad <= x <= x1 + pad and top - pad <= y <= bottom + pad
 
 
+def _extract_images(page, text_chars: int) -> list[Block]:
+    """Render embedded raster images (and their clip box) to PNG blocks.
+
+    A full-page image with a real text layer is a scan background/watermark; skip it so
+    text isn't duplicated. Image-only scans keep their page image.
+    """
+    blocks: list[Block] = []
+    try:
+        images = page.images or []
+    except Exception:
+        return blocks
+    width, height = float(page.width), float(page.height)
+    page_area = max(1.0, width * height)
+    for item in images:
+        try:
+            x0 = max(0.0, float(item.get("x0", 0.0)))
+            top = max(0.0, float(item.get("top", 0.0)))
+            x1 = min(width, float(item.get("x1", 0.0)))
+            bottom = min(height, float(item.get("bottom", 0.0)))
+        except (TypeError, ValueError):
+            continue
+        if x1 - x0 < 8.0 or bottom - top < 8.0:
+            continue
+        area = (x1 - x0) * (bottom - top)
+        if text_chars >= 40 and area >= 0.85 * page_area:
+            continue
+        resolution = 120
+        srcsize = item.get("srcsize")
+        if srcsize and len(srcsize) == 2 and srcsize[0]:
+            try:
+                resolution = round(float(srcsize[0]) * 72.0 / max(1e-6, x1 - x0))
+            except (TypeError, ValueError):
+                resolution = 120
+            resolution = max(72, min(200, resolution))
+        try:
+            rendered = page.crop((x0, top, x1, bottom)).to_image(resolution=resolution)
+            pil_image = rendered.original
+            buffer = io.BytesIO()
+            pil_image.save(buffer, format="PNG", optimize=True)
+            data = buffer.getvalue()
+        except Exception as exc:
+            logging.getLogger(__name__).debug("image extraction failed: %s", exc)
+            continue
+        if not data:
+            continue
+        blocks.append(
+            Block(
+                kind="image",
+                bbox=(x0, top, x1, bottom),
+                image=ImageAsset(data=data, ext="png", width=int(pil_image.width), height=int(pil_image.height)),
+            )
+        )
+    return blocks
+
+
 def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
     blocks: list[Block] = []
     cur: list[_Line] = []
@@ -267,10 +323,11 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
 
 def parse_pdf(path: str, engine: str = "native") -> Document:
     """Parse a born-digital PDF into the unified model."""
-    raw_pages: list[tuple[int, float, float, list[_Line], list[Table]]] = []
+    raw_pages: list[tuple[int, float, float, list[_Line], list[Table], list[Block]]] = []
     with pdfplumber.open(path) as pdf:
         meta_title = (pdf.metadata or {}).get("Title") or ""
         for pno, page in enumerate(pdf.pages, start=1):
+            text_chars = sum(1 for c in page.chars if str(c.get("text", "")).strip())
             words = page.chars
             tables: list[Table] = []
             table_boxes: list[tuple[float, float, float, float]] = []
@@ -295,16 +352,17 @@ def parse_pdf(path: str, engine: str = "native") -> Document:
                     if not any(_inside((c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2, b) for b in table_boxes)
                 ]
 
-            raw_pages.append((pno, float(page.width), float(page.height), _lines_from_chars(words), tables))
+            raw_pages.append((pno, float(page.width), float(page.height), _lines_from_chars(words), tables, _extract_images(page, text_chars)))
 
     cleaned_lines = _strip_furniture([r[3] for r in raw_pages], [r[2] for r in raw_pages])
 
     pages: list[Page] = []
-    for (pno, width, height, _, tables), lines in zip(raw_pages, cleaned_lines, strict=True):
+    for (pno, width, height, _, tables, images), lines in zip(raw_pages, cleaned_lines, strict=True):
         body = _body_size(lines)
         blocks = _blocks_from_lines(lines, body)
         for t in tables:
             blocks.append(Block(kind="table", bbox=t.bbox or (0.0, 0.0, 0.0, 0.0), table=t))
+        blocks.extend(images)
         blocks.sort(key=lambda b: (b.bbox[1], b.bbox[0]))
         pages.append(Page(number=pno, width=width, height=height, blocks=blocks))
 
