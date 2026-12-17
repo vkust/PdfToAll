@@ -12,8 +12,9 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.0 — native-конвейер работает end-to-end и покрыт тестами. Нейродвижки (docling, marker)
-и десктоп-оболочка подключены архитектурно, но ещё не поставлены.
+**Статус:** v0.1.1 — native-конвейер работает end-to-end, покрыт тестами; исправлены числа XLSX, геометрия PPTX,
+списки, колонтитулы и ошибки на битых PDF. Нейродвижки (docling, marker) подключены и проверены на тестовых PDF,
+но их адаптеры пока не сохраняют геометрию; десктоп-оболочка не поставлена.
 
 ```bash
 # текстовый PDF, без моделей, ~50 мс на страницу
@@ -30,21 +31,21 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.0_amd64.deb
+sudo dpkg -i pdftoall_0.1.1_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.0-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.1-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.0-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.1-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.0-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется.
+Windows: распаковать `pdftoall-0.1.1-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется.
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
 а `rpm` ругнётся на отсутствие GPG-подписи. Контрольные суммы — в `SHA256SUMS.txt` рядом с файлами.
 
-Размер: `.deb`/`.rpm`/`.tar.gz` ~41 МБ (в распакованном виде ~91 МБ), zip для Windows — см. релиз.
-Внутри — только native-движок (pdfplumber); docling/marker ставятся отдельно и в пакет не входят.
+Размер: Linux-пакеты `~55–56 МБ`, Windows zip `~40 МБ`. Внутри — только native-движок (pdfplumber);
+docling/marker ставятся отдельно и в пакет не входят.
 
 ## Что реально получается на выходе
 

@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.pdfencrypt import StandardEncryption
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
 from reportlab.platypus import (
     ListFlowable,
     ListItem,
@@ -110,3 +116,91 @@ def sample_pdf(tmp_path_factory) -> str:
 @pytest.fixture(scope="session")
 def out_dir(tmp_path_factory) -> str:
     return str(tmp_path_factory.mktemp("out"))
+
+
+def build_numbered_pdf(path: str) -> str:
+    styles = getSampleStyleSheet()
+    body = ParagraphStyle("Body", parent=styles["BodyText"], fontSize=10, leading=14)
+    h2 = ParagraphStyle("H2x", parent=styles["Heading2"], fontSize=14, leading=18, spaceAfter=6)
+    story = [
+        Paragraph("Procedure", h2),
+        Paragraph("1. Step number one of the procedure.", body),
+        Paragraph("2. Step number two of the procedure.", body),
+        Paragraph("3. Step number three of the procedure.", body),
+        Paragraph("Closing paragraph, not an item.", body),
+    ]
+    SimpleDocTemplate(path, pagesize=A4).build(story)
+    return path
+
+
+def build_header_footer_pdf(path: str) -> str:
+    styles = getSampleStyleSheet()
+    body = ParagraphStyle("Body", parent=styles["BodyText"], fontSize=10, leading=14)
+    h2 = ParagraphStyle("H2x", parent=styles["Heading2"], fontSize=14, leading=18, spaceAfter=6)
+
+    def furniture(c: canvas.Canvas, d) -> None:
+        c.saveState()
+        c.setFont("Helvetica", 9)
+        c.drawString(20 * mm, A4[1] - 12 * mm, "Quarterly Report - Confidential")
+        c.drawRightString(A4[0] - 20 * mm, 12 * mm, f"Page {d.page}")
+        c.restoreState()
+
+    story = [
+        Paragraph("Section one", h2),
+        Paragraph("Body text of the first page. " * 25, body),
+        PageBreak(),
+        Paragraph("Section two", h2),
+        Paragraph("Body text of the second page. " * 25, body),
+    ]
+    SimpleDocTemplate(path, pagesize=A4).build(story, onFirstPage=furniture, onLaterPages=furniture)
+    return path
+
+
+def build_encrypted_pdf(path: str) -> str:
+    styles = getSampleStyleSheet()
+    SimpleDocTemplate(path, pagesize=A4, encrypt=StandardEncryption("secret")).build(
+        [Paragraph("Hidden text", styles["BodyText"])]
+    )
+    return path
+
+
+def build_cyrillic_ttf_pdf(path: str) -> str:
+    """reportlab's TTF subsetting has no usable Unicode map here -> NUL glyphs in the text layer."""
+    import reportlab
+
+    vera = Path(reportlab.__file__).parent / "fonts" / "Vera.ttf"
+    pdfmetrics.registerFont(TTFont("PdfToAllVera", str(vera)))
+    styles = getSampleStyleSheet()
+    body = ParagraphStyle("BodyC", parent=styles["BodyText"], fontSize=10, leading=14, fontName="PdfToAllVera")
+    h2 = ParagraphStyle("H2C", parent=styles["Heading2"], fontSize=14, leading=18, fontName="PdfToAllVera")
+    story = [
+        Paragraph("Отчёт за квартал", h2),
+        Paragraph("Объём вырос на 18 процентов, задолженность снизилась.", body),
+        Table(
+            [[Paragraph("Регион", body), Paragraph("План", body)], [Paragraph("Москва", body), Paragraph("1 234", body)]],
+            colWidths=[40 * mm, 40 * mm],
+            style=TableStyle([("GRID", (0, 0), (-1, -1), 0.4, colors.black)]),
+        ),
+    ]
+    SimpleDocTemplate(path, pagesize=A4).build(story)
+    return path
+
+
+@pytest.fixture(scope="session")
+def numbered_pdf(tmp_path_factory) -> str:
+    return build_numbered_pdf(str(tmp_path_factory.mktemp("numbered") / "numbered.pdf"))
+
+
+@pytest.fixture(scope="session")
+def header_footer_pdf(tmp_path_factory) -> str:
+    return build_header_footer_pdf(str(tmp_path_factory.mktemp("furniture") / "header-footer.pdf"))
+
+
+@pytest.fixture(scope="session")
+def encrypted_pdf(tmp_path_factory) -> str:
+    return build_encrypted_pdf(str(tmp_path_factory.mktemp("encrypted") / "encrypted.pdf"))
+
+
+@pytest.fixture(scope="session")
+def cyrillic_ttf_pdf(tmp_path_factory) -> str:
+    return build_cyrillic_ttf_pdf(str(tmp_path_factory.mktemp("cyr-ttf") / "cyrillic-ttf.pdf"))

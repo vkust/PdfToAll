@@ -14,19 +14,26 @@ Heuristics, deliberately simple and explainable:
 from __future__ import annotations
 
 import logging
+import re
 import statistics
 from dataclasses import dataclass
 
 import pdfplumber
 
-from .model import Block, Document, Page, Table
+from .model import Block, Document, Page, Table, sanitize_text
 
-BULLET_PREFIXES = ("•", "·", "●", "▪", "-", "*", "—", "\u2013")
+BULLET_PREFIXES = ("•", "·", "●", "▪", "-", "*", "\u2014", "\u2013")
+DASH_MARKERS = ("-", "\u2013", "\u2014")
 # ZapfDingbats/Symbol bullets render as ordinary letters ("l", "n", "u") in the
 # text layer; pdfplumber reports them as their own short line.
 BULLET_GLYPHS = {"l", "n", "u", "m", "q", "¡", "Ø", "·", "•"}
 GAP_FACTOR = 1.55      # vertical gap / font size above which a new block starts
 HEADING_RATIO = 1.18
+EDGE_BAND = 0.08       # top/bottom page strip where running headers/footers live
+NUMBERED_MARKER_RE = re.compile(r"^(\d{1,3}[.)])\s+")
+PAGE_NUMBER_RE = re.compile(
+    r"^(?:(?:page|стр\.?|страница)\s*)?\d+(?:\s*(?:/|of|из)\s*\d+)?$", re.IGNORECASE
+)
 
 
 @dataclass
@@ -66,7 +73,7 @@ def _lines_from_chars(chars: list[dict], y_tol: float = 2.0) -> list[_Line]:
                 if gap > max(1.0, ch["size"] * 0.22) and not buf[-1].endswith(" "):
                     buf.append(" ")
             buf.append(ch["text"])
-        text = "".join(buf).strip()
+        text = sanitize_text("".join(buf).strip())
         if not text:
             continue
         sizes = [c["size"] for c in row]
@@ -122,12 +129,75 @@ def _body_size(lines: list[_Line]) -> float:
     return max(weight.items(), key=lambda kv: kv[1])[0] if weight else 10.0
 
 
-def _is_bullet(text: str) -> bool:
+def _match_list_marker(text: str) -> tuple[str, str] | None:
+    """Return (marker, item_text) when a line opens like a list item."""
     t = text.lstrip()
-    if t.startswith(BULLET_PREFIXES):
-        return True
-    head = t.split(" ", 1)[0]
-    return head.rstrip(".)").isdigit() and len(head) <= 3 and t[len(head):len(head) + 2] in (". ", ") ")
+    if not t:
+        return None
+    numbered = NUMBERED_MARKER_RE.match(t)
+    if numbered:
+        return numbered.group(1), t[numbered.end():].strip()
+    ch = t[0]
+    if ch not in BULLET_PREFIXES:
+        return None
+    rest = t[1:]
+    if ch in DASH_MARKERS:
+        # "-5 градусов" is a negative number, not a bullet.
+        if not rest[:1].isspace():
+            return None
+        rest = rest.lstrip()
+        # Russian dialogue prose opens with an em dash ("— Привет, — сказал он");
+        # a list item that has a second em dash after text is rare.
+        if ch == "\u2014" and "\u2014" in rest:
+            return None
+    else:
+        rest = rest.lstrip()
+    if not rest:
+        return None
+    return ("•" if ch in DASH_MARKERS else ch), rest
+
+
+def _is_bullet(text: str) -> bool:
+    return _match_list_marker(text) is not None
+
+
+def _is_edge_line(line: _Line, page_height: float) -> bool:
+    band = page_height * EDGE_BAND
+    return line.top <= band or line.bottom >= page_height - band
+
+
+def _furniture_key(text: str) -> str:
+    """Running headers/footers repeat across pages; digits usually change."""
+    return re.sub(r"\d+", "#", " ".join(text.lower().split()))
+
+
+def _strip_furniture(page_lines: list[list[_Line]], page_heights: list[float]) -> list[list[_Line]]:
+    """Drop running headers/footers: page numbers, repeated edge text and tiny edge lines."""
+    key_pages: dict[str, set[int]] = {}
+    for index, lines in enumerate(page_lines):
+        height = page_heights[index]
+        for line in lines:
+            if _is_edge_line(line, height):
+                key_pages.setdefault(_furniture_key(line.text), set()).add(index)
+
+    cleaned: list[list[_Line]] = []
+    for index, lines in enumerate(page_lines):
+        height = page_heights[index]
+        inside = [ln for ln in lines if not _is_edge_line(ln, height)]
+        body = _body_size(inside or lines)
+        kept = []
+        for line in lines:
+            if _is_edge_line(line, height):
+                key = _furniture_key(line.text)
+                if len(key_pages.get(key, ())) >= 2:
+                    continue
+                if PAGE_NUMBER_RE.match(line.text.strip()):
+                    continue
+                if line.size < body * 0.95:
+                    continue
+            kept.append(line)
+        cleaned.append(kept)
+    return cleaned
 
 
 def _inside(x: float, y: float, bbox: tuple[float, float, float, float], pad: float = 1.0) -> bool:
@@ -146,12 +216,14 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
         text = " ".join(text.split())
         size = statistics.median([ln.size for ln in cur])
         bold = all(ln.bold for ln in cur)
-        if _is_bullet(text):
-            kind, level = "bullet", 0
-            text = text.lstrip("".join(BULLET_PREFIXES) + " ").strip()
-        elif size >= body_size * HEADING_RATIO:
+        marker = ""
+        marked = _match_list_marker(text)
+        if size >= body_size * HEADING_RATIO:
             ratio = size / body_size
             kind, level = "heading", (1 if ratio >= 1.65 else 2 if ratio >= 1.35 else 3)
+        elif marked:
+            marker, text = marked
+            kind, level = "bullet", 0
         elif size < body_size * 0.9 and len(text) < 80 and text.lower().startswith(("figure", "fig.", "table", "рис", "табл")):
             kind, level = "caption", 0
         else:
@@ -166,6 +238,7 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
                 level=level,
                 font_size=round(size, 1),
                 bold=bold,
+                marker=marker,
             )
         )
 
@@ -194,7 +267,7 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
 
 def parse_pdf(path: str, engine: str = "native") -> Document:
     """Parse a born-digital PDF into the unified model."""
-    pages: list[Page] = []
+    raw_pages: list[tuple[int, float, float, list[_Line], list[Table]]] = []
     with pdfplumber.open(path) as pdf:
         meta_title = (pdf.metadata or {}).get("Title") or ""
         for pno, page in enumerate(pdf.pages, start=1):
@@ -203,7 +276,10 @@ def parse_pdf(path: str, engine: str = "native") -> Document:
             table_boxes: list[tuple[float, float, float, float]] = []
             try:
                 for found in page.find_tables():
-                    rows = [[(" ".join((c or "").split())) for c in row] for row in found.extract()]
+                    rows = [
+                        [sanitize_text(" ".join((c or "").split())) for c in row]
+                        for row in found.extract()
+                    ]
                     rows = [r for r in rows if any(cell for cell in r)]
                     if not rows:
                         continue
@@ -219,17 +295,20 @@ def parse_pdf(path: str, engine: str = "native") -> Document:
                     if not any(_inside((c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2, b) for b in table_boxes)
                 ]
 
-            lines = _lines_from_chars(words)
-            body = _body_size(lines)
-            blocks = _blocks_from_lines(lines, body)
+            raw_pages.append((pno, float(page.width), float(page.height), _lines_from_chars(words), tables))
 
-            for t in tables:
-                blocks.append(Block(kind="table", bbox=t.bbox or (0.0, 0.0, 0.0, 0.0), table=t))
-            blocks.sort(key=lambda b: (b.bbox[1], b.bbox[0]))
+    cleaned_lines = _strip_furniture([r[3] for r in raw_pages], [r[2] for r in raw_pages])
 
-            pages.append(Page(number=pno, width=float(page.width), height=float(page.height), blocks=blocks))
+    pages: list[Page] = []
+    for (pno, width, height, _, tables), lines in zip(raw_pages, cleaned_lines, strict=True):
+        body = _body_size(lines)
+        blocks = _blocks_from_lines(lines, body)
+        for t in tables:
+            blocks.append(Block(kind="table", bbox=t.bbox or (0.0, 0.0, 0.0, 0.0), table=t))
+        blocks.sort(key=lambda b: (b.bbox[1], b.bbox[0]))
+        pages.append(Page(number=pno, width=width, height=height, blocks=blocks))
 
-    doc = Document(pages=pages, source=path, engine=engine, title=meta_title)
+    doc = Document(pages=pages, source=path, engine=engine, title=sanitize_text(meta_title))
     chars = doc.char_count
     doc.scanned = chars < 40 * max(1, doc.page_count)
     return doc

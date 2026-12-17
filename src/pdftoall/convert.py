@@ -13,13 +13,17 @@ import zipfile
 from pathlib import Path
 
 from .engines import EngineError, get_engine, unoconvert_path
-from .model import Document
+from .model import Document, clean_document
 from .render.docx import render_docx
 from .render.pptx import render_pptx
 from .render.xlsx import render_xlsx
 
 SUPPORTED = ("docx", "pptx", "xlsx")
 RENDERERS = {"docx": render_docx, "pptx": render_pptx, "xlsx": render_xlsx}
+
+
+class PDFInputError(ValueError):
+    """The input file is not a readable PDF (corrupt, truncated or encrypted)."""
 
 # LibreOffice PDF import filters. They are *input* filters, so they must be passed
 # via `unoconvert --input-filter`; `soffice --convert-to ext:filter` would treat the
@@ -37,10 +41,42 @@ UNO_INPUT_FILTERS = {
 IMPORT_ERROR_MARKER = "encrypted and can"
 
 
+def _pdf_error_message(exc: Exception) -> str | None:
+    """Recognise pdfminer family failures (via the exception chain) as bad input, not a crash."""
+    chain: list[BaseException] = []
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        chain.append(cur)
+        cur = cur.__cause__ or cur.__context__
+    names = {type(item).__name__ for item in chain}
+    if "PDFPasswordIncorrect" in names or "PDFEncryptionError" in names:
+        return "PDF is password-protected; remove the password and try again"
+    pdfminer = any(
+        type(item).__name__ in ("PdfminerException", "MalformedPDFException")
+        or type(item).__module__.startswith(("pdfminer.", "pdfplumber."))
+        for item in chain
+    )
+    if not pdfminer:
+        return None
+    detail = next((str(item).strip() for item in chain if str(item).strip()), "")
+    return f"cannot read PDF: {detail or 'file is corrupted or not a PDF'}"
+
+
 def parse(src: str, engine: str = "native") -> Document:
     if not os.path.isfile(src):
         raise FileNotFoundError(src)
-    return get_engine(engine).parse(src)  # type: ignore[misc]
+    try:
+        doc = get_engine(engine).parse(src)  # type: ignore[misc]
+    except EngineError:
+        raise
+    except Exception as exc:
+        message = _pdf_error_message(exc)
+        if message:
+            raise PDFInputError(message) from exc
+        raise
+    return clean_document(doc)
 
 
 def convert(
@@ -189,9 +225,7 @@ def convert_with_libreoffice(src: str, fmt: str, out_dir: str | None = None) -> 
 
 def detect(path: str) -> dict:
     """Cheap pre-flight: is this a scan (needs OCR) or born-digital?"""
-    from .ingest import parse_pdf
-
-    doc = parse_pdf(path)
+    doc = parse(path, engine="native")
     return {
         "pages": doc.page_count,
         "chars": doc.char_count,

@@ -42,3 +42,16 @@ def test_convert_rejects_unknown_format(sample_pdf):
     r = client.post("/convert", files={"file": ("sample.pdf", io.BytesIO(data), "application/pdf")},
                     data={"formats": "docx,exe"})
     assert r.status_code == 422
+
+
+def test_broken_and_encrypted_pdf_return_422(tmp_path, encrypted_pdf):
+    bad = tmp_path / "bad.pdf"
+    bad.write_bytes(b"not a pdf" * 30)
+    for name, payload, fragment in (
+        ("bad.pdf", bad.read_bytes(), "cannot read PDF"),
+        ("encrypted.pdf", open(encrypted_pdf, "rb").read(), "password-protected"),
+    ):
+        for endpoint, data in (("/convert", {"formats": "docx"}), ("/detect", {})):
+            r = client.post(endpoint, files={"file": (name, io.BytesIO(payload), "application/pdf")}, data=data)
+            assert r.status_code == 422, (endpoint, r.status_code, r.text)
+            assert fragment in r.json()["detail"]

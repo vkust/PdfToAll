@@ -1,20 +1,33 @@
 # Build the frozen Windows executable and zip it.
 #
-#   pwsh packaging/build-windows.ps1 -Version 0.1.0
+#   pwsh packaging/build-windows.ps1 -Version 0.1.1
+#   pwsh packaging/build-windows.ps1 -Version 0.1.1 -OutputRoot "$env:TEMP\pdftoall-build"
 #
 # Requires: pyinstaller (pip), Python 3.12 x64 on PATH.
 param(
-    [string]$Version = "0.1.0",
-    [string]$Arch = "x64"
+    [string]$Version = "0.1.1",
+    [string]$Arch = "x64",
+    [string]$OutputRoot = ""
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $root
+if (-not $OutputRoot) { $OutputRoot = $root }
+$OutputRoot = (Resolve-Path -LiteralPath (New-Item -ItemType Directory -Force -Path $OutputRoot)).Path
+$buildDir = Join-Path $OutputRoot "build"
+$distDir = Join-Path $OutputRoot "dist"
+$workDir = Join-Path $buildDir "pyinstaller"
+$packageDir = Join-Path $distDir "packages"
+$exe = Join-Path $distDir "pdftoall/pdftoall.exe"
 
 Write-Host "== version $Version, $Arch =="
-Remove-Item -Recurse -Force build/pyinstaller, dist -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force -Path dist/packages | Out-Null
+# PyInstaller follows imports into optional neural engines if they happen to be
+# installed in the build venv, pulling torch/transformers (GBs) into the binary.
+$heavy = (python -c "import importlib.util as u; print(', '.join(m for m in ('torch', 'docling', 'marker', 'transformers') if u.find_spec(m)))").Trim()
+if ($heavy) { throw "build environment has optional neural packages ($heavy); use a clean venv with only runtime deps + pyinstaller" }
+Remove-Item -Recurse -Force $workDir, $distDir -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $workDir, $packageDir | Out-Null
 
 # --collect-all is required for the .pptx/.docx templates and pdfminer cmaps:
 # without them the build succeeds and the program fails at runtime.
@@ -27,19 +40,36 @@ python -m PyInstaller `
     --collect-all pptx `
     --collect-all docx `
     --collect-all openpyxl `
-    --collect-data pypdf `
-    --distpath dist --workpath build/pyinstaller --specpath build/pyinstaller `
+    --distpath $distDir --workpath $workDir --specpath $workDir `
     packaging/pyinstaller_entry.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 
 Write-Host "== smoke test =="
-& dist/pdftoall/pdftoall.exe --version
+$versionText = & $exe --version
 if ($LASTEXITCODE -ne 0) { throw "frozen binary does not start" }
-& dist/pdftoall/pdftoall.exe info samples/quarterly-review.pdf
+if ($versionText -notmatch [regex]::Escape($Version)) {
+    throw "frozen binary version mismatch: got '$versionText', expected $Version"
+}
+Write-Host $versionText
+& $exe info samples/quarterly-review.pdf
 if ($LASTEXITCODE -ne 0) { throw "frozen binary cannot parse a PDF" }
 
-Copy-Item packaging/WINDOWS-README.txt dist/pdftoall/README.txt
+$smoke = Join-Path $buildDir "smoke"
+Remove-Item -Recurse -Force $smoke -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $smoke | Out-Null
+& $exe convert samples/quarterly-review.pdf -o $smoke
+if ($LASTEXITCODE -ne 0) { throw "frozen binary cannot convert a PDF" }
+foreach ($fmt in @("docx", "pptx", "xlsx")) {
+    $produced = Join-Path $smoke "quarterly-review.$fmt"
+    if (-not (Test-Path $produced) -or (Get-Item $produced).Length -lt 1000) {
+        throw "smoke conversion did not produce $fmt"
+    }
+}
+Write-Host "smoke conversion ok (docx, pptx, xlsx)"
+
+Copy-Item (Join-Path $root "packaging/WINDOWS-README.txt") (Join-Path $distDir "pdftoall/README.txt")
 
 Write-Host "== archive =="
-Compress-Archive -Path dist/pdftoall -DestinationPath "dist/packages/pdftoall-$Version-windows-$Arch.zip" -Force
-Get-ChildItem dist/packages | Format-Table Name, Length
+$zip = Join-Path $packageDir "pdftoall-$Version-windows-$Arch.zip"
+Compress-Archive -Path (Join-Path $distDir "pdftoall") -DestinationPath $zip -Force
+Get-ChildItem $packageDir | Format-Table Name, Length

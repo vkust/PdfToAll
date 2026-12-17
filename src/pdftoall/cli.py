@@ -41,7 +41,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "info":
-        print(json.dumps(detect(args.src), indent=2))
+        try:
+            print(json.dumps(detect(args.src), indent=2))
+        except (EngineError, FileNotFoundError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         return 0
 
     formats = tuple(f.strip() for f in args.formats.split(",") if f.strip())

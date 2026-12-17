@@ -1,0 +1,282 @@
+"""Regression tests for the defects confirmed on 17.12.2026.
+
+Every test opens the produced Office file (or checks CLI/API behaviour) rather
+than asserting that a file merely exists.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from itertools import pairwise
+
+import pytest
+from docx import Document as Docx
+from openpyxl import load_workbook
+from pptx import Presentation
+
+from pdftoall import Block, Document, Page, Table, convert, parse
+from pdftoall.cli import main
+from pdftoall.convert import PDFInputError
+from pdftoall.ingest import _is_bullet
+from pdftoall.render import render_docx, render_pptx, render_xlsx
+from pdftoall.render.pptx import _layout
+from pdftoall.render.xlsx import DECIMAL_FORMAT, _parse_number
+
+
+def _doc(blocks: list[Block], title: str = "", width: float = 595.0, height: float = 842.0) -> Document:
+    return Document(pages=[Page(number=1, width=width, height=height, blocks=blocks)], title=title)
+
+
+# --------------------------------------------------------------------------- XLSX numbers
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected", "number_format"),
+    [
+        ("1,234", 1234.0, DECIMAL_FORMAT),
+        ("1,234.56", 1234.56, DECIMAL_FORMAT),
+        ("1 234,56", 1234.56, DECIMAL_FORMAT),
+        ("1.234,56", 1234.56, DECIMAL_FORMAT),
+        ("1 234", 1234.0, DECIMAL_FORMAT),
+        ("12 400", 12400.0, DECIMAL_FORMAT),
+        ("1.234", 1.234, DECIMAL_FORMAT),
+        ("1,234,567", 1234567.0, DECIMAL_FORMAT),
+        ("0,125", 0.125, DECIMAL_FORMAT),
+        ("-5", -5.0, DECIMAL_FORMAT),
+        ("31%", 0.31, "0%"),
+        ("2.5%", 0.025, "0.0%"),
+    ],
+)
+def test_parse_number_both_locales(raw, expected, number_format):
+    value, fmt = _parse_number(raw)
+    assert value == pytest.approx(expected)
+    assert fmt == number_format
+
+
+@pytest.mark.parametrize("raw", ["4.1M", "1,23.45", "n/a", "", "12% lead"])
+def test_parse_number_leaves_text(raw):
+    value, fmt = _parse_number(raw)
+    assert value == raw
+    assert fmt is None
+
+
+def test_xlsx_numbers_and_formats(tmp_path):
+    table = Table(
+        rows=[
+            ["Region", "Plan", "Share"],
+            ["A", "1,234", "31%"],
+            ["B", "1 234,56", "2.5%"],
+            ["C", "4.1M", "98%"],
+        ]
+    )
+    out = tmp_path / "numbers.xlsx"
+    render_xlsx(_doc([Block(kind="table", table=table, bbox=(10, 10, 500, 100))]), str(out))
+    wb = load_workbook(out)
+    ws = wb[wb.sheetnames[1]]
+    assert ws["A1"].value == "Region"
+    assert ws["B2"].value == 1234.0
+    assert isinstance(ws["B2"].value, (int, float)) and not isinstance(ws["B2"].value, str)
+    assert ws["C2"].value == pytest.approx(0.31)
+    assert ws["C2"].number_format == "0%"
+    assert ws["B3"].value == pytest.approx(1234.56)
+    assert ws["C3"].value == pytest.approx(0.025)
+    assert ws["C3"].number_format == "0.0%"
+    assert ws["B4"].value == "4.1M"
+    assert ws["C4"].value == pytest.approx(0.98)
+
+
+# --------------------------------------------------------------------------- PPTX geometry
+
+
+def test_pptx_uniform_scale_and_font_sizes(tmp_path):
+    blocks = [
+        Block(kind="heading", text="Quarterly Operations Review", bbox=(63, 66.8, 337, 86.8), font_size=20.0),
+        Block(kind="paragraph", text="Prepared by the operations team.", bbox=(63, 98.8, 361, 108.8), font_size=10.0),
+        Block(kind="paragraph", text="Next line of the body.", bbox=(63, 112.8, 361, 122.8), font_size=10.0),
+    ]
+    page = _doc(blocks).pages[0]
+    out = tmp_path / "geometry.pptx"
+    render_pptx(_doc(blocks), str(out))
+
+    scale, offset_x, offset_y = _layout(page)
+    assert page.width * scale <= 13.333 + 1e-6
+    assert page.height * scale <= 7.5 + 1e-6
+    assert offset_x == pytest.approx((13.333 - page.width * scale) / 2)
+    assert offset_y == pytest.approx((7.5 - page.height * scale) / 2)
+
+    prs = Presentation(out)
+    slide = prs.slides[0]
+    shapes = sorted((sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text), key=lambda sh: sh.top)
+    assert len(shapes) == 3
+    assert shapes[0].top / 914400 == pytest.approx(offset_y + 66.8 * scale, abs=0.002)
+    assert shapes[0].left / 914400 == pytest.approx(offset_x + 63 * scale, abs=0.002)
+    assert shapes[0].width / 914400 == pytest.approx((337 - 63) * scale, abs=0.002)
+    sizes = [sh.text_frame.paragraphs[0].runs[0].font.size.pt for sh in shapes]
+    assert sizes[0] == pytest.approx(20.0 * scale * 72.0, abs=0.05)
+    assert sizes[1] == pytest.approx(10.0 * scale * 72.0, abs=0.05)
+    assert sizes[2] == pytest.approx(10.0 * scale * 72.0, abs=0.05)
+    # With the old anisotropic scale the first line (12.8pt -> 0.21in) overlapped the next block.
+    for upper, lower in pairwise(shapes):
+        font_pt = upper.text_frame.paragraphs[0].runs[0].font.size.pt
+        assert upper.top / 914400 + font_pt * 1.2 / 72 <= lower.top / 914400 + 1e-3
+
+
+def test_pptx_keeps_list_markers(tmp_path):
+    blocks = [
+        Block(kind="bullet", text="First bullet", marker="•", bbox=(63, 100, 300, 112), font_size=10),
+        Block(kind="bullet", text="Step one", marker="1.", bbox=(63, 114, 300, 126), font_size=10),
+    ]
+    out = tmp_path / "lists.pptx"
+    render_pptx(_doc(blocks), str(out))
+    slide = Presentation(out).slides[0]
+    texts = [sh.text_frame.text for sh in slide.shapes if sh.has_text_frame]
+    assert "• First bullet" in texts
+    assert "1. Step one" in texts
+
+
+def test_pptx_long_table_continues_without_truncation(tmp_path):
+    header = [f"Header {c}" for c in range(10)]
+    body = [[f"r{r}c{c}" for c in range(10)] for r in range(1, 20)]
+    table = Table(rows=[header, *body])
+    out = tmp_path / "long-table.pptx"
+    render_pptx(_doc([Block(kind="table", table=table, bbox=(30, 60, 560, 780))]), str(out))
+
+    prs = Presentation(out)
+    tables = [sh.table for s in prs.slides for sh in s.shapes if sh.has_table]
+    assert len(prs.slides) == 2
+    assert len(tables) == 2
+    assert all(len(t.columns) == 10 for t in tables)
+    assert sum(len(t.rows) for t in tables) == len(body) + 2  # header repeated on the continuation slide
+    cells = [t.cell(r, c).text for t in tables for r in range(len(t.rows)) for c in range(len(t.columns))]
+    assert cells.count("Header 9") == 2
+    assert "r1c0" in cells and "r19c9" in cells
+    assert "r12c9" in cells  # row 12 used to be silently dropped by MAX_TABLE_ROWS
+
+
+# --------------------------------------------------------------------------- text safety
+
+
+def test_control_characters_are_stripped_in_all_renderers(tmp_path):
+    blocks = [
+        Block(kind="paragraph", text="Hello\x00World\x0b!", bbox=(50, 50, 400, 70), font_size=10),
+        Block(
+            kind="table",
+            table=Table(rows=[["A\x00", "B"], ["C\x07", "D\x1f"]]),
+            bbox=(50, 80, 400, 140),
+        ),
+    ]
+    doc = _doc(blocks, title="Ti\x00tle")
+    docx_path, pptx_path, xlsx_path = tmp_path / "s.docx", tmp_path / "s.pptx", tmp_path / "s.xlsx"
+    render_docx(doc, str(docx_path))
+    render_pptx(doc, str(pptx_path))
+    render_xlsx(doc, str(xlsx_path))
+
+    d = Docx(docx_path)
+    assert d.core_properties.title == "Title"
+    paragraphs = "\n".join(p.text for p in d.paragraphs) + d.tables[0].cell(0, 0).text
+    assert "HelloWorld!" in paragraphs and "A" in paragraphs and "\x00" not in paragraphs
+
+    prs = Presentation(pptx_path)
+    slide_text = " ".join(
+        sh.text_frame.text for s in prs.slides for sh in s.shapes if sh.has_text_frame
+    )
+    assert "HelloWorld!" in slide_text
+    assert all("\x00" not in sh.text_frame.text for s in prs.slides for sh in s.shapes if sh.has_text_frame)
+
+    wb = load_workbook(xlsx_path)
+    ws = wb[wb.sheetnames[1]]
+    assert ws["A1"].value == "A"
+    assert ws["A2"].value == "C"
+
+
+def test_cyrillic_ttf_font_pdf_converts_without_crashing(cyrillic_ttf_pdf, tmp_path):
+    doc = parse(cyrillic_ttf_pdf)
+    assert doc.page_count == 1 and "\x00" not in doc.pages[0].text
+    out = convert(cyrillic_ttf_pdf, str(tmp_path), ("docx", "pptx", "xlsx"))
+    d = Docx(out["docx"])
+    assert "\x00" not in "\n".join(p.text for p in d.paragraphs)
+    wb = load_workbook(out["xlsx"])
+    values = [cell.value for name in wb.sheetnames for row in wb[name].iter_rows() for cell in row]
+    assert all("\x00" not in str(v) for v in values if v is not None)
+    assert Presentation(out["pptx"]).slides
+
+
+# --------------------------------------------------------------------------- lists & furniture
+
+
+def test_list_marker_heuristics():
+    assert _is_bullet("1. First step")
+    assert _is_bullet("2) Second step")
+    assert _is_bullet("10. Tenth step")
+    assert _is_bullet("• item")
+    assert _is_bullet("- item")
+    assert _is_bullet("— list item")
+    assert not _is_bullet("— Привет, — сказал он")
+    assert not _is_bullet("-5 градусов ниже нуля")
+    assert not _is_bullet("Normal text")
+
+
+def test_numbered_list_pdf_is_recognised(numbered_pdf, tmp_path):
+    doc = parse(numbered_pdf)
+    bullets = [b for b in doc.pages[0].blocks if b.kind == "bullet"]
+    assert [b.marker for b in bullets[:3]] == ["1.", "2.", "3."]
+    assert [b.text for b in bullets[:3]] == [
+        "Step number one of the procedure.",
+        "Step number two of the procedure.",
+        "Step number three of the procedure.",
+    ]
+    out = convert(numbered_pdf, str(tmp_path), ("docx", "pptx"))
+    styles = [p.style.name for p in Docx(out["docx"]).paragraphs]
+    assert styles.count("List Number") == 3
+    pptx_text = " ".join(
+        sh.text_frame.text
+        for s in Presentation(out["pptx"]).slides
+        for sh in s.shapes
+        if sh.has_text_frame
+    )
+    assert "1. Step number one of the procedure." in pptx_text
+    assert "3. Step number three of the procedure." in pptx_text
+
+
+def test_header_footer_are_filtered(header_footer_pdf):
+    doc = parse(header_footer_pdf)
+    text = "\n".join(b.text for p in doc.pages for b in p.blocks)
+    assert "Confidential" not in text
+    assert "Page 1" not in text and "Page 2" not in text
+    assert "Section one" in text and "Section two" in text
+    assert "Body text of the first page" in text
+    assert "Body text of the second page" in text
+
+
+# --------------------------------------------------------------------------- broken input & CLI
+
+
+def test_corrupt_pdf_raises_input_error(tmp_path):
+    bad = tmp_path / "corrupt.pdf"
+    bad.write_bytes(b"this is not a pdf at all\n" * 30)
+    with pytest.raises(PDFInputError, match="cannot read PDF"):
+        parse(str(bad))
+    with pytest.raises(PDFInputError, match="cannot read PDF"):
+        convert(str(bad), str(tmp_path), ("docx",))
+
+
+def test_cli_corrupt_and_encrypted_report_error_without_traceback(tmp_path, encrypted_pdf, capsys):
+    bad = tmp_path / "corrupt.pdf"
+    bad.write_bytes(b"this is not a pdf at all\n" * 30)
+    assert main(["info", str(bad)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: cannot read PDF") and "Traceback" not in err
+
+    assert main(["convert", encrypted_pdf, "-o", str(tmp_path)]) == 2
+    err = capsys.readouterr().err
+    assert "password-protected" in err and "Traceback" not in err
+
+    assert main(["info", encrypted_pdf]) == 2
+    assert "password-protected" in capsys.readouterr().err
+
+
+def test_python_m_pdftoall_version():
+    proc = subprocess.run([sys.executable, "-m", "pdftoall", "--version"], capture_output=True, text=True)
+    assert proc.returncode == 0
+    assert "pdftoall" in proc.stdout

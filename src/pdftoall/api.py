@@ -16,7 +16,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from . import __version__
-from .convert import SUPPORTED, convert, convert_with_libreoffice, detect
+from .convert import SUPPORTED, PDFInputError, convert, convert_with_libreoffice, detect
 from .engines import EngineError, available_engines
 
 app = FastAPI(title="PdfToAll", version=__version__)
@@ -59,6 +59,8 @@ async def convert_endpoint(
             produced = {f: convert_with_libreoffice(src, f, tmp) for f in wanted}
         else:
             produced = convert(src, tmp, wanted, engine=engine)
+    except PDFInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except EngineError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     except Exception as exc:

@@ -12,8 +12,9 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.0 — the native conversion pipeline works end to end and is covered by tests.
-Neural engines (docling, marker) and the desktop shell are wired in but not yet shipped.
+**Status:** v0.1.1 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
+PPTX geometry, lists, headers/footers and broken-PDF errors are fixed. Neural engines (docling, marker) are wired
+in and were tried on sample PDFs, but their adapters do not preserve geometry yet; the desktop shell is not shipped.
 
 ```bash
 # text-based PDF, no models, ~50 ms/page
@@ -30,20 +31,21 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.0_amd64.deb
+sudo dpkg -i pdftoall_0.1.1_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.0-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.1-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.0-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.1-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.0-windows-x64.zip` and run `pdftoall.exe` — no installation step.
+Windows: unzip `pdftoall-0.1.1-windows-x64.zip` and run `pdftoall.exe` — no installation step.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
 Checksums are published as `SHA256SUMS.txt` next to the files.
 
-Size: `.deb`/`.rpm`/`.tar.gz` ~41 MB (~91 MB installed), see the release page for the Windows zip.
+Size: Linux packages `~55–56 MB`, Windows zip `~40 MB`. Only the native engine (pdfplumber) is included;
+docling/marker are installed separately and are not part of the package.
 
 ## What it actually does
 

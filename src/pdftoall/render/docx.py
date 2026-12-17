@@ -6,7 +6,7 @@ from docx import Document as DocxDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt
 
-from ..model import Document
+from ..model import Document, sanitize_text
 
 
 def render_docx(doc: Document, out_path: str) -> str:
@@ -16,18 +16,20 @@ def render_docx(doc: Document, out_path: str) -> str:
     normal.font.size = Pt(11)
 
     if doc.title:
-        d.core_properties.title = doc.title
+        d.core_properties.title = sanitize_text(doc.title)
     d.core_properties.comments = f"Converted from PDF by PdfToAll (engine: {doc.engine})"
 
     for page in doc.pages:
         for block in page.blocks:
+            text = sanitize_text(block.text)
             if block.kind == "heading":
                 level = min(max(block.level or 1, 1), 4)
-                d.add_heading(block.text, level=level)
+                d.add_heading(text, level=level)
             elif block.kind == "bullet":
-                d.add_paragraph(block.text, style="List Bullet")
+                style = "List Number" if block.marker[:1].isdigit() else "List Bullet"
+                d.add_paragraph(text, style=style)
             elif block.kind == "caption":
-                p = d.add_paragraph(block.text)
+                p = d.add_paragraph(text)
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 for run in p.runs:
                     run.italic = True
@@ -39,11 +41,11 @@ def render_docx(doc: Document, out_path: str) -> str:
                 for r, row in enumerate(rows):
                     for c, cell in enumerate(row):
                         cell_par = table.cell(r, c).paragraphs[0]
-                        run = cell_par.add_run(cell)
+                        run = cell_par.add_run(sanitize_text(cell))
                         if r == 0:
                             run.bold = True
-            elif block.text:
-                d.add_paragraph(block.text)
+            elif text:
+                d.add_paragraph(text)
 
         if page.number != doc.pages[-1].number:
             d.add_page_break()

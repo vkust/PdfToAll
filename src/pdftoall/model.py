@@ -7,10 +7,32 @@ deliberately small: what the three Office targets actually need.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 
 BlockKind = Literal["heading", "paragraph", "bullet", "table", "caption", "image", "footer"]
+
+# XML 1.0 forbids C0 controls other than tab/LF/CR. Broken ToUnicode maps in
+# PDFs (e.g. a subsetted TrueType font) can deliver them as \x00; python-docx
+# and openpyxl refuse to save such strings, so strip them at every boundary.
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def sanitize_text(text: str) -> str:
+    return _CONTROL_CHARS.sub("", text) if text else text
+
+
+def clean_document(doc: Document) -> Document:
+    """Strip XML-illegal control characters from all text in the model in place."""
+    doc.title = sanitize_text(doc.title)
+    for page in doc.pages:
+        for block in page.blocks:
+            block.text = sanitize_text(block.text)
+            block.marker = sanitize_text(block.marker)
+            if block.table is not None:
+                block.table.rows = [[sanitize_text(cell) for cell in row] for row in block.table.rows]
+    return doc
 
 
 @dataclass
@@ -41,6 +63,7 @@ class Block:
     font_size: float = 0.0
     bold: bool = False
     table: Table | None = None
+    marker: str = ""         # list marker as it appeared in the PDF ("•", "1.", ...)
 
 
 @dataclass
