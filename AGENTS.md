@@ -4,9 +4,10 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
-Обновлено 17.12.2026 на Windows-машине: движки docling и marker впервые запущены на реальных PDF, бинарник
-Windows проверен, дефекты 1–6 и 8 воспроизведены и исправлены (раздел «Дефекты: исправлено и осталось»),
-приоритеты пересмотрены. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
+Обновлено 17.12.2026 на Windows-машине: движки docling и marker проверены на реальных PDF; дефекты 1–6, 8–10
+исправлены (раздел «Дефекты: исправлено и осталось»); адаптеры docling/marker передают геометрию, уровни
+заголовков, списки и таблицы; добавлен `--engine auto`; версия поднята до 0.1.2. Как устроено окружение на той
+машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
 
@@ -14,8 +15,9 @@ Windows проверен, дефекты 1–6 и 8 воспроизведены
 (FastAPI), десктоп-оболочка планируется на Tauri. Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.1`; релиз v0.1.1 опубликован с `.deb` (~56,6 МБ), `.rpm` (~56,7 МБ), `.tar.gz` (~55,6 МБ),
-windows `.zip` (~40,2 МБ) и `SHA256SUMS.txt`; релиз v0.1.0 остаётся в истории.
+Текущая версия `0.1.2`; релиз v0.1.1 опубликован с `.deb` (~56,6 МБ), `.rpm` (~56,7 МБ), `.tar.gz` (~55,6 МБ),
+windows `.zip` (~40,2 МБ) и `SHA256SUMS.txt`; релизы v0.1.0/v0.1.1 остаются в истории. Версия 0.1.2 (адаптеры
+нейродвижков и `--engine auto`) готовится к публикации тем же workflow.
 
 ## Как устроено (и почему именно так)
 
@@ -37,73 +39,95 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 45 тестов: 44 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~8 с; тесты открывают полученные
-  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 44 passed,
-  1 skipped, `ruff` чистый. Регрессионные тесты исправлений — `tests/test_render_quality.py` и `tests/test_api.py`:
+- 56 тестов: 55 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~8 с; тесты открывают полученные
+  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 55 passed,
+  1 skipped, `ruff` чистый. Регрессионные тесты исправлений — `tests/test_render_quality.py`, `tests/test_api.py`:
   числа в XLSX, масштаб/кегль/перенос таблиц PPTX, управляющие символы, TTF-кириллица, списки, колонтитулы,
-  битые/запароленные PDF (CLI exit 2 без трейсбека, API 422), `python -m pdftoall`
+  битые/запароленные PDF (CLI exit 2 без трейсбека, API 422), `python -m pdftoall`. Адаптеры без тяжёлых
+  зависимостей — `tests/test_engines.py` (11 тестов): bbox docling с переворотом Y, уровни, списки, таблицы;
+  marker HTML-таблицы/списки/bbox; `--engine auto`; CLI `-e auto` на цифровом PDF
 - `.deb`: установка → `env -i` запуск → конвертация → `dpkg -r`; `.rpm`: payload распакован, бинарник работает
 - Windows: `.exe` собран локально (PyInstaller 6.22.3, 71,8 МБ в 717 файлах) и запущен на Windows 11 Pro.
   `--version`, `info`, `engines`, `convert` работают; все три файла открываются библиотеками с ожидаемым
   содержимым (2 таблицы, стили `Heading 1`/`Heading 2`, числа в XLSX). Настоящими Word/PowerPoint/Excel не открывали
 - LibreOffice-мост: зелёный в CI (`ubuntu-latest`, LO 24.2), локально в минимальном контейнере — нет
-- Адаптеры docling 2.159.1 и marker-pdf 2.2.1 впервые прогнали PDF (тестовый, две колонки, кириллица, скан без
-  текстового слоя) — результаты в разделе «Движки: что показал запуск»
+- Адаптеры docling 2.159.1 и marker-pdf 2.2.1 прогнаны на реальных PDF (тестовый, две колонки, кириллица, скан без
+  текстового слоя) до и после исправления — результаты в разделе «Движки: что показал запуск». Новые адаптеры
+  проверены end-to-end: marker даёт геометрию/списки/таблицы, docling — перевёрнутые bbox, списки и таблицы;
+  docling с EasyOCR читает русский скан, marker читает его лучше и быстрее
 - Релиз v0.1.1 (тег `v0.1.1`, коммит `9d08f1e`): GitHub release workflow зелёный (jobs `windows`, `linux`,
   `publish`); локальный `build-windows.ps1` собран в чистой venv, zip 38,2 МБ / 717 файлов; ассеты Release
   опубликованы (`.deb`, `.rpm`, `.tar.gz`, `.zip`, `SHA256SUMS.txt`)
 
 ## Что НЕ проверено (главный техдолг)
 
-1. **Адаптеры `docling` и `marker` работают, но теряют данные.** Оба не передают геометрию: `bbox` у всех блоков
-   нулевой, поэтому в PPTX весь текст оказывается в точке (0, 0); размер страницы жёстко задан 595×842.
-   docling: все заголовки получают уровень 1, пункты списка (`list_item`) становятся абзацами. marker: весь
-   документ кладётся на одну страницу, таблицы приходят строками Markdown с рисками и попадают в абзацы —
-   в XLSX таблиц нет.
+1. **Нейродвижки проверены на двух PDF (тестовый цифровой и скан с кириллицей), не на корпусе.** Известные
+   ограничения текущих адаптеров: docling на тестовом PDF вернул `level=1` для всех `section_header` (адаптер
+   честно передаёт `item.level`, но иерархию docling не дал); marker на первой таблице тестового PDF склеил шапку
+   (`Q1 Q2`, пустая колонка, 6 колонок вместо 5) — это поведение самой модели marker; на скане marker не распознал
+   таблицу как таблицу (текст остался абзацами); docling+EasyOCR путает пару букв/разделителей и склеивает ячейки
+   таблицы. Нужен бенчмарк на корпусе (приоритет 6).
 2. **Windows-сборка проверена на одной машине и только библиотеками.** Не проверены реакция SmartScreen
    и антивируса, открытие в настоящих Word/PowerPoint/Excel, MSI.
 3. **Подписи нет** (Authenticode, GPG для rpm). Нужны ключи и Windows-машина.
 4. **UI нет.** Tauri потребует Rust (~2,5 ГБ) и дисплея для проверки.
 
-## Движки: что показал запуск (17.12.2026, CPU, Windows)
+## Движки: что показал запуск (17.12.2026, CPU, Windows, после исправления адаптеров)
 
-| | native | docling 2.159.1 | marker-pdf 2.2.1 |
+| | native | docling 2.159.1 + EasyOCR | marker-pdf 2.2.1 (JSONRenderer) |
 |---|---|---|---|
-| Тестовый PDF, 3 страницы | 63 мс | 27 с | 4 с |
+| Тестовый PDF, 3 страницы | 63 мс | 38 с | 12,5 с (4 с до смены рендера) |
 | Первый запуск | — | 115 с вместе с загрузкой моделей | 32 с вместе с загрузкой моделей |
-| Две колонки | строки левой и правой колонок склеиваются | разделяет правильно | не проверяли |
-| Колонтитулы и номера страниц | попадают в текст документа | отбрасывает | не проверяли |
-| Таблицы | только с линейками | распознаёт верно | текст Markdown; первую таблицу тестового PDF разбил неверно |
-| Скан с кириллицей | пусто, `scanned=True` | стандартный OCR читает только цифры (`18 ,  .`); с `RapidOcrOptions(lang=["cyrillic"], backend="torch")` читает с ошибками («Oтчёт 3а квартал», «адолженность»), таблица потеряна, 45 с на страницу | читает правильно за 3 с, таблица остаётся текстом |
+| Две колонки | строки колонок склеиваются | разделяет правильно | не проверяли |
+| Колонтитулы и номера страниц | отбрасывает (после фикса) | отбрасывает | не проверяли |
+| Заголовки/списки | уровни по кеглю, списки ок | `section_header` level из docling (на тесте все 1), `list_item` с `item.marker` | `<h2>/<h3>` → уровни, ListGroup разбит на пункты |
+| Таблицы | только с линейками | верно: 4×5 и 3×3 | 3×3 верно; первая 4×6 с объединённой шапкой (`Q1 Q2`, пустая колонка) |
+| Скан с кириллицей | пусто, `scanned=True` | EasyOCR: «Отчёт за квартал», «Объём вырос на 18 процентов; задолженность снизилась» (2 ошибки пунктуации/букв), таблица 3×2 склеена, 16 с | читает правильно за 3,2 с; таблица осталась текстом |
+| Геометрия | bbox из pdfplumber | переворот Y по высоте страницы, реальные размеры | bbox уже top-left, масштаб к реальному размеру страницы |
 
-Выводы (в каждой строке таблицы — по одной проверенной странице): native — путь по умолчанию для простых
-цифровых PDF; docling — для многоколоночной вёрстки и таблиц; на проверенной странице скана с русским текстом
-из коробки прочитал только marker (его веса под OpenRAIL-M, см. `docs/licensing.md`), а OCR внутри docling
-требует другого движка и проверки качества.
+Сравнение OCR docling на скане: EasyOCR (`lang=["ru","en"]`) даёт «Отчёт за квартал» и почти чистый текст;
+RapidOCR с `lang=["cyrillic"], backend="torch"` даёт «Oтчёт 3а квартал», «Oбъём Bырос … адолженность» и хуже
+собирает таблицу. Поэтому `docling`-extra включает `easyocr>=1.7`; язык по умолчанию `ru,en`, переопределяется
+переменной `PDFTOALL_OCR_LANG` (если EasyOCR нет, адаптер падает обратно на RapidOCR с `cyrillic`/`torch`).
+Модели EasyOCR (~94 МБ) скачиваются в `~/.EasyOCR` при первом OCR-запуске (нужна сеть; затем работает офлайн).
 
-API docling, проверенное в версии 2.159.1:
+API docling, проверенное в версии 2.159.1 (как это сделано в `engines.py`):
 
-- Опции передаются так: `DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)})`,
-  где `PdfFormatOption` импортируется из `docling.document_converter`, а `opts = PdfPipelineOptions()`.
-- Метка элемента — `item.label.value` (`section_header`, `text`, `list_item`, `table`, `picture`, `caption`,
-  `page_header`, `page_footer`). `str(item.label)` даёт `DocItemLabel.SECTION_HEADER`, поэтому проверки по
-  подстроке в адаптере работают, но метки вроде `list_item` теряются.
-- Геометрия — `item.prov[0].bbox` и `item.prov[0].page_no`. Координаты docling отсчитывает от левого нижнего угла
-  (`t` больше `b`), в нашей модели — от левого верхнего, поэтому нужен переворот по высоте страницы.
-- Таблица — `item.data.grid` (работает), есть также `item.export_to_dataframe()`.
-- `PdfPipelineOptions` в этой версии не dataclass, а pydantic-модель: значения по умолчанию смотрите у экземпляра.
-  `do_ocr=True` по умолчанию; `ocr_options=OcrAutoOptions(lang=[])` означает «родная модель движка», а у
-  поставляемого вместе с docling RapidOCR это модель с `lang=['ch']` — кириллицу она не читает.
-- Язык OCR: `lang=["ru"]` отклоняется, принимаются `cyrillic`, `iso:ru` и другие коды `iso:*`. В `RapidOcrOptions`
-  по умолчанию бэкенд `onnxruntime`, которого в окружении нет, — нужен `backend="torch"`.
-- С `HF_HUB_OFFLINE=1` повторный прогон docling работает: модели уже скачаны, сеть не нужна. Для marker режим
-  офлайн не проверяли.
-- marker 2.2.1 без Docker/Podman пишет предупреждение «Surya inference server unavailable … falling back to Indra
-  full-page OCR» и работает дальше.
+- Опции: `DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)})`,
+  `PdfFormatOption` из `docling.document_converter`, `PdfPipelineOptions()`; `PdfPipelineOptions` — pydantic-модель.
+  `do_ocr=True` по умолчанию; `ocr_options=OcrAutoOptions(lang=[])` = родная модель RapidOCR (`lang=['ch']`),
+  кириллицу не читает. Выбран `EasyOcrOptions(lang=["ru","en"])`; запасной вариант —
+  `RapidOcrOptions(lang=["cyrillic"], backend="torch")` (по умолчанию у RapidOCR бэкенд `onnxruntime`, его нет).
+  Язык `ru` для RapidOCR отклоняется, принимаются `cyrillic`, `iso:ru` и `iso:*`.
+- Метка: `item.label.value` (`section_header`, `text`, `list_item`, `table`, `picture`, `caption`, `page_header`,
+  `page_footer`, `title`, ...). Уровень заголовка — `item.level` (1..N); у списка — `item.marker` (`●`, `-`, ...)
+  и `item.enumerated`; если `enumerated=True` без цифрового маркера, адаптер ставит `1.`.
+- Геометрия: `item.prov[0].bbox` и `prov[0].page_no`; bbox элемента docling — **bottom-left origin** (`t > b`,
+  `coord_origin` может быть `BOTTOMLEFT`), в нашей модели top-left — переворачиваем `top = page_height - bbox.t`,
+  `bottom = page_height - bbox.b`. У `TableCell.bbox` origin может быть TOPLEFT — не путать (используем только
+  `item.prov[0].bbox` и `item.data.grid`). Размеры страниц — `dl_doc.pages[pno].size.width/height`; заголовок
+  документа берём из метаданных PDF (pdfplumber), а не из `dl_doc.name` (это имя файла).
+- Таблица — `item.data.grid` (список строк `TableCell.text`), пустые строки отбрасываются.
+- `iterate_items()` отдаёт `(item, level)` в порядке чтения; сохраняем этот порядок внутри страницы.
+- `HF_HUB_OFFLINE=1` работает после первой загрузки моделей. marker 2.2.1 без Docker/Podman пишет предупреждение
+  «Surya inference server unavailable … falling back to Indra full-page OCR» и работает дальше.
+
+API marker, проверенное в версии 2.2.1:
+
+- `PdfConverter(artifact_dict=create_model_dict(), renderer="marker.renderers.json.JSONRenderer")` — в `renderer`
+  нужен полный путь класса (`"json"` не принимается). `MarkdownOutput` (рендер по умолчанию) не содержит bbox.
+- JSONOutput: `rendered.children` — страницы (pydantic `JSONBlockOutput` → `.model_dump()`), у страницы `bbox`
+  `[0, 0, W, H]` (например 596×842 при реальной странице 595.28×841.89 — масштабируем координаты к реальному
+  размеру из pdfplumber), у блока `html`, `bbox` (уже **top-left**, `[x0,y0,x1,y1]`), `block_type`.
+- `block_type` в наших PDF: `SectionHeader` (HTML `<h2>` → уровень), `Text`, `ListGroup` (HTML `<p>● … ● …</p>`
+  без дочерних блоков; режем по маркерам, делим bbox равномерно), `Table` (HTML `<table>`, возможны `colspan`;
+  первая таблица маркера имеет кривую шапку), `Picture` (пропускаем — картинки пока не извлекаем).
+- `metadata.table_of_contents` содержит `heading_level`/`page_id`, но геометрия берётся из `children`.
+- Режим маркера `balanced`/`fast` зависит от устройства; на CPU по умолчанию `fast`.
 
 ## Дефекты: исправлено и осталось (17.12.2026)
 
-### Исправлено (дефекты 1–6 и 8), покрыто тестами
+### Исправлено (дефекты 1–6, 8–10), покрыто тестами
 
 1. **XLSX искажал числа.** `render/xlsx.py`, `_parse_number` различает английскую и континентальную запись:
    `1,234` → 1234, `1,234.56` → 1234.56, `1 234,56` / `1.234,56` → 1234.56, `31%` → 0.31 с форматом `0%`,
@@ -136,14 +160,16 @@ API docling, проверенное в версии 2.159.1:
     из скриптов сборки убран; версия по-прежнему прописана в `pyproject.toml`, `src/pdftoall/__init__.py` и
     `packaging/pdftoall.1` (одно место — отдельная задача).
 
-### Осталось (дефекты 7, 10, 11)
+10. **docling и marker конфликтовали через `huggingface-hub`.** `pyproject.toml`: extra `docling` теперь
+    `docling>=2.0`, `transformers>=4.45,<5.18`, `easyocr>=1.7` — это совместимо с `surya-ocr` (требует
+    `huggingface-hub<2`); в dev venv стоят `transformers` 5.17.0 / `huggingface-hub` 1.33.0, `pip check` чистый,
+    оба движка работают. Если ставить зависимости руками — держите пин `transformers<5.18`.
+
+### Осталось (дефекты 7, 11)
 
 7. **API оставляет временную папку на каждый запрос** `/convert` (`api.py`, `mkdtemp` без очистки; три запроса — три
    папки) и выполняет конвертацию прямо в обработчике `async def`. Второе по коду блокирует сервис на время
    конвертации, замером не проверялось.
-10. **docling и marker вместе ломают окружение.** `pip install -e ".[docling,marker]"` даёт конфликт: `surya-ocr`
-    требует `huggingface-hub<2`, а `transformers` 5.27.1 — `>=2.4`; после этого docling падает на импорте. Лечится
-    `pip install "transformers>=4.45,<5.18"`; в `pyproject.toml` пока не закреплено.
 11. **Версия в нескольких местах** (`pyproject.toml`, `src/pdftoall/__init__.py`, `packaging/pdftoall.1`, тег);
     при смене версии обновлять все. Единый источник — позже (например, динамическая версия из пакета).
 
@@ -173,7 +199,24 @@ API docling, проверенное в версии 2.159.1:
   Проверки должны быть одним `&&`-конвейером до коммита.
 - **docling и marker в одном venv конфликтуют через `huggingface-hub`** (дефект 10). Рабочий набор на 17.12.2026:
   docling 2.159.1, marker-pdf 2.2.1, surya-ocr 0.24.1, transformers 5.17.0, huggingface-hub 1.33.0, torch 2.15.0 —
-  `pip check` чистый, оба движка запускались. После любой переустановки зависимостей прогоняйте `pip check` и оба движка.
+  `pip check` чистый, оба движка запускались. Пин `transformers>=4.45,<5.18` уже в extra `docling`; после ручной
+  переустановки зависимостей прогоняйте `pip check` и оба движка.
+- **docling и marker по-разному отдают геометрию.** docling `prov[0].bbox` — bottom-left origin (`t > b`), нужен
+  переворот по высоте страницы; `TableCell.bbox` — top-left, его не используем. marker JSONRenderer отдаёт bbox
+  уже top-left, но его страница `[0,0,596,842]` чуть отличается от реальных 595.28×841.89 — масштабируем по
+  реальным размерам из pdfplumber. У marker `ListGroup` не имеет дочерних блоков: html `<p>● ... ● ...</p>`,
+  пункты делим по маркерам и делим bbox.
+- **marker: `renderer` принимает только полный путь класса** (`"marker.renderers.json.JSONRenderer"`); `"json"`
+  даёт `ValueError`, а MarkdownOutput теряет bbox. Таблицы marker в JSON — HTML (`colspan` возможен, первая таблица
+  тестового PDF склеивает `Q1 Q2` и добавляет пустую колонку); парсим HTML своим `HTMLParser`, не Markdown.
+- **docling OCR:** родной RapidOCR — китайско-английский (`lang=['ch']`), кириллицу не читает; `EasyOcrOptions(
+  lang=["ru","en"])` даёт заметно лучший русский текст, поэтому EasyOCR в extra `docling`; модели (~94 МБ) качаются
+  в `~/.EasyOCR` при первом OCR-запуске. RapidOCR-фолбэк требует `lang=["cyrillic"], backend="torch"`.
+- **Пайплайн docling с EasyOCR работает и на цифровых PDF** (~38 с на 3 страницы против ~27 с по умолчанию);
+  всё равно включать OCR по умолчанию (`do_ocr=True`) полезно для смешанных документов.
+- **`resolve_engine("auto")`** сначала гоняет native `detect()`; для цифрового PDF возвращает `native` без загрузки
+  моделей; для скана выбирает `recommended_engine` из `detect()` (docling), затем marker; если ни одного OCR-движка
+  нет — `EngineError`, а не пустой файл.
 - **Фикстуры PDF с настоящим русским текстом нельзя делать через reportlab с TTF-шрифтом:** его сабсет отдаёт
   `\x00` вместо букв. После исправления дефекта 3 такой файл больше не роняет рендереры (есть регрессионный тест
   `cyrillic_ttf_pdf`), но кириллицы в нём нет. Реалистичный PDF с кириллицей печатайте из HTML:
@@ -190,10 +233,10 @@ API docling, проверенное в версии 2.159.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 45 тестов: 44 проходят, 1 skip без unoconvert; ~8 с
+python -m pytest -q            # 56 тестов: 55 проходят, 1 skip без unoconvert; ~8 с
 python -m ruff check src tests # обязано быть чисто, CI это проверяет
 
-# нейродвижки: ~1,4 ГБ зависимостей и ~0,6 ГБ моделей; после установки закрепите transformers (дефект 10)
+# нейродвижки: ~1,4 ГБ зависимостей + ~0,6 ГБ моделей HF + ~0,1 ГБ моделей EasyOCR
 pip install -e ".[docling,marker]" "transformers>=4.45,<5.18"
 
 # сборка пакетов (нужны pyinstaller, nfpm, binutils)
@@ -221,13 +264,14 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
 
 - Python 3.12.10 — `winget install -e --id Python.Python.3.12 --scope user`; лежит в
   `%LOCALAPPDATA%\Programs\Python\Python312\python.exe`.
-- venv — `C:\Users\vkust\.venvs\pdftoall`, 1,62 ГБ. **Намеренно вне папки Yandex.Disk:** репозиторий синхронизируется
+- venv — `C:\Users\vkust\.venvs\pdftoall`, 1,66 ГБ. **Намеренно вне папки Yandex.Disk:** репозиторий синхронизируется
   с облаком, и тысячи файлов venv ушли бы в синхронизацию. То же касается `node_modules` и `target/` для Tauri:
   держите их вне папки репозитория или исключите из синхронизации.
 - Отдельная чистая venv для сборки — `C:\Users\vkust\.venvs\pdftoall-build` (0,09 ГБ, только runtime + pyinstaller,
   без torch/docling/marker). Собирать из `pdftoall` нельзя: PyInstaller затянет нейросетевые пакеты (см. грабли).
-- В venv стоят `pip install -e ".[dev,api,docling,marker]"`, `pyinstaller` и закреплён `transformers<5.18`.
-  Модели docling и marker лежат в `C:\Users\vkust\.cache\huggingface` (0,60 ГБ).
+- В venv стоят `pip install -e ".[dev,api,docling,marker]"`, `easyocr` 1.7.2, `pyinstaller` и закреплён
+  `transformers<5.18` (фактически 5.17.0). Модели docling и marker лежат в `C:\Users\vkust\.cache\huggingface`
+  (0,60 ГБ), модели EasyOCR — в `C:\Users\vkust\.EasyOCR` (0,09 ГБ, скачались при первом OCR-запуске).
 - Ставьте с `pip install --no-cache-dir`: место на диске C: в дефиците (после установки свободно порядка 10–12 ГБ),
   а кэш pip удваивает расход.
 - Чтобы ускорить движки на видеокарте, нужен torch с CUDA с download.pytorch.org — он занимает несколько гигабайт,
@@ -239,18 +283,21 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   (на GitHub Actions используется `pwsh`; локально скрипт проверен и в Windows PowerShell 5.1). Смоук-тест —
   обязательно `convert`, а не только `--version`.
 - Полезные переменные окружения: `HF_HUB_DISABLE_SYMLINKS_WARNING=1` (Windows без режима разработчика заваливает
-  лог предупреждениями), `HF_HUB_OFFLINE=1` (модели уже скачаны), `PYTHONIOENCODING=utf-8` (отчёты с кириллицей).
+  лог предупреждениями), `HF_HUB_OFFLINE=1` (модели уже скачаны), `PYTHONIOENCODING=utf-8` (отчёты с кириллицей),
+  `PDFTOALL_OCR_LANG=ru,en` (языки EasyOCR для docling, по умолчанию `ru,en`).
 
 ## Приоритеты (пересмотрено 17.12.2026, после исправления дефектов 1–6 и 8)
 
 1. **[сделано]** Дефекты 1–6, 8 и смоук-тест сборки (9) исправлены и покрыты тестами. Версия `0.1.1` поднята в
    `pyproject.toml`, `src/pdftoall/__init__.py` и `packaging/pdftoall.1`; тег `v0.1.1` опубликован, release workflow
    зелёный (Linux-пакеты собрались в CI, Windows zip проверен локально и в CI). Следующий приоритет — адаптеры.
-2. Довести адаптеры docling и marker: передавать геометрию с переворотом оси Y и реальные размеры страниц, уровни
-   заголовков и пункты списков (с `marker` в `Block.marker`); разбирать таблицы Markdown у marker; выбрать движок
-   OCR для русского текста (marker уже читает, в docling нужен другой OCR-движок и проверка качества); закрепить
-   `transformers>=4.45,<5.18` в `pyproject.toml`; ошибки движков оборачивать в `EngineError`. После этого —
-   `--engine auto` по `detect()`
+2. **[сделано]** Адаптеры docling и marker доведены: геометрия (переворот Y у docling, масштаб к реальным размерам),
+   уровни заголовков из `item.level`, списки (`Block.marker`, `item.marker`/`enumerated`, разбиение marker
+   `ListGroup`), таблицы (docling `data.grid`; marker HTML-таблицы из `JSONRenderer` вместо строк Markdown);
+   OCR docling через EasyOCR `ru,en` (переменная `PDFTOALL_OCR_LANG`; fallback RapidOCR `cyrillic`/`torch`);
+   `transformers>=4.45,<5.18` и `easyocr>=1.7` закреплены в `pyproject.toml`; ошибки движков заворачиваются в
+   `EngineError`; добавлен `--engine auto` по `detect()` (`resolve_engine`). Покрыто `tests/test_engines.py`.
+   Версия поднята до 0.1.2 — осталось опубликовать тегом `v0.1.2`.
 3. API и CLI под оболочку: очистка временных папок и конвертация вне обработчика (дефект 7), задания с прогрессом
    и отменой, пакетный режим
 4. Tauri-оболочка: drag&drop, пакетный режим, предпросмотр (pdf.js, docxjs, SheetJS), локальный API уже есть

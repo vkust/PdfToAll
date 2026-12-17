@@ -1,0 +1,220 @@
+"""Engine adapter rules and auto-routing, testable without docling/marker installed."""
+
+from __future__ import annotations
+
+import importlib
+from types import SimpleNamespace
+
+import pytest
+
+from pdftoall import engines
+from pdftoall.cli import main
+from pdftoall.engines import (
+    EngineError,
+    _document_from_docling,
+    _document_from_marker_pages,
+    _html_table_rows,
+    _marker_list_items,
+    resolve_engine,
+)
+
+
+def _prov(page: int, left: float, top: float, right: float, bottom: float, origin: str | None = "BOTTOMLEFT"):
+    return SimpleNamespace(
+        page_no=page,
+        bbox=SimpleNamespace(l=left, t=top, r=right, b=bottom, coord_origin=origin),
+    )
+
+
+def _item(label: str, text: str = "", prov=None, **extra):
+    return SimpleNamespace(label=SimpleNamespace(value=label), text=text, prov=prov or [], **extra)
+
+
+def test_docling_builder_geometry_levels_lists_and_tables():
+    cells = lambda row: [SimpleNamespace(text=value) for value in row]  # noqa: E731
+    table_item = _item(
+        "table",
+        prov=[_prov(1, 100, 500, 400, 450)],
+        data=SimpleNamespace(grid=[cells(["Region", "Q1"]), cells(["EMEA", "12 400"])]),
+    )
+    dl_doc = SimpleNamespace(
+        pages={
+            1: SimpleNamespace(size=SimpleNamespace(width=595.0, height=842.0)),
+            2: SimpleNamespace(size=SimpleNamespace(width=612.0, height=792.0)),
+        },
+        iterate_items=lambda: iter(
+            [
+                (_item("section_header", "Motivation", [_prov(1, 60, 780, 300, 760)], level=2), 1),
+                (_item("list_item", "First point", [_prov(1, 60, 740, 300, 730)], marker="\u25cf", enumerated=False), 2),
+                (_item("list_item", "Second point", [_prov(1, 60, 720, 300, 710)], marker="", enumerated=True), 2),
+                (table_item, 1),
+                (_item("page_header", "Confidential", [_prov(1, 20, 820, 200, 810)]), 1),
+                (_item("picture", "", [_prov(1, 0, 0, 10, 10)]), 1),
+                (_item("title", "Report Title", [_prov(1, 60, 800, 300, 790)]), 1),
+                (
+                    _item(
+                        "section_header",
+                        "Deep section",
+                        [_prov(2, 50, 80, 200, 100, origin="TOPLEFT")],
+                        level=9,
+                    ),
+                    1,
+                ),
+                (_item("paragraph", "Plain body on page two.", [_prov(2, 50, 110, 300, 130, origin="TOPLEFT")]), 1),
+            ]
+        ),
+    )
+
+    doc = _document_from_docling(
+        dl_doc,
+        "input.pdf",
+        page_sizes=[(595.0, 842.0), (612.0, 792.0)],
+        title="Clean\x00Title",
+    )
+
+    assert doc.engine == "docling" and doc.page_count == 2 and doc.title == "CleanTitle"
+    assert (doc.pages[0].width, doc.pages[0].height) == (595.0, 842.0)
+    assert (doc.pages[1].width, doc.pages[1].height) == (612.0, 792.0)
+
+    page1 = doc.pages[0].blocks
+    kinds = [block.kind for block in page1]
+    assert "page_header" not in kinds and not any("Confidential" in block.text for block in page1)
+    headings = [block for block in page1 if block.kind == "heading"]
+    assert [(block.text, block.level) for block in headings] == [("Motivation", 2), ("Report Title", 1)]
+    motivation = headings[0]
+    assert motivation.bbox == pytest.approx((60.0, 62.0, 300.0, 82.0))  # 842 - 780 / 842 - 760
+    bullets = [block for block in page1 if block.kind == "bullet"]
+    assert [(block.marker, block.text) for block in bullets] == [("\u25cf", "First point"), ("1.", "Second point")]
+    table_block = next(block for block in page1 if block.kind == "table")
+    assert table_block.table.rows == [["Region", "Q1"], ["EMEA", "12 400"]]
+    assert table_block.bbox == pytest.approx((100.0, 342.0, 400.0, 392.0))
+    assert table_block.table.bbox == table_block.bbox
+
+    page2 = doc.pages[1].blocks
+    assert page2[0].kind == "heading" and page2[0].level == 4
+    assert page2[0].bbox == pytest.approx((50.0, 80.0, 200.0, 100.0))  # TOPLEFT is not flipped
+    assert page2[1].kind == "paragraph" and page2[1].text == "Plain body on page two."
+    assert doc.scanned is False
+
+
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        ("<ul><li>One</li><li>Two</li></ul>", [("\u2022", "One"), ("\u2022", "Two")]),
+        (
+            "<p>\u25cf Order volume up. \u25cf Average handling time down.</p>",
+            [("\u2022", "Order volume up."), ("\u2022", "Average handling time down.")],
+        ),
+        ("<p>1. First step 2. Second step</p>", [("1.", "First step"), ("2.", "Second step")]),
+        ("<p></p>", []),
+    ],
+)
+def test_marker_list_parsing(html, expected):
+    assert _marker_list_items(html) == expected
+
+
+def test_marker_table_html_parser_handles_colspan():
+    rows = _html_table_rows(
+        "<table><tr><th>Region</th><th colspan=2>Q1</th></tr>"
+        "<tr><td>EMEA</td><td>12 400</td><td>13 100</td></tr></table>"
+    )
+    assert rows == [["Region", "Q1", ""], ["EMEA", "12 400", "13 100"]]
+
+
+def test_marker_builder_geometry_headings_lists_and_tables():
+    page1 = {
+        "block_type": "Page",
+        "bbox": [0.0, 0.0, 596.0, 842.0],
+        "children": [
+            {"block_type": "SectionHeader", "bbox": [60, 68, 338, 86], "html": "<h2>Quarterly Review</h2>"},
+            {"block_type": "Text", "bbox": [62, 99, 362, 109], "html": "<p>Prepared by the operations team.</p>"},
+            {
+                "block_type": "ListGroup",
+                "bbox": [62, 233, 303, 283],
+                "html": "<p>\u25cf Order volume up. \u25cf Average handling time down.</p>",
+            },
+            {
+                "block_type": "Table",
+                "bbox": [104, 341, 492, 403],
+                "html": "<table><tr><th>Region</th><th>Q1</th></tr>"
+                "<tr><td>EMEA</td><td>12 400</td></tr></table>",
+            },
+            {"block_type": "Picture", "bbox": [0, 0, 10, 10], "html": "<img src='x'>"},
+        ],
+    }
+    page2 = {
+        "block_type": "Page",
+        "bbox": [0.0, 0.0, 596.0, 842.0],
+        "children": [
+            {"block_type": "SectionHeader", "bbox": [60, 67, 132, 77], "html": "<h3>Outlook</h3>"},
+            {"block_type": "Text", "bbox": [62, 89, 354, 99], "html": "<p>Notes &amp; glossary.</p>"},
+        ],
+    }
+
+    doc = _document_from_marker_pages(
+        [page1, page2],
+        "input.pdf",
+        page_sizes=[(595.28, 841.89), (595.28, 841.89)],
+        title="Marker\x00Title",
+    )
+
+    assert doc.engine == "marker" and doc.page_count == 2 and doc.title == "MarkerTitle"
+    assert (doc.pages[0].width, doc.pages[0].height) == (595.28, 841.89)
+    sx, sy = 595.28 / 596.0, 841.89 / 842.0
+    blocks = doc.pages[0].blocks
+    assert [block.kind for block in blocks] == ["heading", "paragraph", "bullet", "bullet", "table"]
+    heading = blocks[0]
+    assert heading.text == "Quarterly Review" and heading.level == 2
+    assert heading.bbox == pytest.approx((60 * sx, 68 * sy, 338 * sx, 86 * sy))
+    assert blocks[1].text == "Prepared by the operations team."
+    first, second = blocks[2], blocks[3]
+    assert [(b.marker, b.text) for b in (first, second)] == [
+        ("\u2022", "Order volume up."),
+        ("\u2022", "Average handling time down."),
+    ]
+    assert first.bbox[1] == pytest.approx(233 * sy) and first.bbox[3] == pytest.approx(258 * sy)
+    assert second.bbox[1] == pytest.approx(258 * sy) and second.bbox[3] == pytest.approx(283 * sy)
+    table_block = blocks[4]
+    assert table_block.table.rows == [["Region", "Q1"], ["EMEA", "12 400"]]
+    assert table_block.bbox == pytest.approx((104 * sx, 341 * sy, 492 * sx, 403 * sy))
+    assert doc.pages[1].blocks[0].text == "Outlook" and doc.pages[1].blocks[0].level == 3
+    assert doc.pages[1].blocks[1].text == "Notes & glossary."
+    assert doc.scanned is False
+
+
+def test_marker_builder_missing_page_bbox_falls_back_to_actual_size():
+    page = {"children": [{"block_type": "Text", "bbox": [10, 20, 100, 30], "html": "<p>Hello</p>"}]}
+    doc = _document_from_marker_pages([page], "input.pdf", page_sizes=[(500.0, 700.0)])
+    assert (doc.pages[0].width, doc.pages[0].height) == (500.0, 700.0)
+    assert doc.pages[0].blocks[0].bbox == (10.0, 20.0, 100.0, 30.0)
+
+
+def test_resolve_engine_auto_routes_via_detect(monkeypatch):
+    convert_mod = importlib.import_module("pdftoall.convert")
+    monkeypatch.setattr(convert_mod, "detect", lambda src: {"scanned": False, "recommended_engine": "docling"})
+    assert resolve_engine("auto", "text.pdf") == "native"
+
+    monkeypatch.setattr(convert_mod, "detect", lambda src: {"scanned": True, "recommended_engine": "docling"})
+    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": True, "marker": True})
+    assert resolve_engine("auto", "scan.pdf") == "docling"
+
+    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": False, "marker": True})
+    assert resolve_engine("auto", "scan.pdf") == "marker"
+
+    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": False, "marker": False})
+    with pytest.raises(EngineError, match="no OCR engine is installed"):
+        resolve_engine("auto", "scan.pdf")
+
+
+def test_parse_auto_on_digital_pdf_uses_native(sample_pdf):
+    from pdftoall import parse
+
+    doc = parse(sample_pdf, engine="auto")
+    assert doc.engine == "native"
+    assert doc.page_count == 3
+
+
+def test_cli_accepts_auto_engine(sample_pdf, tmp_path):
+    code = main(["convert", sample_pdf, "-o", str(tmp_path), "-f", "docx", "-e", "auto"])
+    assert code == 0
+    assert (tmp_path / "sample.docx").stat().st_size > 5000

@@ -12,14 +12,16 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.1 — native-конвейер работает end-to-end, покрыт тестами; исправлены числа XLSX, геометрия PPTX,
-списки, колонтитулы и ошибки на битых PDF. Нейродвижки (docling, marker) подключены и проверены на тестовых PDF,
-но их адаптеры пока не сохраняют геометрию; десктоп-оболочка не поставлена.
+**Статус:** v0.1.2 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
+списки, колонтитулы и ошибки на битых PDF. Адаптеры нейродвижков (docling, marker) сохраняют геометрию, заголовки,
+списки и таблицы; docling использует EasyOCR для русского/английского, есть `--engine auto` по `detect()`.
+Десктоп-оболочка не поставлена.
 
 ```bash
 # текстовый PDF, без моделей, ~50 мс на страницу
 pip install -e .[dev]
 pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, report.xlsx
+pdftoall convert scan.pdf -e auto -o out/      # native для цифрового PDF, neural для скана (если установлен)
 pdftoall info report.pdf                       # скан? сколько таблиц? какой движок?
 pdftoall engines                               # что установлено
 ```
@@ -31,16 +33,16 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.1_amd64.deb
+sudo dpkg -i pdftoall_0.1.2_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.1-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.2-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.1-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.2-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.1-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется.
+Windows: распаковать `pdftoall-0.1.2-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется.
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
 а `rpm` ругнётся на отсутствие GPG-подписи. Контрольные суммы — в `SHA256SUMS.txt` рядом с файлами.
 
@@ -89,8 +91,9 @@ src/pdftoall/
 | Движок | Установка | Лицензия | Когда использовать |
 |---|---|---|---|
 | native | входит в пакет | MIT | цифровые PDF, простая вёрстка, важна скорость |
-| docling | `.[docling]` | MIT | многоколоночный текст, сложные таблицы, нужен OCR — лучший баланс лицензии и качества |
+| docling | `.[docling]` | MIT | многоколоночный текст, сложные таблицы, нужен OCR (EasyOCR, языки по умолчанию `ru,en`, переопределяются `PDFTOALL_OCR_LANG`) |
 | marker | `.[marker]` | Apache-2.0 код / OpenRAIL-M веса | плохие сканы, максимальная точность; работает на CPU |
+| `--engine auto` | — | — | `detect()` выбирает native для цифрового PDF и docling/marker для скана |
 | LibreOffice | apt + unoserver | MPL-2.0 | **экспериментально** (проверяется отдельным job'ом в CI): сохранение вёрстки, `--libreoffice` — см. `docs/libreoffice.md` |
 
 Сознательно **не** используется: PyMuPDF (AGPL-3.0) — см. `docs/licensing.md`, прежде чем его добавлять.

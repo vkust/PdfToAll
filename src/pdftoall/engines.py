@@ -4,16 +4,30 @@ The native engine is always available and MIT-clean. The neural engines
 (docling, marker, MinerU) and the LibreOffice bridge are optional: each adapter
 reports `available()` and raises a clear EngineError with an install hint
 otherwise. Nothing here downloads models at import time.
+
+Both neural adapters are split into a thin optional-dependency wrapper and a
+pure model-building step so the conversion rules stay unit-testable in CI
+without installing multi-GB frameworks.
 """
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import os
+import re
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
+from html.parser import HTMLParser
 
-from .model import Document
+from .model import Block, Document, Page, Table, sanitize_text
+
+DEFAULT_PAGE = (595.0, 842.0)
+LIST_MARKERS = "\u2022\u25cf\u25aa\u25e6"
+LIST_ITEM_RE = re.compile(rf"^\s*([{LIST_MARKERS}]|\d{{1,3}}[.)])\s+(.*)$", re.S)
+LIST_SPLIT_RE = re.compile(rf"(?=(?:[{LIST_MARKERS}]|\b\d{{1,3}}[.)])\s)")
+_HTML_BLOCK_TAGS = {"p", "div", "br", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "section"}
 
 
 class EngineError(RuntimeError):
@@ -34,6 +48,36 @@ def _module(name: str) -> bool:
     return importlib.util.find_spec(name) is not None
 
 
+def available_engines() -> dict[str, bool]:
+    return {"native": True, "docling": _module("docling"), "marker": _module("marker")}
+
+
+def get_engine(name: str) -> EngineInfo:
+    if name not in ENGINES:
+        raise EngineError(f"unknown engine '{name}'; known: {', '.join(ENGINES)}, auto")
+    return ENGINES[name]
+
+
+def resolve_engine(name: str, src: str) -> str:
+    """Resolve `auto` via the native scan detector; never guesses silently on a scan."""
+    if name != "auto":
+        return name
+    from .convert import detect  # local import: convert imports this module
+
+    info = detect(src)
+    if not info.get("scanned"):
+        return "native"
+    available = available_engines()
+    preferred = info.get("recommended_engine") or "docling"
+    for candidate in (preferred, "marker", "docling"):
+        if available.get(candidate):
+            return candidate
+    raise EngineError(
+        "scanned PDF detected, but no OCR engine is installed; "
+        "install pdftoall[docling] or pdftoall[marker]"
+    )
+
+
 # ---------------------------------------------------------------- native
 def _parse_native(path: str) -> Document:
     from .ingest import parse_pdf
@@ -41,79 +85,388 @@ def _parse_native(path: str) -> Document:
     return parse_pdf(path, engine="native")
 
 
-# ---------------------------------------------------------------- docling
-def _parse_docling(path: str) -> Document:
-    """docling -> Document. Layout/reading-order quality is much higher than
-    native on multi-column pages; DOCX/PPTX still rendered by us."""
+# ---------------------------------------------------------------- shared helpers
+def _pdf_page_info(path: str) -> tuple[list[tuple[float, float]], str]:
+    """Real PDF page sizes and document title; cheap fallback if pdfplumber fails."""
     try:
-        from docling.document_converter import DocumentConverter  # type: ignore
-    except Exception as exc:  # pragma: no cover - optional dep
-        raise EngineError("docling not installed: pip install 'pdftoall[docling]'") from exc
+        import pdfplumber
 
-    from .model import Block, Document, Page, Table
+        with pdfplumber.open(path) as pdf:
+            sizes = [(float(p.width), float(p.height)) for p in pdf.pages]
+            meta = pdf.metadata or {}
+            title = sanitize_text(str(meta.get("Title") or "").strip())
+        return sizes, title
+    except Exception:
+        return [], ""
 
-    result = DocumentConverter().convert(path)
-    dl_doc = result.document
-    pages: list[Page] = []
-    current = Page(number=1, width=595.0, height=842.0)
-    for item, _level in dl_doc.iterate_items():
-        label = str(getattr(item, "label", "text")).lower()
-        text = getattr(item, "text", "") or ""
-        page_no = 1
+
+# ---------------------------------------------------------------- docling
+def _docling_bbox(box, page_height: float) -> tuple[float, float, float, float]:
+    """docling provenance bboxes use a bottom-left origin; our model uses top-left."""
+    if box is None:
+        return (0.0, 0.0, 0.0, 0.0)
+    left = float(getattr(box, "l", 0.0) or 0.0)
+    top = float(getattr(box, "t", 0.0) or 0.0)
+    right = float(getattr(box, "r", 0.0) or 0.0)
+    bottom = float(getattr(box, "b", 0.0) or 0.0)
+    origin = getattr(box, "coord_origin", None)
+    origin_value = getattr(origin, "value", origin)
+    bottom_left = (origin_value is None and top > bottom) or str(origin_value).upper().endswith("BOTTOMLEFT")
+    if bottom_left:
+        return (left, page_height - top, right, page_height - bottom)
+    return (left, top, right, bottom)
+
+
+def _docling_table_rows(item) -> list[list[str]]:
+    data = getattr(item, "data", None)
+    grid = getattr(data, "grid", None) or []
+    rows: list[list[str]] = []
+    for row in grid:
+        cells = [sanitize_text(str(getattr(cell, "text", "") or "")) for cell in row]
+        if any(cell.strip() for cell in cells):
+            rows.append(cells)
+    return rows
+
+
+def _docling_block(item, label: str, bbox: tuple[float, float, float, float]) -> Block | None:
+    if label in ("page_header", "page_footer", "picture", "chart", "form"):
+        return None
+    text = sanitize_text(str(getattr(item, "text", "") or "")).strip()
+    if label == "table":
+        rows = _docling_table_rows(item)
+        if not rows:
+            return None
+        return Block(kind="table", bbox=bbox, table=Table(rows=rows, bbox=bbox))
+    if label == "title":
+        return Block(kind="heading", text=text, bbox=bbox, level=1) if text else None
+    if label == "section_header":
+        try:
+            level = int(getattr(item, "level", 1) or 1)
+        except (TypeError, ValueError):
+            level = 1
+        level = min(max(level, 1), 4)
+        return Block(kind="heading", text=text, bbox=bbox, level=level) if text else None
+    if label == "list_item":
+        enumerated = bool(getattr(item, "enumerated", False))
+        marker = sanitize_text(str(getattr(item, "marker", "") or "")).strip()
+        if enumerated:
+            if not marker or not marker[:1].isdigit():
+                marker = "1."
+        else:
+            marker = marker or "\u2022"
+        return Block(kind="bullet", text=text, bbox=bbox, marker=marker) if text else None
+    if label == "caption":
+        return Block(kind="caption", text=text, bbox=bbox) if text else None
+    if text:
+        return Block(kind="paragraph", text=text, bbox=bbox)
+    return None
+
+
+def _document_from_docling(
+    dl_doc,
+    path: str,
+    page_sizes: list[tuple[float, float]] | None = None,
+    title: str = "",
+) -> Document:
+    """Convert a docling `DoclingDocument` into our model (pure function, testable)."""
+    page_sizes = page_sizes or []
+    page_map: dict[int, tuple[float, float]] = {}
+    for page_no, page_item in (getattr(dl_doc, "pages", None) or {}).items():
+        size = getattr(page_item, "size", None)
+        if size is not None:
+            page_map[int(page_no)] = (float(size.width), float(size.height))
+    for index, size in enumerate(page_sizes, start=1):
+        page_map.setdefault(index, size)
+
+    items = list(dl_doc.iterate_items())
+    max_page = max([len(page_sizes), *page_map.keys()], default=0)
+    for item, _ in items:
         prov = getattr(item, "prov", None) or []
         if prov:
-            page_no = int(getattr(prov[0], "page_no", 1))
-        if page_no != current.number:
-            pages.append(current)
-            current = Page(number=page_no, width=current.width, height=current.height)
-        if "table" in label:
-            rows = []
+            with contextlib.suppress(TypeError, ValueError):
+                max_page = max(max_page, int(getattr(prov[0], "page_no", 1) or 1))
+    max_page = max(max_page, 1)
+
+    pages: list[Page] = []
+    for number in range(1, max_page + 1):
+        width, height = page_map.get(number, DEFAULT_PAGE)
+        pages.append(Page(number=number, width=width, height=height))
+
+    for item, _ in items:
+        raw_label = getattr(item, "label", None)
+        label = str(getattr(raw_label, "value", raw_label) or "text").lower()
+        prov = getattr(item, "prov", None) or []
+        page_no = 1
+        bbox = (0.0, 0.0, 0.0, 0.0)
+        if prov:
             try:
-                for row in item.data.grid:  # type: ignore[attr-defined]
-                    rows.append([c.text for c in row])
-            except Exception:
-                rows = [[text]] if text else []
-            current.blocks.append(Block(kind="table", table=Table(rows=rows)))
-        elif "title" in label or "section" in label:
-            current.blocks.append(Block(kind="heading", text=text, level=1))
-        else:
-            current.blocks.append(Block(kind="paragraph", text=text))
-    pages.append(current)
-    doc = Document(pages=pages, source=path, engine="docling", title=getattr(dl_doc, "name", "") or "")
+                page_no = max(1, int(getattr(prov[0], "page_no", 1) or 1))
+            except (TypeError, ValueError):
+                page_no = 1
+            page_no = min(page_no, max_page)
+            bbox = _docling_bbox(getattr(prov[0], "bbox", None), pages[page_no - 1].height)
+        block = _docling_block(item, label, bbox)
+        if block is not None:
+            pages[page_no - 1].blocks.append(block)
+
+    doc = Document(pages=pages, source=path, engine="docling", title=sanitize_text(title))
     doc.scanned = doc.char_count < 40 * max(1, doc.page_count)
     return doc
 
 
+def _docling_pipeline_options():
+    from docling.datamodel.pipeline_options import PdfPipelineOptions
+
+    opts = PdfPipelineOptions()
+    opts.do_ocr = True
+    langs = [part.strip() for part in os.environ.get("PDFTOALL_OCR_LANG", "ru,en").split(",") if part.strip()]
+    langs = langs or ["ru", "en"]
+    if _module("easyocr"):
+        from docling.datamodel.pipeline_options import EasyOcrOptions
+
+        opts.ocr_options = EasyOcrOptions(lang=langs)
+    elif _module("rapidocr"):
+        from docling.datamodel.pipeline_options import RapidOcrOptions
+
+        opts.ocr_options = RapidOcrOptions(lang=["cyrillic"], backend="torch")
+    return opts
+
+
+def _parse_docling(path: str) -> Document:
+    """docling -> Document: reading order, tables, headings/lists, geometry (Y flipped)."""
+    try:
+        from docling.datamodel.base_models import InputFormat
+        from docling.document_converter import DocumentConverter, PdfFormatOption
+    except Exception as exc:  # pragma: no cover - optional dep
+        raise EngineError("docling not installed: pip install 'pdftoall[docling]'") from exc
+
+    try:
+        page_sizes, title = _pdf_page_info(path)
+        opts = _docling_pipeline_options()
+        converter = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)})
+        result = converter.convert(path)
+        return _document_from_docling(result.document, path, page_sizes, title)
+    except EngineError:
+        raise
+    except Exception as exc:
+        raise EngineError(f"docling failed to parse PDF: {exc}") from exc
+
+
 # ---------------------------------------------------------------- marker
+class _TextHTMLParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.skip = 0
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        tag = tag.lower()
+        if tag in ("script", "style"):
+            self.skip += 1
+        elif self.skip == 0 and tag in _HTML_BLOCK_TAGS:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag in ("script", "style"):
+            self.skip = max(0, self.skip - 1)
+        elif self.skip == 0 and tag in _HTML_BLOCK_TAGS:
+            self.parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if self.skip == 0:
+            self.parts.append(data)
+
+
+def _html_text(html: str) -> str:
+    parser = _TextHTMLParser()
+    parser.feed(html or "")
+    parser.close()
+    return sanitize_text(" ".join("".join(parser.parts).split()))
+
+
+class _TableHTMLParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[list[str]] = []
+        self.row: list[str] | None = None
+        self.cell: list[str] | None = None
+        self.span = 1
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        tag = tag.lower()
+        if tag == "tr":
+            self.row = []
+        elif tag in ("td", "th"):
+            if self.row is None:
+                self.row = []
+            self.cell = []
+            attr_map = {key.lower(): value for key, value in attrs}
+            try:
+                self.span = max(1, int(attr_map.get("colspan") or 1))
+            except (TypeError, ValueError):
+                self.span = 1
+        elif tag == "br" and self.cell is not None:
+            self.cell.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag in ("td", "th") and self.cell is not None and self.row is not None:
+            text = " ".join("".join(self.cell).split())
+            self.row.append(sanitize_text(text))
+            self.row.extend([""] * (self.span - 1))
+            self.cell = None
+            self.span = 1
+        elif tag == "tr" and self.row is not None:
+            if any(cell.strip() for cell in self.row):
+                self.rows.append(self.row)
+            self.row = None
+
+    def handle_data(self, data: str) -> None:
+        if self.cell is not None:
+            self.cell.append(data)
+
+
+def _html_table_rows(html: str) -> list[list[str]]:
+    parser = _TableHTMLParser()
+    parser.feed(html or "")
+    parser.close()
+    return parser.rows
+
+
+def _marker_list_items(html: str) -> list[tuple[str, str]]:
+    li_chunks = re.findall(r"<li[^>]*>(.*?)</li>", html or "", flags=re.I | re.S)
+    if li_chunks:
+        raw_items = [_html_text(chunk) for chunk in li_chunks]
+    else:
+        text = _html_text(html)
+        raw_items = [part.strip() for part in LIST_SPLIT_RE.split(text) if part.strip()] if text else []
+    items: list[tuple[str, str]] = []
+    for raw in raw_items:
+        match = LIST_ITEM_RE.match(raw)
+        if match:
+            marker_raw, body = match.group(1), match.group(2)
+            marker = "\u2022" if marker_raw in LIST_MARKERS else marker_raw
+            body = " ".join(body.split())
+        else:
+            marker, body = "\u2022", " ".join(raw.split())
+        if body:
+            items.append((marker, sanitize_text(body)))
+    return items
+
+
+def _marker_bbox(raw, sx: float, sy: float, ox: float = 0.0, oy: float = 0.0) -> tuple[float, float, float, float]:
+    if not raw or len(raw) < 4:
+        return (0.0, 0.0, 0.0, 0.0)
+    try:
+        x0, y0, x1, y1 = (float(value) for value in raw[:4])
+    except (TypeError, ValueError):
+        return (0.0, 0.0, 0.0, 0.0)
+    return ((x0 - ox) * sx, (y0 - oy) * sy, (x1 - ox) * sx, (y1 - oy) * sy)
+
+
+def _marker_blocks(block: dict, sx: float, sy: float, ox: float, oy: float) -> list[Block]:
+    btype = str(block.get("block_type") or "").lower()
+    html = str(block.get("html") or "")
+    bbox = _marker_bbox(block.get("bbox"), sx, sy, ox, oy)
+    if btype in ("picture", "figure", "diagram", "image"):
+        return []
+    if btype in ("listgroup", "list_group", "list"):
+        items = _marker_list_items(html)
+        if not items:
+            text = _html_text(html)
+            return [Block(kind="paragraph", text=text, bbox=bbox)] if text else []
+        x0, y0, x1, y1 = bbox
+        item_h = (y1 - y0) / len(items)
+        return [
+            Block(kind="bullet", text=text, bbox=(x0, y0 + i * item_h, x1, y0 + (i + 1) * item_h), marker=marker)
+            for i, (marker, text) in enumerate(items)
+        ]
+    if btype in ("listitem", "list_item"):
+        text = _html_text(html)
+        return [Block(kind="bullet", text=text, bbox=bbox, marker="\u2022")] if text else []
+    if btype == "table":
+        rows = _html_table_rows(html)
+        if rows:
+            return [Block(kind="table", bbox=bbox, table=Table(rows=rows, bbox=bbox))]
+        text = _html_text(html)
+        return [Block(kind="paragraph", text=text, bbox=bbox)] if text else []
+    if btype in ("sectionheader", "section_header", "title"):
+        text = _html_text(html)
+        if not text:
+            return []
+        match = re.search(r"<h([1-6])\b", html, flags=re.I)
+        level = min(max(int(match.group(1)) if match else 1, 1), 4)
+        return [Block(kind="heading", text=text, bbox=bbox, level=level)]
+    if btype == "caption":
+        text = _html_text(html)
+        return [Block(kind="caption", text=text, bbox=bbox)] if text else []
+    text = _html_text(html)
+    return [Block(kind="paragraph", text=text, bbox=bbox)] if text else []
+
+
+def _document_from_marker_pages(
+    page_dicts: list[dict],
+    path: str,
+    page_sizes: list[tuple[float, float]] | None = None,
+    title: str = "",
+) -> Document:
+    """Convert marker JSON-renderer pages (top-left bboxes) into our model."""
+    page_sizes = page_sizes or []
+    page_count = max(len(page_dicts), len(page_sizes), 1)
+    pages: list[Page] = []
+    for index in range(page_count):
+        if index < len(page_sizes):
+            width, height = page_sizes[index]
+        else:
+            raw_bbox = (page_dicts[index].get("bbox") if index < len(page_dicts) else None) or [0, 0, *DEFAULT_PAGE]
+            width = float(raw_bbox[2]) - float(raw_bbox[0]) if len(raw_bbox) >= 4 else DEFAULT_PAGE[0]
+            height = float(raw_bbox[3]) - float(raw_bbox[1]) if len(raw_bbox) >= 4 else DEFAULT_PAGE[1]
+        pages.append(Page(number=index + 1, width=width, height=height))
+
+    for index, page_raw in enumerate(page_dicts):
+        if index >= len(pages) or not isinstance(page_raw, dict):
+            continue
+        page = pages[index]
+        raw_bbox = page_raw.get("bbox") or [0.0, 0.0, page.width, page.height]
+        try:
+            bw = float(raw_bbox[2]) - float(raw_bbox[0])
+            bh = float(raw_bbox[3]) - float(raw_bbox[1])
+            ox, oy = float(raw_bbox[0]), float(raw_bbox[1])
+        except (TypeError, ValueError, IndexError):
+            bw, bh, ox, oy = page.width, page.height, 0.0, 0.0
+        sx = page.width / bw if bw > 0 else 1.0
+        sy = page.height / bh if bh > 0 else 1.0
+        for block_raw in page_raw.get("children") or []:
+            if isinstance(block_raw, dict):
+                page.blocks.extend(_marker_blocks(block_raw, sx, sy, ox, oy))
+
+    doc = Document(pages=pages, source=path, engine="marker", title=sanitize_text(title))
+    doc.scanned = doc.char_count < 40 * max(1, doc.page_count)
+    return doc
+
+
 def _parse_marker(path: str) -> Document:
-    """marker -> Document. Higher accuracy than docling on degraded scans,
-    CPU mode works without a GPU. Model weights are OpenRAIL-M."""
+    """marker -> Document: JSON renderer keeps per-block geometry and HTML tables."""
     try:
         from marker.converters.pdf import PdfConverter  # type: ignore
         from marker.models import create_model_dict  # type: ignore
     except Exception as exc:  # pragma: no cover - optional dep
         raise EngineError("marker not installed: pip install 'pdftoall[marker]'") from exc
 
-    from .model import Block, Document, Page
-
-    converter = PdfConverter(artifact_dict=create_model_dict())
-    rendered = converter(path)
-    markdown = rendered.markdown if hasattr(rendered, "markdown") else str(rendered)
-    pages = [Page(number=1, width=595.0, height=842.0)]
-    for raw in markdown.splitlines():
-        line = raw.strip()
-        if not line:
-            continue
-        if line.startswith("#"):
-            level = len(line) - len(line.lstrip("#"))
-            pages[0].blocks.append(Block(kind="heading", text=line.lstrip("# ").strip(), level=min(level, 4)))
-        elif line.startswith(("- ", "* ")):
-            pages[0].blocks.append(Block(kind="bullet", text=line[2:].strip()))
-        else:
-            pages[0].blocks.append(Block(kind="paragraph", text=line))
-    doc = Document(pages=pages, source=path, engine="marker", title="")
-    doc.scanned = doc.char_count < 40
-    return doc
+    try:
+        page_sizes, title = _pdf_page_info(path)
+        converter = PdfConverter(artifact_dict=create_model_dict(), renderer="marker.renderers.json.JSONRenderer")
+        rendered = converter(path)
+        pages_raw = getattr(rendered, "children", None) or []
+        page_dicts = [page.model_dump() if hasattr(page, "model_dump") else page for page in pages_raw]
+        if not page_dicts:
+            raise EngineError("marker returned no pages")
+        return _document_from_marker_pages(page_dicts, path, page_sizes, title)
+    except EngineError:
+        raise
+    except Exception as exc:
+        raise EngineError(f"marker failed to parse PDF: {exc}") from exc
 
 
 # ---------------------------------------------------------------- registry
@@ -143,19 +496,6 @@ ENGINES: dict[str, EngineInfo] = {
         parse=_parse_marker,
     ),
 }
-
-
-def available_engines() -> dict[str, bool]:
-    avail = {"native": True}
-    avail["docling"] = _module("docling")
-    avail["marker"] = _module("marker")
-    return avail
-
-
-def get_engine(name: str) -> EngineInfo:
-    if name not in ENGINES:
-        raise EngineError(f"unknown engine '{name}'; known: {', '.join(ENGINES)}")
-    return ENGINES[name]
 
 
 def unoconvert_path() -> str | None:

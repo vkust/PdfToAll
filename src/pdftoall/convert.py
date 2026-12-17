@@ -12,7 +12,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from .engines import EngineError, get_engine, unoconvert_path
+from .engines import EngineError, get_engine, resolve_engine, unoconvert_path
 from .model import Document, clean_document
 from .render.docx import render_docx
 from .render.pptx import render_pptx
@@ -68,7 +68,7 @@ def parse(src: str, engine: str = "native") -> Document:
     if not os.path.isfile(src):
         raise FileNotFoundError(src)
     try:
-        doc = get_engine(engine).parse(src)  # type: ignore[misc]
+        doc = get_engine(resolve_engine(engine, src)).parse(src)  # type: ignore[misc]
     except EngineError:
         raise
     except Exception as exc:

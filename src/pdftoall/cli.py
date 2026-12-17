@@ -20,7 +20,7 @@ def _build() -> argparse.ArgumentParser:
     c.add_argument("src")
     c.add_argument("-o", "--out-dir", default=None)
     c.add_argument("-f", "--formats", default="docx,pptx,xlsx")
-    c.add_argument("-e", "--engine", default="native", help="native | docling | marker")
+    c.add_argument("-e", "--engine", default="native", help="native | docling | marker | auto")
     c.add_argument("--libreoffice", action="store_true", help="use the LibreOffice layout-preserving path")
     c.add_argument("--json", action="store_true", help="machine-readable output")
 

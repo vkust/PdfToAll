@@ -12,14 +12,16 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.1 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
-PPTX geometry, lists, headers/footers and broken-PDF errors are fixed. Neural engines (docling, marker) are wired
-in and were tried on sample PDFs, but their adapters do not preserve geometry yet; the desktop shell is not shipped.
+**Status:** v0.1.2 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
+PPTX geometry, lists, headers/footers and broken-PDF errors are fixed. Neural adapters (docling, marker) now
+preserve geometry, headings, lists and tables; docling uses EasyOCR for Russian/English, and `--engine auto`
+routes via `detect()`. The desktop shell is not shipped.
 
 ```bash
 # text-based PDF, no models, ~50 ms/page
 pip install -e .[dev]
 pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, report.xlsx
+pdftoall convert scan.pdf -e auto -o out/      # native for digital PDFs, neural for scans (if installed)
 pdftoall info report.pdf                       # scanned? how many tables? which engine?
 pdftoall engines                               # what is installed
 ```
@@ -31,16 +33,16 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.1_amd64.deb
+sudo dpkg -i pdftoall_0.1.2_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.1-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.2-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.1-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.2-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.1-windows-x64.zip` and run `pdftoall.exe` — no installation step.
+Windows: unzip `pdftoall-0.1.2-windows-x64.zip` and run `pdftoall.exe` — no installation step.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
 Checksums are published as `SHA256SUMS.txt` next to the files.
 
@@ -89,8 +91,9 @@ src/pdftoall/
 | Engine | Install | License | Use when |
 |---|---|---|---|
 | native | included | MIT | born-digital PDFs, simple layout, speed matters |
-| docling | `.[docling]` | MIT | multi-column, complex tables, needs OCR — best license/quality balance |
+| docling | `.[docling]` | MIT | multi-column, complex tables, OCR (EasyOCR, default languages `ru,en`; override with `PDFTOALL_OCR_LANG`) |
 | marker | `.[marker]` | Apache-2.0 code / OpenRAIL-M weights | degraded scans, highest accuracy; runs on CPU |
+| `--engine auto` | — | — | `detect()` picks native for digital PDFs and docling/marker for scans |
 | LibreOffice | apt + unoserver | MPL-2.0 | **experimental** (own CI job): layout-preserving path, `--libreoffice` — see `docs/libreoffice.md` |
 
 Deliberately **not** used: PyMuPDF (AGPL-3.0) — see `docs/licensing.md` before adding it.

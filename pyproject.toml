@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdftoall"
-version = "0.1.1"
+version = "0.1.2"
 description = "Convert PDF into DOCX, XLSX and PPTX locally and privately."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,7 +24,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-docling = ["docling>=2.0"]
+docling = ["docling>=2.0", "transformers>=4.45,<5.18", "easyocr>=1.7"]
 marker = ["marker-pdf>=2.0"]
 ocr = ["pypdfium2>=4", "surya-ocr>=0.6"]
 api = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]
