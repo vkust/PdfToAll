@@ -20,10 +20,9 @@ PdfToAll. Читай целиком перед первой правкой: зд
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.6`; релиз v0.1.5 опубликован с `.deb` (~60,4 МБ), `.rpm` (~60,5 МБ), `.tar.gz` (~59,2 МБ),
-windows `.zip` (~44,7 МБ), `PdfToAll_0.1.5_x64-setup.exe` (~3,13 МБ), `PdfToAll_0.1.5_x64_en-US.msi` (~4,04 МБ)
-и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.5 остаются в истории. Версия 0.1.6 (уточнённый `--engine auto` по
-бенчмарку: `multi_column` → docling, сканы → marker) готовится к публикации.
+Текущая версия `0.1.6`; релиз v0.1.6 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.6_x64-setup.exe` (~3,29 МБ), `PdfToAll_0.1.6_x64_en-US.msi` (~4,23 МБ)
+и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.5 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -126,6 +125,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   marker 0.964 (теряет мелкие заголовки сверху); сканы: marker 1.000 за ~3.1 с, docling 0.979–1.000 за 20–23 с,
   native 0 (пусто, scanned=True). Авто-роутинг после фикса: simple digital → native, two_column → docling,
   scan → marker; все 6 документов корпуса получили ожидаемый `auto_choice`.
+- Релиз v0.1.6 (тег `v0.1.6`, коммит `cb5b443`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 3,29 МБ, MSI 4,23 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.6` прошёл в CI; 71 тест passed, 1 skipped
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -470,7 +472,7 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
 6. **[сделано]** Бенчмарк: `benchmarks/build_corpus.py` + `benchmarks/run_benchmark.py` + `benchmarks/corpus/`
    + `docs/benchmark.md` + `benchmarks/results.json`; по результатам исправлен `detect()`/`resolve_engine("auto")`
    (`multi_column` → docling, скан → marker с fallback docling), добавлены тесты и фикстура two-column.
-   Версия 0.1.6 — осталось опубликовать тегом `v0.1.6`.
+   Версия 0.1.6 опубликована тегом `v0.1.6`, release workflow зелёный.
 7. После исходного плана (см. README roadmap): извлечение изображений/графики, публичный корпус PDF и
    сравнение с LibreOffice/Stirling, расширение правил `auto`, подпись сборок, macOS dmg, arm64, sidecar API
    внутри Tauri installer.
