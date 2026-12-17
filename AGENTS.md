@@ -359,8 +359,8 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `winget install -e --id BrechtSanders.WinLibs.POSIX.UCRT --scope user`, MinGW в
   `%LOCALAPPDATA%\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.UCRT_...\mingw64\bin`. Node v26.14.0,
   npm 11.21.3. Tauri CLI 2.13.1 — вне репо в `C:\Users\vkust\.cache\pdftoall-tauri-cli`.
-- Cargo target вне папки репо: `CARGO_TARGET_DIR=C:\Users\vkust\AppData\Local\Temp\opencode\tauri-release-target`
-  (release ~1,2 ГБ; debug был 2,7 ГБ — удалён после проверки). Команды сборки из `desktop/`:
+- Cargo target вне папки репо: использовался `CARGO_TARGET_DIR=C:\Users\vkust\AppData\Local\Temp\opencode\tauri-release-target`
+  (release ~1,2 ГБ, debug ~2,7 ГБ); после релиза 0.1.4 каталоги удалены — при сборке пересоздать. Команды из `desktop/`:
   `PATH=~/.cargo/bin;<mingw64>\bin;...`, `tauri.cmd build --bundles nsis` → установщик в
   `...\release\bundle\nsis\PdfToAll_<version>_x64-setup.exe`. Для быстрой проверки: `tauri.cmd build --debug --no-bundle`.
 - Rust для Tauri: MSVC Build Tools/Visual Studio на машине нет; GNU-тулчейн + WinLibs работает. LibreOffice и
@@ -391,7 +391,8 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
    `v0.1.3`, release workflow зелёный.
 4. **[сделано]** Tauri-оболочка: `desktop/` (статический фронтенд + Rust), drag&drop/выбор файлов и каталогов,
    пакетный режим, прогресс/отмена через `/jobs`, предпросмотр pdf.js/docx-preview/SheetJS/PPTX, нативный
-   `save_file`; CORS для Tauri origin'ов; NSIS-установщик ~4,99 MiB; release workflow получил job `desktop`.
+   `save_file`; CORS для Tauri origin'ов; NSIS-установщик (локально GNU ~4,99 MiB, CI MSVC ~3,1 МБ); release
+   workflow получил job `desktop`.
    Проверено на реальном WebView2 через CDP и скриншотом `docs/desktop.png`. Версия 0.1.4 опубликована тегом
    `v0.1.4`; CI job `desktop` собрал и приложил `PdfToAll_0.1.4_x64-setup.exe`.
 5. Сборка и упаковка: встроить API-сервер в десктоп-оболочку (sidecar PyInstaller + запуск из Tauri) или
