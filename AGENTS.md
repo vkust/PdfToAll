@@ -20,10 +20,9 @@ docling → DOCX/PPTX); версия 0.1.7. Как устроено окруже
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.7`; релиз v0.1.6 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.6_x64-setup.exe` (~3,29 МБ), `PdfToAll_0.1.6_x64_en-US.msi` (~4,23 МБ)
-и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.6 остаются в истории. Версия 0.1.7 (извлечение изображений
-native/docling → DOCX/PPTX) готовится к публикации.
+Текущая версия `0.1.7`; релиз v0.1.7 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.7_x64-setup.exe` (~3,29 МБ), `PdfToAll_0.1.7_x64_en-US.msi` (~4,23 МБ)
+и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.6 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -135,6 +134,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.6 (тег `v0.1.6`, коммит `cb5b443`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 3,29 МБ, MSI 4,23 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.6` прошёл в CI; 71 тест passed, 1 skipped
+- Релиз v0.1.7 (тег `v0.1.7`, коммит `66ff0de`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 3,29 МБ, MSI 4,23 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.7` прошёл в CI; 73 теста passed, 1 skipped
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -497,7 +499,7 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
    через pdfplumber `page.images` + `crop(...).to_image()`; docling `generate_picture_images=True` +
    `item.get_image(dl_doc)`; DOCX вставляет picture с fit в 468×648pt, PPTX — picture на сохранённой геометрии,
    XLSX — отметка `image WxH` в индексе; тесты `image_pdf`/`image_only_pdf` и fake docling picture. Marker
-   изображения не отдаёт (только текст). Версия 0.1.7 — опубликовать тегом `v0.1.7`.
+   изображения не отдаёт (только текст). Версия 0.1.7 опубликована тегом `v0.1.7`, release workflow зелёный.
 8. После исходного плана (см. README roadmap): публичный корпус PDF и сравнение с LibreOffice/Stirling,
    расширение правил `auto` (3+ колонки/сложные макеты), векторная графика, подпись сборок, macOS dmg, arm64,
    sidecar API внутри Tauri installer.
