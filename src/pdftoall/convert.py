@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 from .engines import EngineError, get_engine, resolve_engine, unoconvert_path
@@ -24,6 +25,24 @@ RENDERERS = {"docx": render_docx, "pptx": render_pptx, "xlsx": render_xlsx}
 
 class PDFInputError(ValueError):
     """The input file is not a readable PDF (corrupt, truncated or encrypted)."""
+
+
+class ConversionCancelled(RuntimeError):
+    """Raised when a caller-provided cancel check asks to stop a conversion."""
+
+
+ProgressCallback = Callable[[float, str], None]
+CancelCheck = Callable[[], bool]
+
+
+def _check_cancel(cancel: CancelCheck | None) -> None:
+    if cancel is not None and cancel():
+        raise ConversionCancelled()
+
+
+def _report(progress: ProgressCallback | None, fraction: float, stage: str) -> None:
+    if progress is not None:
+        progress(max(0.0, min(1.0, fraction)), stage)
 
 # LibreOffice PDF import filters. They are *input* filters, so they must be passed
 # via `unoconvert --input-filter`; `soffice --convert-to ext:filter` would treat the
@@ -85,20 +104,40 @@ def convert(
     formats: tuple[str, ...] = SUPPORTED,
     engine: str = "native",
     stem: str | None = None,
+    progress: ProgressCallback | None = None,
+    cancel: CancelCheck | None = None,
 ) -> dict[str, str]:
-    """PDF -> {format: output_path}. Returns only formats actually produced."""
+    """PDF -> {format: output_path}. Returns only formats actually produced.
+
+    `progress(fraction, stage)` is called between phases (0..1); `cancel()` is
+    polled before/after parsing and around every renderer, so CLI batch and API
+    jobs can stop without producing partial results.
+    """
+    fmt_list = tuple(fmt.lower().strip(".") for fmt in formats)
+    if not fmt_list:
+        raise ValueError("no target formats requested")
+    for fmt in fmt_list:
+        if fmt not in RENDERERS:
+            raise ValueError(f"unsupported target '{fmt}'; supported: {', '.join(SUPPORTED)}")
+    _check_cancel(cancel)
+    _report(progress, 0.0, "parse")
     doc = parse(src, engine=engine)
+    _check_cancel(cancel)
+    _report(progress, 0.4, "parsed")
     out_dir = out_dir or os.path.dirname(os.path.abspath(src))
     os.makedirs(out_dir, exist_ok=True)
     stem = stem or Path(src).stem
     results: dict[str, str] = {}
-    for fmt in formats:
-        fmt = fmt.lower().strip(".")
-        if fmt not in RENDERERS:
-            raise ValueError(f"unsupported target '{fmt}'; supported: {', '.join(SUPPORTED)}")
+    total = len(fmt_list)
+    for index, fmt in enumerate(fmt_list):
+        _check_cancel(cancel)
+        _report(progress, 0.4 + 0.6 * index / total, f"render {fmt}")
         path = os.path.join(out_dir, f"{stem}.{fmt}")
         RENDERERS[fmt](doc, path)
         results[fmt] = path
+        _check_cancel(cancel)
+        _report(progress, 0.4 + 0.6 * (index + 1) / total, f"rendered {fmt}")
+    _report(progress, 1.0, "done")
     return results
 
 

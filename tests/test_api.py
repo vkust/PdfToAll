@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import glob
+import importlib
 import io
+import os
+import tempfile
+import threading
+import time
 import zipfile
 
 import pytest
@@ -11,8 +17,27 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 from pdftoall.api import app
+from pdftoall.convert import ConversionCancelled
+from pdftoall.jobs import JobManager
 
 client = TestClient(app)
+
+
+def _temp_dirs() -> set[str]:
+    return set(glob.glob(os.path.join(tempfile.gettempdir(), "pdftoall-*")))
+
+
+def _wait_job(job_id: str, timeout: float = 10.0) -> dict:
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        response = client.get(f"/jobs/{job_id}")
+        assert response.status_code == 200
+        last = response.json()
+        if last["status"] in ("done", "failed", "cancelled"):
+            return last
+        time.sleep(0.02)
+    raise AssertionError(f"job did not finish: {last}")
 
 
 def test_health():
@@ -55,3 +80,124 @@ def test_broken_and_encrypted_pdf_return_422(tmp_path, encrypted_pdf):
             r = client.post(endpoint, files={"file": (name, io.BytesIO(payload), "application/pdf")}, data=data)
             assert r.status_code == 422, (endpoint, r.status_code, r.text)
             assert fragment in r.json()["detail"]
+
+
+def test_convert_cleans_temp_dirs_on_success_and_failure(sample_pdf, tmp_path):
+    before = _temp_dirs()
+    data = open(sample_pdf, "rb").read()
+    for formats in ("docx", "docx,pptx"):
+        response = client.post(
+            "/convert",
+            files={"file": ("sample.pdf", io.BytesIO(data), "application/pdf")},
+            data={"formats": formats},
+        )
+        assert response.status_code == 200
+        assert response.content[:2] == b"PK"
+    bad = client.post(
+        "/convert",
+        files={"file": ("bad.pdf", io.BytesIO(b"not a pdf" * 30), "application/pdf")},
+        data={"formats": "docx"},
+    )
+    assert bad.status_code == 422
+    assert _temp_dirs() - before == set()
+
+
+def test_convert_runs_off_event_loop(sample_pdf, monkeypatch):
+    api_mod = importlib.import_module("pdftoall.api")
+    real_runner = api_mod._run_convert
+    seen: dict[str, bool] = {}
+
+    def wrapped(*args, **kwargs):
+        import asyncio
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            seen["in_event_loop"] = False
+        else:
+            seen["in_event_loop"] = True
+        return real_runner(*args, **kwargs)
+
+    monkeypatch.setattr(api_mod, "_run_convert", wrapped)
+    response = client.post(
+        "/convert",
+        files={"file": ("sample.pdf", io.BytesIO(open(sample_pdf, "rb").read()), "application/pdf")},
+        data={"formats": "docx"},
+    )
+    assert response.status_code == 200
+    assert seen == {"in_event_loop": False}
+
+
+def test_jobs_batch_flow_progress_result_delete(sample_pdf):
+    before = _temp_dirs()
+    data = open(sample_pdf, "rb").read()
+    files = [
+        ("files", ("alpha.pdf", io.BytesIO(data), "application/pdf")),
+        ("files", ("beta.pdf", io.BytesIO(data), "application/pdf")),
+    ]
+    response = client.post("/jobs", files=files, data={"formats": "docx,pptx"})
+    assert response.status_code == 202, response.text
+    created = response.json()
+    job_id = created["id"]
+    assert created["files"] == ["alpha.pdf", "beta.pdf"]
+    assert created["total_files"] == 2
+    assert created["status"] in ("queued", "running", "done")
+    assert created["download_url"] is None or created["status"] == "done"
+
+    done = _wait_job(job_id)
+    assert done["status"] == "done", done
+    assert done["progress"] == 1.0 and done["result_ready"] is True
+    assert done["download_url"] == f"/jobs/{job_id}/result"
+    assert any(item["id"] == job_id for item in client.get("/jobs").json())
+
+    result = client.get(f"/jobs/{job_id}/result")
+    assert result.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(result.content)) as zf:
+        assert sorted(zf.namelist()) == ["alpha.docx", "alpha.pptx", "beta.docx", "beta.pptx"]
+
+    assert client.delete(f"/jobs/{job_id}").status_code == 204
+    assert client.get(f"/jobs/{job_id}").status_code == 404
+    assert client.get(f"/jobs/{job_id}/result").status_code == 404
+    assert _temp_dirs() - before == set()
+
+
+def test_jobs_validation_and_cancel_endpoint(tmp_path, monkeypatch):
+    data = io.BytesIO(b"not a pdf" * 30)
+    r = client.post("/jobs", files=[("files", ("x.pdf", data, "application/pdf"))], data={"formats": "exe"})
+    assert r.status_code == 422
+    assert client.get("/jobs/missing").status_code == 404
+    assert client.post("/jobs/missing/cancel").status_code == 404
+    assert client.delete("/jobs/missing").status_code == 404
+
+    api_mod = importlib.import_module("pdftoall.api")
+    started = threading.Event()
+
+    def slow_convert(src, out_dir, formats, engine, progress, cancel):
+        progress(0.3, "parsing")
+        started.set()
+        while not cancel():
+            time.sleep(0.01)
+        raise ConversionCancelled()
+
+    manager = JobManager(converter=slow_convert)
+    monkeypatch.setattr(api_mod, "jobs", manager)
+    created = client.post(
+        "/jobs",
+        files=[("files", ("slow.pdf", io.BytesIO(b"pdf"), "application/pdf"))],
+        data={"formats": "docx"},
+    )
+    assert created.status_code == 202
+    job_id = created.json()["id"]
+    assert started.wait(2.0)
+    cancel = client.post(f"/jobs/{job_id}/cancel")
+    assert cancel.status_code == 200
+    assert cancel.json()["status"] in ("cancelling", "cancelled")
+    deadline = time.time() + 5
+    final = None
+    while time.time() < deadline:
+        final = client.get(f"/jobs/{job_id}").json()
+        if final["status"] == "cancelled":
+            break
+        time.sleep(0.02)
+    assert final and final["status"] == "cancelled"
+    assert client.get(f"/jobs/{job_id}/result").status_code == 409

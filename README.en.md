@@ -12,16 +12,18 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.2 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
+**Status:** v0.1.3 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
 PPTX geometry, lists, headers/footers and broken-PDF errors are fixed. Neural adapters (docling, marker) now
 preserve geometry, headings, lists and tables; docling uses EasyOCR for Russian/English, and `--engine auto`
-routes via `detect()`. The desktop shell is not shipped.
+routes via `detect()`. The CLI supports batch mode (files/directories); the API has background jobs with
+progress and cancellation. The desktop shell is not shipped.
 
 ```bash
 # text-based PDF, no models, ~50 ms/page
 pip install -e .[dev]
 pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, report.xlsx
 pdftoall convert scan.pdf -e auto -o out/      # native for digital PDFs, neural for scans (if installed)
+pdftoall convert a.pdf b.pdf folder/ -o out/ --progress  # batch mode (directories recursively)
 pdftoall info report.pdf                       # scanned? how many tables? which engine?
 pdftoall engines                               # what is installed
 ```
@@ -33,16 +35,16 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.2_amd64.deb
+sudo dpkg -i pdftoall_0.1.3_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.2-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.3-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.2-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.3-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.2-windows-x64.zip` and run `pdftoall.exe` — no installation step.
+Windows: unzip `pdftoall-0.1.3-windows-x64.zip` and run `pdftoall.exe` — no installation step.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
 Checksums are published as `SHA256SUMS.txt` next to the files.
 
@@ -102,8 +104,19 @@ Deliberately **not** used: PyMuPDF (AGPL-3.0) — see `docs/licensing.md` before
 
 ```bash
 uvicorn pdftoall.api:app --port 8765
+# single file: synchronous /convert (runs off the event loop, temp dir cleaned after response)
 curl -F file=@report.pdf -F formats=docx,pptx http://127.0.0.1:8765/convert -o out.zip
+# jobs: batch upload, progress, cancel and zip result
+curl -F files=@a.pdf -F files=@b.pdf -F formats=docx,pptx http://127.0.0.1:8765/jobs
+curl http://127.0.0.1:8765/jobs                     # list jobs
+curl http://127.0.0.1:8765/jobs/<id>                # status: progress, stage, status, download_url
+curl -X POST http://127.0.0.1:8765/jobs/<id>/cancel
+curl http://127.0.0.1:8765/jobs/<id>/result -o out.zip
+curl -X DELETE http://127.0.0.1:8765/jobs/<id>      # delete job and its temp files
 ```
+
+Jobs are process-local in memory: run the local service with one worker (uvicorn default).
+Cancellation is cooperative — checked between parse/render stages and between batch files.
 
 ## Disk footprint
 

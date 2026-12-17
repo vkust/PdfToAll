@@ -12,16 +12,18 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.2 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
+**Статус:** v0.1.3 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
 списки, колонтитулы и ошибки на битых PDF. Адаптеры нейродвижков (docling, marker) сохраняют геометрию, заголовки,
 списки и таблицы; docling использует EasyOCR для русского/английского, есть `--engine auto` по `detect()`.
-Десктоп-оболочка не поставлена.
+CLI умеет пакетный режим (файлы/каталоги), API — фоновые задания с прогрессом и отменой. Десктоп-оболочка
+не поставлена.
 
 ```bash
 # текстовый PDF, без моделей, ~50 мс на страницу
 pip install -e .[dev]
 pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, report.xlsx
 pdftoall convert scan.pdf -e auto -o out/      # native для цифрового PDF, neural для скана (если установлен)
+pdftoall convert a.pdf b.pdf folder/ -o out/ --progress  # пакетный режим (каталоги рекурсивно)
 pdftoall info report.pdf                       # скан? сколько таблиц? какой движок?
 pdftoall engines                               # что установлено
 ```
@@ -33,16 +35,16 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.2_amd64.deb
+sudo dpkg -i pdftoall_0.1.3_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.2-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.3-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.2-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.3-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.2-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется.
+Windows: распаковать `pdftoall-0.1.3-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется.
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
 а `rpm` ругнётся на отсутствие GPG-подписи. Контрольные суммы — в `SHA256SUMS.txt` рядом с файлами.
 
@@ -102,8 +104,19 @@ src/pdftoall/
 
 ```bash
 uvicorn pdftoall.api:app --port 8765
+# один файл: синхронный /convert (конвертация вне event loop, temp-папка чистится после ответа)
 curl -F file=@report.pdf -F formats=docx,pptx http://127.0.0.1:8765/convert -o out.zip
+# задания: пакетная загрузка, прогресс, отмена и результат (zip)
+curl -F files=@a.pdf -F files=@b.pdf -F formats=docx,pptx http://127.0.0.1:8765/jobs
+curl http://127.0.0.1:8765/jobs                     # список заданий
+curl http://127.0.0.1:8765/jobs/<id>                # статус: progress, stage, status, download_url
+curl -X POST http://127.0.0.1:8765/jobs/<id>/cancel
+curl http://127.0.0.1:8765/jobs/<id>/result -o out.zip
+curl -X DELETE http://127.0.0.1:8765/jobs/<id>      # удалить задание и его временные файлы
 ```
+
+Задания живут в памяти процесса: локальный сервис запускайте в один worker (uvicorn по умолчанию).
+Отмена кооперативная — проверяется между стадиями разбора/рендера и между файлами пакета.
 
 ## Место на диске
 
