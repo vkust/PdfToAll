@@ -17,9 +17,9 @@ PdfToAll. Читай целиком перед первой правкой: зд
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.4`; релиз v0.1.3 опубликован с `.deb` (~56,7 МБ), `.rpm` (~56,8 МБ), `.tar.gz` (~55,6 МБ),
-windows `.zip` (~40,2 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.3 остаются в истории. Версия 0.1.4 (desktop-оболочка
-Tauri, NSIS) готовится к публикации; release workflow дополнен job `desktop`.
+Текущая версия `0.1.4`; релиз v0.1.4 опубликован с `.deb` (~56,7 МБ), `.rpm` (~56,8 МБ), `.tar.gz` (~55,6 МБ),
+windows `.zip` (~40,2 МБ), `PdfToAll_0.1.4_x64-setup.exe` (~3,1 МБ, CI MSVC) и `SHA256SUMS.txt`; релизы
+v0.1.0–v0.1.3 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -80,13 +80,18 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   ассеты опубликованы; локальная сборка Windows zip 38,26 МБ в чистой venv, смоук `convert` прошёл; 68 тестов
   passed, 1 skipped
 - Десктоп-оболочка Tauri 2: Rust-сборка GNU 1.100.1 + WinLibs 16.2.0 (POSIX/UCRT); `cargo build`, Tauri CLI
-  `build --debug --no-bundle`, release `build --bundles nsis` — OK; установщик `PdfToAll_0.1.3_x64-setup.exe`
-  и `PdfToAll_0.1.4_x64-setup.exe` ~4,99 MiB. Реальный WebView2 запуск (release exe): загружается
-  `http://tauri.localhost/`, `window.__TAURI__.core.invoke` есть, `save_file` с невалидным base64 отклонён,
-  API health в окне — «на связи»; через CDP WebView2 выполнен сценарий загрузки тестового PDF → PDF-превью (3 canvas) →
-  конвертация → DOCX/XLSX/PPTX-превью; ошибок Runtime/Log нет. В Edge headless (статика + API) тот же сценарий,
-  скриншот в `docs/desktop.png`. HTML5 drag&drop и успешное сохранение через нативный диалог автоматикой не
-  проверялись (выбор файла через `input` и отказ `save_file` проверены)
+  `build --debug --no-bundle`, release `build --bundles nsis` — OK; локальные GNU-установщики
+  `PdfToAll_0.1.3_x64-setup.exe`/`PdfToAll_0.1.4_x64-setup.exe` ~4,99 MiB (CI на MSVC дал ~3,1 МБ). Реальный WebView2
+  запуск (release exe): загружается `http://tauri.localhost/`, `window.__TAURI__.core.invoke` есть, `save_file` с
+  невалидным base64 отклонён, API health в окне — «на связи»; через CDP WebView2 выполнен сценарий загрузки
+  тестового PDF → PDF-превью (3 canvas) → конвертация → DOCX/XLSX/PPTX-превью; ошибок Runtime/Log нет.
+  В Edge headless (статика + API) тот же сценарий, скриншот в `docs/desktop.png`. HTML5 drag&drop и успешное
+  сохранение через нативный диалог автоматикой не проверялись (выбор файла через `input` и отказ `save_file`
+  проверены)
+- Релиз v0.1.4 (тег `v0.1.4`, коммит `35af0a3`): release workflow зелёный со всеми job'ами (`linux`, `windows`,
+  `desktop`, `publish`); CI job `desktop` собрал NSIS-установщик на windows-latest (3,1 МБ) и опубликовал его в
+  Release; ассеты v0.1.4 включают `.deb`, `.rpm`, `.tar.gz`, windows zip, `PdfToAll_0.1.4_x64-setup.exe`,
+  `SHA256SUMS.txt`; 69 тестов passed, 1 skipped
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -99,11 +104,11 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 2. **Windows-сборка проверена на одной машине и только библиотеками.** Не проверены реакция SmartScreen
    и антивируса, открытие в настоящих Word/PowerPoint/Excel, MSI.
 3. **Подписи нет** (Authenticode, GPG для rpm). Нужны ключи и Windows-машина.
-4. **Десктоп-оболочка проверена локально, но не установщиком на чистой машине.** NSIS-установщик собран, но не
-   устанавливался/не удалялся на чистой системе; API-сервис запускается отдельно (`uvicorn pdftoall.api:app
-   --port 8765`) и пока не встроен в Tauri как sidecar; успешное сохранение через нативный диалог `save_file`
-   не автоматизировано; drag&drop HTML5 в реальном WebView2 не проверялся (работает `input type=file` и
-   программный drop в Edge); CI job `desktop` появится на ближайшем теге. Ограничения превью: PDF до 60 страниц,
+4. **Десктоп-оболочка проверена локально, но не установщиком на чистой машине.** NSIS-установщик собран (локально
+   GNU и в CI job `desktop` на MSVC), но не устанавливался/не удалялся на чистой системе; API-сервис запускается
+   отдельно (`uvicorn pdftoall.api:app --port 8765`) и пока не встроен в Tauri как sidecar; успешное сохранение
+   через нативный диалог `save_file` не автоматизировано; drag&drop HTML5 в реальном WebView2 не проверялся
+   (работает `input type=file` и программный drop в Edge). Ограничения превью: PDF до 60 страниц,
    PPTX — текст первых 40 слайдов; очень большие файлы через base64 IPC лучше перевести на потоковый IPC.
 
 ## Движки: что показал запуск (17.12.2026, CPU, Windows, после исправления адаптеров)
@@ -387,8 +392,8 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
 4. **[сделано]** Tauri-оболочка: `desktop/` (статический фронтенд + Rust), drag&drop/выбор файлов и каталогов,
    пакетный режим, прогресс/отмена через `/jobs`, предпросмотр pdf.js/docx-preview/SheetJS/PPTX, нативный
    `save_file`; CORS для Tauri origin'ов; NSIS-установщик ~4,99 MiB; release workflow получил job `desktop`.
-   Проверено на реальном WebView2 через CDP и скриншотом `docs/desktop.png`. Версия 0.1.4 — осталось
-   опубликовать тегом `v0.1.4` (проверит CI job `desktop`).
+   Проверено на реальном WebView2 через CDP и скриншотом `docs/desktop.png`. Версия 0.1.4 опубликована тегом
+   `v0.1.4`; CI job `desktop` собрал и приложил `PdfToAll_0.1.4_x64-setup.exe`.
 5. Сборка и упаковка: встроить API-сервер в десктоп-оболочку (sidecar PyInstaller + запуск из Tauri) или
    добавить `pdftoall serve` с API-deps в Windows-сборку; тексты лицензий сторонних библиотек внутри пакетов
    Python; версия в одном месте (дефект 11 — сейчас в pyproject/__init__/manpage/Cargo/tauri.conf/README);
