@@ -12,7 +12,8 @@ PdfToAll. Читай целиком перед первой правкой: зд
 предпросмотр PDF/DOCX/XLSX/PPTX, сохранение через нативный диалог, NSIS + MSI); добавлены
 `packaging/version.py` (единый источник версии), `packaging/collect_licenses.py` (лицензии внутри пакетов),
 `benchmarks/` (корпус, раннер, `docs/benchmark.md`); добавлено извлечение растровых изображений (native и
-docling → DOCX/PPTX); версия 0.1.7. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
+docling → DOCX/PPTX); API-sidecar `pdftoall-api.exe` встроен в Tauri-установщик и запускается/останавливается
+приложением; версия 0.1.8. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
 
@@ -20,9 +21,10 @@ docling → DOCX/PPTX); версия 0.1.7. Как устроено окруже
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.7`; релиз v0.1.7 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+Текущая версия `0.1.8`; релиз v0.1.7 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
 windows `.zip` (~46,9 МБ), `PdfToAll_0.1.7_x64-setup.exe` (~3,29 МБ), `PdfToAll_0.1.7_x64_en-US.msi` (~4,23 МБ)
-и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.6 остаются в истории.
+и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.7 остаются в истории. Версия 0.1.8 (API-sidecar в Tauri установщике)
+готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -60,10 +62,15 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `--write` синхронизирует `Cargo.toml`, `--check --tag X` проверяет всё (используется в release workflow).
 - `packaging/collect_licenses.py` — собирает тексты лицензий всех установленных runtime-распределений в
   `THIRD_PARTY_LICENSES.txt` (запускается в чистой build-venv; в пакеты также кладётся `LICENSE` проекта).
-- `desktop/` — Tauri 2: `src-tauri` (Rust-команда `save_file`, окно, встраивание `web`), `web/` — статический
-  офлайн-фронтенд без сборщика (`index.html`, `styles.css`, `app.js`, вендорные pdf.js/docx-preview/JSZip/SheetJS/
-  fflate + лицензии); `package.json` только с `@tauri-apps/cli`; `README.md` с требованиями и сборкой.
-  CORS в `api.py` разрешает `http://tauri.localhost`, `tauri://localhost` и localhost/127.0.0.1.
+- `desktop/` — Tauri 2: `src-tauri` (Rust-команды `save_file`, автозапуск/остановка API-sidecar, окно,
+  встраивание `web`), `web/` — статический офлайн-фронтенд без сборщика (`index.html`, `styles.css`, `app.js`,
+  вендорные pdf.js/docx-preview/JSZip/SheetJS/fflate + лицензии); `package.json` только с `@tauri-apps/cli`;
+  `README.md` с требованиями и сборкой. CORS в `api.py` разрешает `http://tauri.localhost`, `tauri://localhost`
+  и localhost/127.0.0.1.
+- `packaging/build-sidecar.ps1` — PyInstaller `--onefile` `pdftoall-api.exe` (API-зависимости `.[api]`) →
+  `desktop/src-tauri/binaries/pdftoall-api-<triple>.exe`; Tauri `bundle.externalBin` кладёт его рядом с
+  приложением; Rust при старте поднимает `pdftoall-api.exe serve --host 127.0.0.1 --port 8765`, если порт
+  свободен, и на `RunEvent::Exit` убивает дерево процессов (`taskkill /PID <pid> /T /F`).
 
 ## Что проверено запуском
 
@@ -137,6 +144,12 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.7 (тег `v0.1.7`, коммит `66ff0de`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 3,29 МБ, MSI 4,23 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.7` прошёл в CI; 73 теста passed, 1 skipped
+- **API-sidecar в Tauri (0.1.8):** `packaging/build-sidecar.ps1` собрал `pdftoall-api.exe` (`--onefile`, 44,7 МБ,
+  `--version` — 0.1.7 на момент теста) в `desktop/src-tauri/binaries/pdftoall-api-x86_64-pc-windows-gnu.exe`;
+  `tauri build --debug --no-bundle` положил `pdftoall-api.exe` рядом с debug-exe. Запуск debug-приложения с
+  закрытым портом 8765: приложение само подняло API (`/health` ok; 2 процесса onefile), `CloseMainWindow`
+  завершил приложение, оба процесса sidecar исчезли, порт освободился. Первая версия `stop_backend` убивала только
+  bootloader (`child.kill()`) — Python-потомок оставался; исправлено `taskkill /T /F`, перепроверено.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -153,12 +166,13 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
    и антивируса, открытие в настоящих Word/PowerPoint/Excel, MSI.
 3. **Подписи нет** (Authenticode, GPG для rpm). Нужны ключи и Windows-машина.
 4. **Десктоп-оболочка проверена локально, но не установщиком на чистой машине.** NSIS и MSI собраны (локально
-   GNU и в CI job `desktop` на MSVC), но не устанавливались/не удалялись на чистой системе; API-сервис в Tauri
-   installer не встроен как sidecar — выбран вариант `pdftoall serve` в Windows/Linux-сборках CLI (запускается
-   отдельно); успешное сохранение через нативный диалог `save_file` не автоматизировано; drag&drop HTML5 в
-   реальном WebView2 не проверялся (работает `input type=file` и программный drop в Edge). Ограничения превью:
-   PDF до 60 страниц, PPTX — текст первых 40 слайдов; очень большие файлы через base64 IPC лучше перевести на
-   потоковый IPC.
+   GNU и в CI job `desktop` на MSVC), но не устанавливались/не удалялись на чистой системе; API-sidecar теперь
+   входит в установщик и автоматически стартует (проверено на debug-exe, не на распакованном установщике);
+   sidecar несёт только `native`-движок (docling/marker в установщик не входят); при аварийном завершении
+   приложения процесс sidecar может остаться; успешное сохранение через нативный диалог `save_file` не
+   автоматизировано; drag&drop HTML5 в реальном WebView2 не проверялся (работает `input type=file` и программный
+   drop в Edge). Ограничения превью: PDF до 60 страниц, PPTX — текст первых 40 слайдов; очень большие файлы
+   через base64 IPC лучше перевести на потоковый IPC.
 5. **Подпись и зарубежные платформы не сделаны.** Authenticode/GPG-ключей нет; macOS dmg и arm64-сборки на
    Windows-машине не проверить (нужны macOS/arm64 runner и подпись); MSI/NSIS не подписаны.
 6. **Извлечение изображений проверено на синтетическом PDF и одном docling-пробнике.** Берутся только растровые
@@ -389,10 +403,14 @@ API marker, проверенное в версии 2.2.1:
   получил `nsis/...exe` и `msi/...msi`; `download-artifact merge-multiple` разложил подпапки, и `sha256sum *`
   в publish упал. Перед upload desktop job копирует установщики в плоскую `desktop-installers/`, артефакт — `desktop-installers/*`.
   При падении publish до релиза тег `v0.1.5` был переставлен на исправленный коммит (release не успел создаться).
-- **Tauri-оболочка требует запущенного API:** пока не встроен sidecar; выбран вариант `pdftoall serve`
-  (входит в Windows/Linux сборки CLI; `uvicorn pdftoall.api:app` — Python-путь с `.[api]`). При оффлайн API в
-  сайдбаре показывается баннер «API недоступен» и команда запуска; `save_file` передаёт файл base64 через IPC
-  (`window.__TAURI__.core.invoke('save_file', {defaultName, dataBase64})`), диалог — `rfd`.
+- **Tauri-оболочка и sidecar:** `bundle.externalBin: ["binaries/pdftoall-api"]` ожидает файл
+  `desktop/src-tauri/binaries/pdftoall-api-<rust-host-triple>.exe` (GNU локально — `x86_64-pc-windows-gnu`,
+  CI MSVC — `x86_64-pc-windows-msvc`), сборка — `packaging/build-sidecar.ps1 -Triple ...`; в `target/debug`
+  Tauri копирует его как `pdftoall-api.exe` рядом с exe. `main.rs`: при старте, если TCP 127.0.0.1:8765 не
+  слушается, запускает `pdftoall-api.exe serve --host 127.0.0.1 --port 8765` с `CREATE_NO_WINDOW`; при выходе
+  (`RunEvent::Exit`) обязателен `taskkill /PID <pid> /T /F` — `child.kill()` убивает только bootloader
+  PyInstaller `--onefile`, Python-потомок остаётся держать порт. Фронтенд при оффлайн-API повторяет `/health`
+  через 1.2 с, чтобы дождаться распаковки sidecar.
 - **Кириллица в OCR:** у docling язык задают кодом `cyrillic` или `iso:ru`, а не `ru`; у `RapidOcrOptions` нужен
   бэкенд `torch`. Подробности — в разделе «Движки: что показал запуск».
 
@@ -500,9 +518,12 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
    `item.get_image(dl_doc)`; DOCX вставляет picture с fit в 468×648pt, PPTX — picture на сохранённой геометрии,
    XLSX — отметка `image WxH` в индексе; тесты `image_pdf`/`image_only_pdf` и fake docling picture. Marker
    изображения не отдаёт (только текст). Версия 0.1.7 опубликована тегом `v0.1.7`, release workflow зелёный.
-8. После исходного плана (см. README roadmap): публичный корпус PDF и сравнение с LibreOffice/Stirling,
-   расширение правил `auto` (3+ колонки/сложные макеты), векторная графика, подпись сборок, macOS dmg, arm64,
-   sidecar API внутри Tauri installer.
+8. **[сделано]** API-sidecar в Tauri-установщике: `packaging/build-sidecar.ps1` + `bundle.externalBin` +
+   автозапуск/остановка в `main.rs`; проверено на debug-exe: приложение само поднимает API на 8765 и гасит дерево
+   процессов при закрытии. CI job `desktop` получил setup-python/pyinstaller/`.[api]` и сборку sidecar перед
+   Tauri build. Версия 0.1.8 — опубликовать тегом `v0.1.8`.
+9. После исходного плана (см. README roadmap): публичный корпус PDF и сравнение с LibreOffice/Stirling,
+   расширение правил `auto` (3+ колонки/сложные макеты), векторная графика, подпись сборок, macOS dmg, arm64.
 
 ## Как передать мне работу обратно
 

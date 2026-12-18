@@ -142,6 +142,10 @@ async function checkHealth(silent = false) {
     $('api-status').title = String(error);
     $('api-hint').innerHTML = 'Запустите сервис: <code>pdftoall serve --port 8765</code> (или <code>uvicorn pdftoall.api:app --port 8765</code>)';
     if (!silent) toast('Локальный API не отвечает — проверьте, что он запущен', 'error');
+    // The bundled Tauri sidecar can take a second to unpack/start; retry quietly.
+    window.setTimeout(() => {
+      if (!state.apiOnline) checkHealth(true);
+    }, 1200);
     return false;
   } finally {
     window.clearTimeout(timer);

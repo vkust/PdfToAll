@@ -20,28 +20,27 @@
 ## Требования
 
 - Windows 10/11 с WebView2 Runtime (в Windows 11 встроен);
-- запущенный локальный API (в Windows/Linux-сборках это `pdftoall.exe serve --port 8765`; в Python-установке
-  достаточно `.[api]`):
-
-```powershell
-uvicorn pdftoall.api:app --host 127.0.0.1 --port 8765
-# или из архива/пакета:
-pdftoall serve --port 8765
-```
-
+- в собранном установщике API-sidecar (`pdftoall-api.exe`) уже внутри: приложение само запускает
+  `pdftoall-api.exe serve --host 127.0.0.1 --port 8765` при старте (если порт 8765 свободен) и завершает его при выходе.
+  Внешний API (`pdftoall serve --port 8765` или `uvicorn pdftoall.api:app --host 127.0.0.1 --port 8765`) тоже
+  поддерживается — если он уже слушает порт, sidecar не запускается;
+- для сборки из исходников: Python-зависимости API (`pip install -e ".[api]"`) + PyInstaller для sidecar;
 - для сборки: Node.js 20+ и Rust (MSVC Build Tools на Windows или GNU-тулчейн + MinGW WinLibs).
   Проверено на Rust 1.100.1 `x86_64-pc-windows-gnu` + WinLibs 16.2.0 (POSIX/UCRT).
-
-Если API не запущен, оболочка показывает баннер «API недоступен» и подсказку с командой запуска.
 
 ## Запуск и сборка
 
 ```powershell
+# one-file API sidecar -> desktop/src-tauri/binaries/pdftoall-api-<triple>.exe
+pwsh packaging/build-sidecar.ps1 -Triple x86_64-pc-windows-msvc
 cd desktop
 npm install
-npm run dev                      # dev-сборка Tauri
-npm run build                    # release + NSIS + MSI установщики
+npm run dev                      # dev-сборка Tauri (sidecar уже в target/debug)
+npm run build                    # release + NSIS + MSI установщики с API-sidecar внутри
 ```
+
+Для `tauri dev` без установщика можно либо собрать sidecar скриптом выше (будет скопирован в `target/debug`),
+либо запустить API отдельно.
 
 Готовые установщики:
 
@@ -59,7 +58,10 @@ pdf.js (Apache-2.0), docx-preview (Apache-2.0), JSZip (MIT/GPLv3), SheetJS (`xls
 
 ## Ограничения текущей итерации
 
-- API-сервис запускается отдельно (в установщик Tauri он пока не встроен как sidecar; это задача упаковки).
+- API-sidecar — `PyInstaller --onefile`: при выходе Rust убивает дерево процессов (`taskkill /T /F`), чтобы
+  bootloader и Python-потомок не оставляли порт 8765 занятым; при аварийном завершении приложения процесс может остаться.
 - Предпросмотр PDF ограничен первыми 60 страницами; PPTX-предпросмотр — текстом первых 40 слайдов.
 - `save_file` передаёт файл через base64 (достаточно для офисных документов; для очень больших файлов позже
   стоит перейти на Tauri IPC `Response`/потоковую запись).
+- Sidecar запускает API с bundled-движками `native`; `docling`/`marker` в установщик не входят — их можно поставить
+  в Python-окружении и запускать API отдельно (`pdftoall serve`).

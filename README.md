@@ -12,13 +12,14 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.7 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
+**Статус:** v0.1.8 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
 списки, колонтитулы и ошибки на битых PDF. Адаптеры нейродвижков (docling, marker) сохраняют геометрию, заголовки,
 списки и таблицы; docling использует EasyOCR для русского/английского, есть `--engine auto` по `detect()`.
 CLI умеет пакетный режим (файлы/каталоги) и команду `pdftoall serve` (локальный API входит в Windows/Linux
 сборки), API — фоновые задания с прогрессом и отменой. Добавлена десктоп-оболочка Tauri 2 (`desktop/`):
-drag&drop, пакетный режим, предпросмотр PDF/DOCX/XLSX/PPTX, установщики NSIS и MSI. В пакетах лежат
-`THIRD_PARTY_LICENSES.txt` и `LICENSE`, версия берётся из одного источника (`packaging/version.py`).
+drag&drop, пакетный режим, предпросмотр PDF/DOCX/XLSX/PPTX, установщики NSIS и MSI; API-sidecar входит
+в установщик и запускается/останавливается приложением автоматически. В пакетах лежат `THIRD_PARTY_LICENSES.txt`
+и `LICENSE`, версия берётся из одного источника (`packaging/version.py`).
 
 ```bash
 # текстовый PDF, без моделей, ~50 мс на страницу
@@ -38,20 +39,20 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.7_amd64.deb
+sudo dpkg -i pdftoall_0.1.8_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.7-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.8-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.7-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.8-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.7-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
+Windows: распаковать `pdftoall-0.1.8-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
 (внутри `pdftoall.exe serve` для локального API и `THIRD_PARTY_LICENSES.txt`). Десктоп-оболочка: установщики
-`PdfToAll_0.1.7_x64-setup.exe` (NSIS) и `PdfToAll_0.1.7_x64_en-US.msi`. Для конвертации ей нужен запущенный
-локальный API: `pdftoall serve --port 8765` (входит в сборки Windows/Linux) или
-`uvicorn pdftoall.api:app --port 8765` (в Python-установке с `.[api]`).
+`PdfToAll_0.1.8_x64-setup.exe` (NSIS) и `PdfToAll_0.1.8_x64_en-US.msi` — самодостаточные: API-sidecar
+(`pdftoall-api.exe`) входит в установщик и поднимается приложением, если порт 8765 свободен; внешний API
+(`pdftoall serve --port 8765` или `uvicorn pdftoall.api:app --port 8765`) тоже поддерживается.
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
 а `rpm` ругнётся на отсутствие GPG-подписи. Контрольные суммы — в `SHA256SUMS.txt` рядом с файлами.
 
@@ -166,7 +167,7 @@ npm run build     # NSIS + MSI в desktop/src-tauri/target/release/bundle/
 - [x] извлечение и размещение растровых изображений (native/docling → DOCX/PPTX)
 - [ ] публичный корпус PDF и сравнение с LibreOffice/Stirling
 - [ ] расширение правил авто-роутинга по публичному корпусу
-- [ ] упаковка API как sidecar внутрь установщика Tauri (сейчас `pdftoall serve` запускается рядом)
+- [x] API-sidecar внутри установщика Tauri (приложение само поднимает `pdftoall-api.exe serve` и гасит его при выходе)
 - [ ] OCR-качество на корпусе сканов разных языков
 - [ ] подпись сборок (Authenticode/GPG), macOS dmg, arm64
 
