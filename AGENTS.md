@@ -214,6 +214,15 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   UI-статус «Установлены движки OCR», кнопка скрыта, опции docling/marker включены; `/convert` скана
   `engine=marker` → DOCX 39 488 Б, 5 215 символов за 16.9 с; закрытие окна освободило 8765. Проверено также
   автоподхватывание готового `pack` при старте через `PDFTOALL_ENGINE_PACK_DIR`.
+- Реальный сценарий v0.1.19 на текущей машине (AppData `com.pdftoall.desktop` и `%LOCALAPPDATA%\PdfToAll`
+  очищены → установлен `PdfToAll_0.1.19_x64-setup.exe` тихо `/S`): приложение стартовало с `auto` по умолчанию,
+  опции docling/marker отключены, статус «только native»; клик по кнопке в UI скачал engine pack с GitHub
+  (~1,26 ГБ, ~3.5 мин, прогресс в статусе), распаковал (~40 с), перезапустил API → `/health`
+  `{version:0.1.19, engines:{native:true, docling:true, marker:true}}`, кнопка скрыта, опции включены; `/convert`
+  скана с `engine=auto` → DOCX 39 488 Б, 5 215 символов за 57.1 с (marker через engine pack). Закрытие окна
+  освободило порт. `uninstall.exe /S` вернул 0 и удалил exe, но оставил `%LOCALAPPDATA%\PdfToAll\engines`
+  (2,06 ГБ) как кэш; после проверки каталог удалён вручную. Тест проводился на текущей ОС с очищенными данными
+  приложения, не на отдельной чистой машине.
 - Адаптеры docling 2.159.1 и marker-pdf 2.2.1 прогнаны на реальных PDF (тестовый, две колонки, кириллица, скан без
   текстового слоя) до и после исправления — результаты в разделе «Движки: что показал запуск». Новые адаптеры
   проверены end-to-end: marker даёт геометрию/списки/таблицы, docling — перевёрнутые bbox, списки и таблицы;
@@ -391,7 +400,8 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
    MSI на чистой системе/с admin не ставился. API-sidecar входит в установщик и автоматически стартует (проверено
    и на debug-exe, и на установленном NSIS); Lite-sidecar несёт только `native`; **OCR engine pack** в установщик
    не входит — скачивается из GitHub Release кнопкой в приложении (~1.2 ГБ), ставится в `%LOCALAPPDATA%\PdfToAll\engines\pack`
-   и проверен на debug-exe с локальным `file://` URL, но не на чистом установщике/с реального GitHub asset;
+   и проверен на debug-exe (локальный `file://` URL) и на установленном NSIS v0.1.19 с реальным GitHub asset
+   (см. выше), но не на отдельной чистой ОС; uninstaller оставляет кэш engine pack (~2 ГБ) до ручного удаления;
    лицензии весов docling/marker (OpenRAIL-M и др.) требуют отдельной проверки перед перепаковкой; при аварийном
    завершении процесса sidecar/engine pack может остаться; успешное сохранение через нативный диалог `save_file` не
    автоматизировано; drag&drop HTML5 в реальном WebView2 не проверялся (работает `input type=file` и программный
@@ -535,7 +545,9 @@ API marker, проверенное в версии 2.2.1:
   Windows 10/11), staging `.installing`, атомарная замена `pack`, `restart_backend`; `ENGINE_PACK_URL` —
   константа на asset v0.1.19 (переопределяется `PDFTOALL_ENGINE_PACK_URL`). Без пакета установщик остаётся
   ~48 МБ; при `native` на скане DOCX будет из картинок, при `auto` — ошибка `no OCR engine is installed`; после
-  установки пакета `auto` выбирает docling/marker.
+  установки пакета `auto` выбирает docling/marker. **NSIS uninstaller** удаляет exe/ярлыки, но оставляет
+  `%LOCALAPPDATA%\PdfToAll\engines` (~2 ГБ кэш движков) для переиспользования при переустановке — чистится
+  вручную или будущей кнопкой «Удалить движки OCR» (сейчас её нет).
 - **Сломанный PDF-импорт LibreOffice не падает, а пишет валидный .docx на 5 КБ** с текстом
   `"This PDF file is encrypted and can't be opened."` Поэтому есть `validate_libreoffice_output()`.
   Апостроф в XML приходит как `&apos;` — маркер ищется по префиксу `encrypted and can`.
