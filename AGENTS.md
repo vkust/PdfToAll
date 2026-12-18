@@ -27,10 +27,9 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.15`; релиз v0.1.14 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.14_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.14_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.13 остаются в истории. Версия 0.1.15 (сравнение со Stirling-PDF
-и движок `stirling` в бенчмарке) готовится к публикации.
+Текущая версия `0.1.15`; релиз v0.1.15 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.15_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.15_x64_en-US.msi`
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.14 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -264,6 +263,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.14 (тег `v0.1.14`, коммит `8ec2d9a`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.14` прошёл; 85 тестов passed, 1 skipped.
+- Релиз v0.1.15 (тег `v0.1.15`, коммит `7d62a9f`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.15` прошёл; 86 тестов passed, 1 skipped.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -720,7 +722,7 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     подходит — class file 69), сервер поднят на 8080, добавлен движок `stirling` в `run_public_benchmark.py`
     (multipart `fileInput`+`outputFormat=docx`, `STIRLING_URL`), тест multipart, отчёт `docs/stirling_benchmark.md`
     + `benchmarks/stirling_results.json` (7/7 OK, 6.74 с total, 85 121 символ, 4 таблицы, скан без OCR); секция
-    сравнения в markdown обновлена на оба инструмента. Версия 0.1.15 — опубликовать тегом `v0.1.15`.
+    сравнения в markdown обновлена на оба инструмента. Версия 0.1.15 опубликована тегом `v0.1.15`, release workflow зелёный.
 16. После исходного плана (см. README roadmap): настоящие сканы с камеры/рукописью, подпись сборок, macOS dmg,
     arm64, установка установщиков на чистой машине.
 
