@@ -138,6 +138,21 @@ def test_public_benchmark_stirling_engine(monkeypatch, sample_pdf, tmp_path):
     assert result["tables"] == 0
 
 
+def test_real_scan_corpus_manifest_is_pinned():
+    fetch = _load_benchmark_module("fetch_public_corpus")
+    documents = fetch.load_manifest(BENCHMARKS / "real_scan_corpus.json")
+    assert len(documents) == 2
+    ids = [doc["id"] for doc in documents]
+    assert len(set(ids)) == len(ids)
+    for doc in documents:
+        assert doc["expected_engine"] == "marker"
+        assert "real_scan" in doc["kind"] and "scan" in doc["kind"]
+        assert doc["ocr_lang"] == "en"
+        assert doc["url"].startswith("https://")
+        assert len(doc["sha256"]) == 64
+        assert int(doc["bytes"]) > 0
+
+
 def test_public_benchmark_applies_per_document_ocr_lang(sample_pdf, tmp_path, monkeypatch):
     runner = _load_benchmark_module("run_public_benchmark")
     corpus = tmp_path / "corpus"

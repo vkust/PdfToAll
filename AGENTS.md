@@ -17,8 +17,9 @@ docling → DOCX/PPTX); API-sidecar `pdftoall-api.exe` встроен в Tauri-�
 OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `docs/ocr_benchmark.md`), детектор колонок по
 вертикальным разрывам, извлечение векторной графики в native (кластеры путей → PNG в DOCX/PPTX) и деградированные
 сканы 4 языков (`benchmarks/dirty_corpus.json`, `docs/dirty_scan_benchmark.md`), сравнение с LibreOffice и Stirling-PDF
-на публичном корпусе (`docs/libreoffice_benchmark.md`, `docs/stirling_benchmark.md`) и прямой
-`soffice --headless --infilter` fallback в мосте; версия 0.1.15.
+на публичном корпусе (`docs/libreoffice_benchmark.md`, `docs/stirling_benchmark.md`), прямой
+`soffice --headless --infilter` fallback в мосте и реальные публичные сканы Wikimedia Commons
+(`benchmarks/real_scan_corpus.json`, `docs/real_scan_benchmark.md`); версия 0.1.16.
 Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
@@ -27,9 +28,10 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.15`; релиз v0.1.15 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+Текущая версия `0.1.16`; релиз v0.1.15 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
 windows `.zip` (~46,9 МБ), `PdfToAll_0.1.15_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.15_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.14 остаются в истории.
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.14 остаются в истории. Версия 0.1.16 (реальные публичные сканы
+Wikimedia Commons) готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -96,6 +98,12 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `stirling` в `run_public_benchmark.py` шлёт multipart `fileInput` + `outputFormat=docx` на
   `STIRLING_URL/api/v1/convert/pdf/word` (по умолчанию `http://127.0.0.1:8080`), читает DOCX тем же `_docx_metrics`;
   в markdown-отчётах секция сравнения теперь ссылается на оба отчёта.
+- `benchmarks/real_scan_corpus.json` — два реальных публичных скана Wikimedia Commons (public domain):
+  письмо Booker T. Washington (2 стр., 604 КБ) и письмо C. D. Jackson → Merlo Pusey (3 стр., 600 КБ); URL/размер/
+  SHA-256, `ocr_lang: en`, `expected_engine: marker`, без синтетической деградации и без эталонной транскрипции;
+  `fetch_public_corpus.py --manifest benchmarks/real_scan_corpus.json` кладёт PDF в общий игнорируемый каталог,
+  прогон `--engines native,docling,marker --max-pages 4 --no-warmup` пишет `docs/real_scan_benchmark.md` и
+  `benchmarks/real_scan_results.json`.
 - `packaging/version.py` — каноническая версия в `src/pdftoall/__init__.py` (`__version__`); `pyproject.toml`
   читает её динамически, `tauri.conf.json` без `version` (Tauri берёт из `Cargo.toml`), manpage без версии;
   `--write` синхронизирует `Cargo.toml`, `--check --tag X` проверяет всё (используется в release workflow).
@@ -114,12 +122,13 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 87 тестов: 86 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
+- 88 тестов: 87 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
   открывают полученные файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и
-  Python 3.12.10 — 86 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
+  Python 3.12.10 — 87 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
   `PDFTOALL_SOFFICE=<extracted>\program\soffice.com` `test_libreoffice_fallback` проходит реально (LibreOffice
   26.8.3), а mock-тест проверяет команду `--headless --infilter=writer_pdf_import --convert-to docx` и
-  `PDFTOALL_SOFFICE`; mock-тест `stirling` проверяет multipart-поля `fileInput`/`outputFormat=docx`. Регрессионные тесты исправлений —
+  `PDFTOALL_SOFFICE`; mock-тест `stirling` проверяет multipart-поля `fileInput`/`outputFormat=docx`;
+  манифест real scan проверяется отдельным тестом. Регрессионные тесты исправлений —
   `tests/test_render_quality.py`, `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX,
   управляющие символы, TTF-кириллица, списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека,
   API 422), `python -m pdftoall`, CORS для Tauri origin'ов (и запрет чужого Origin), `pdftoall serve` через
@@ -271,6 +280,14 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.14 (тег `v0.1.14`, коммит `8ec2d9a`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.14` прошёл; 85 тестов passed, 1 skipped.
+- Бенчмарк 0.1.15 (Stirling-PDF, публичный корпус, 4-страничные срезы, свежий сервер, без прогрева):
+  `native` — 8.99 с, 85 499 символов, 10 таблиц, 22 картинки; `stirling` — 7/7 DOCX, 6.74 с (avg 0.96 с),
+  85 121 символ, 4 таблицы, 0 картинок, скан UDHR 0 символов (OCR нет). Отчёт — `docs/stirling_benchmark.md`,
+  `benchmarks/stirling_results.json`.
+- Бенчмарк 0.1.16 (реальные публичные сканы Wikimedia Commons, 2 письма / 5 стр., без деградации и без эталонной
+  транскрипции): native — 21.4 с, 54 символа (служебный текст), 5 картинок; marker — 20.0 с (avg 10.0), 5 953
+  символа (booker 670, jackson 5 283); docling — 237.0 с (avg 118.5), 3 626 символов (booker 30, jackson 3 596),
+  6 картинок; auto 2/2 marker. Отчёт — `docs/real_scan_benchmark.md`, `benchmarks/real_scan_results.json`.
 - Релиз v0.1.15 (тег `v0.1.15`, коммит `7d62a9f`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.15` прошёл; 86 тестов passed, 1 skipped.
@@ -281,7 +298,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
    OCR — на 4 производных чистых сканах UDHR (en/ru/fr/es, 2 стр.) и 4 синтетически деградированных сканах
    (наклон/размытие/шум/JPEG, 1 стр.), сравнение с LibreOffice и Stirling-PDF на публичном корпусе выполнено
    (LibreOffice 7/7 DOCX, но без таблиц/картинок и без OCR в layout-режиме; Stirling 7/7 DOCX, 4 таблицы, без OCR),
-   а настоящие сканы с камеры/рукописью/сложными артефактами не проверялись.** Известные ограничения:
+   реальные публичные сканы Wikimedia Commons (2 письма, 5 стр.) проверены по объёму/времени/символам (marker
+   5 953, docling 3 626, native 54), но без эталонной транскрипции, а сканы с камеры/перспективой/тенями и
+   рукописный текст с эталоном не проверялись.** Известные ограничения:
    docling на тестовом PDF вернул `level=1` для всех `section_header`; marker на первой таблице тестового PDF
    склеил шапку (`Q1 Q2`, пустая колонка, 6 колонок вместо 5); на синтетическом two-column marker теряет мелкие
    заголовки (text F1 0.964), на three-column order 0.660 (docling 1.000); на публичных 4-страничных срезах docling
@@ -585,7 +604,7 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 87 тестов: 86 проходят, 1 skip без LibreOffice/soffice; ~14 с
+python -m pytest -q            # 88 тестов: 87 проходят, 1 skip без LibreOffice/soffice; ~14 с
 python -m ruff check src tests packaging benchmarks
 python packaging/version.py --check  # единый источник версии
 
@@ -735,8 +754,12 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     (multipart `fileInput`+`outputFormat=docx`, `STIRLING_URL`), тест multipart, отчёт `docs/stirling_benchmark.md`
     + `benchmarks/stirling_results.json` (7/7 OK, 6.74 с total, 85 121 символ, 4 таблицы, скан без OCR); секция
     сравнения в markdown обновлена на оба инструмента. Версия 0.1.15 опубликована тегом `v0.1.15`, release workflow зелёный.
-16. После исходного плана (см. README roadmap): настоящие сканы с камеры/рукописью, подпись сборок, macOS dmg,
-    arm64, установка установщиков на чистой машине.
+16. **[сделано]** Реальные публичные сканы Wikimedia Commons: `benchmarks/real_scan_corpus.json` (письма Booker T.
+    Washington и C. D. Jackson, 5 стр., public domain, SHA-256, `ocr_lang: en`), `docs/real_scan_benchmark.md`,
+    `benchmarks/real_scan_results.json`, тест манифеста; marker 5 953 символа за 20 с, docling 3 626 за 237 с,
+    native 54 служебных символа и 5 картинок; auto 2/2 marker. Версия 0.1.16 — опубликовать тегом `v0.1.16`.
+17. После исходного плана (см. README roadmap): сканы с камеры/перспективой/тенями и эталонная транскрипция
+    рукописного текста, подпись сборок, macOS dmg, arm64, чистая установка установщиков.
 
 ## Как передать мне работу обратно
 

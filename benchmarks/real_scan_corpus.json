@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "description": "Реальные публичные сканы Wikimedia Commons (public domain): письма Booker T. Washington и C. D. Jackson — без синтетической деградации и без эталонной транскрипции.",
+  "documents": [
+    {
+      "id": "booker_letter",
+      "file": "booker_letter.pdf",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/d/d8/Booker_T_Washington_To_South_Congregational_Church_Letter_%28IA_BookerTWashingtonToSouthChurchLetter%29.pdf",
+      "sha256": "8a7e98906725f953d5d263b6077f02eb6aeb46e6957409873cf12eaa294c4d7e",
+      "bytes": 603976,
+      "ocr_lang": "en",
+      "kind": ["scan", "english", "real_scan"],
+      "expected_engine": "marker",
+      "source": "Booker T. Washington to South Congregational Church letter (Wikimedia Commons)",
+      "license": "Public domain (Wikimedia Commons)"
+    },
+    {
+      "id": "jackson_letter",
+      "file": "jackson_letter.pdf",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/8/84/Letter%2C_C._D._Jackson_to_Merlo_Pusey_of_the_Washington_Post_-_DPLA_-_60609273fee1f818991544ef4d2c03d3.pdf",
+      "sha256": "f5424aac16712e0a493d5894e1be36640d42be6b1a0b403b68f6fa191ef32e1b",
+      "bytes": 600284,
+      "ocr_lang": "en",
+      "kind": ["scan", "english", "real_scan"],
+      "expected_engine": "marker",
+      "source": "C. D. Jackson to Merlo Pusey letter (DPLA / Wikimedia Commons)",
+      "license": "Public domain (Wikimedia Commons)"
+    }
+  ]
+}
