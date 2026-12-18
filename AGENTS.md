@@ -31,10 +31,10 @@ OCR engine pack (docling + marker + модели, установка из дес
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.19`; релиз v0.1.18 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.18_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.18_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.17 остаются в истории. Версия 0.1.19 (OCR engine pack
-docling+marker, установка из приложения) готовится к публикации.
+Текущая версия `0.1.19`; релиз v0.1.19 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.19_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.19_x64_en-US.msi`
+(~49,7 МБ), `SHA256SUMS.txt` и `pdftoall-engines-1.0.0-windows-x64.zip` (~1,26 ГБ, OCR engine pack); релизы
+v0.1.0–v0.1.18 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -355,6 +355,11 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.18 (тег `v0.1.18`, коммит `97dd0c4`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.18` прошёл; 90 тестов passed, 1 skipped.
+- Релиз v0.1.19 (тег `v0.1.19`, коммит `80ff257`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.19` прошёл; 92 теста passed, 1 skipped. Дополнительно
+  `gh release upload v0.1.19` приложил `pdftoall-engines-1.0.0-windows-x64.zip` (1 259 722 692 Б, SHA-256
+  `3c117d6f…`) и `.sha256`; URL `releases/download/v0.1.19/pdftoall-engines-1.0.0-windows-x64.zip` отвечает 206.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -752,9 +757,9 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `PdfToAll_0.1.15_x64_en-US.msi`, распакованный `pdftoall-msi-extract`; после проверки NSIS удалён из
   `%LOCALAPPDATA%\PdfToAll`, Java-процесс Stirling остановлен. Каталоги `lo-extract` и `stirling` позже удалены
   для экономии места (при необходимости пересобрать/скачать заново).
-- OCR engine pack для v0.1.19 собирается `packaging/build_engine_pack.py --version 1.0.0` (по умолчанию
-  `dist/engine-pack/pdftoall-engines-1.0.0-windows-x64.zip`) из dev venv; `engine-pack` не коммитится
-  (`dist/`, `build/` в `.gitignore`) и прикладывается к GitHub release v0.1.19 (`gh release upload`).
+- OCR engine pack `pdftoall-engines-1.0.0-windows-x64.zip` собран `packaging/build_engine_pack.py` и приложен
+  к GitHub release v0.1.19 (`.sha256` тоже); локальные `engine-pack-work*`/`engine-pack-out` удалены после
+  загрузки, при необходимости пересобираются из dev venv.
 - Сборку Python-exe запускайте из чистой venv `pdftoall-build` и с выводом вне папки репозитория:
   `powershell -File packaging\build-windows.ps1 -Version 0.1.4 -OutputRoot "$env:TEMP\pdftoall-build"`
   (на GitHub Actions используется `pwsh`; локально скрипт проверен и в Windows PowerShell 5.1). Смоук-тест —
@@ -859,8 +864,8 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     Rust `engine_pack_status`/`install_engine_pack`/`start_backend` (engine pack в `%LOCALAPPDATA%\PdfToAll\engines\pack`
     или `PDFTOALL_ENGINE_PACK_DIR`; curl.exe/tar.exe, события прогресса, перезапуск API), UI-блок установки,
     `auto` по умолчанию, отключение недоступных движков и предупреждение для `native` на скане, тесты сборщика;
-    проверено на debug-exe с локальным `file://` ZIP и реальным OCR через API. Версия 0.1.19 — опубликовать
-    тегом `v0.1.19` и приложить `pdftoall-engines-1.0.0-windows-x64.zip` к релизу.
+    проверено на debug-exe с локальным `file://` ZIP и реальным OCR через API. Версия 0.1.19 опубликована
+    тегом `v0.1.19`, `pdftoall-engines-1.0.0-windows-x64.zip` приложен к релизу (1 259 722 692 Б), URL 206.
 20. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине.
 
