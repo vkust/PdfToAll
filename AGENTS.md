@@ -142,6 +142,14 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Windows: `.exe` собран локально (PyInstaller 6.22.3, 71,8 МБ в 717 файлах) и запущен на Windows 11 Pro.
   `--version`, `info`, `engines`, `convert` работают; все три файла открываются библиотеками с ожидаемым
   содержимым (2 таблицы, стили `Heading 1`/`Heading 2`, числа в XLSX). Настоящими Word/PowerPoint/Excel не открывали
+- NSIS v0.1.15 (скачан с GitHub Release, проверен на этой машине): тихая установка `/S` под текущим пользователем
+  в `%LOCALAPPDATA%\PdfToAll` (`pdftoall-api.exe` 45 740 028 Б, `pdftoall-desktop.exe` 10 207 744 Б,
+  `uninstall.exe`); запуск установленного приложения сам поднял API на `127.0.0.1:8765` (`/health` version 0.1.15,
+  engines `native`), `/convert` sample PDF с `formats=docx,pptx` вернул zip (docx 37 558 Б, pptx 32 505 Б),
+  `CloseMainWindow` завершил приложение и оба процесса sidecar, порт освободился; `uninstall.exe /S` вернул 0 и
+  удалил каталог. Это текущая, не чистая машина. MSI `/i ... /qn` вернул 1603 / Error 1925 (all-users MSI требует
+  прав администратора); `msiexec /a` подтвердил payload `PFiles/PdfToAll/pdftoall-api.exe` 45 740 028 Б и
+  `pdftoall-desktop.exe` 10 207 744 Б.
 - LibreOffice-мост: зелёный в CI (`ubuntu-latest`, LO 24.2 через `unoconvert`); локально Windows 11:
   LibreOffice 26.8.3 (распакованный MSI в `%TEMP%\opencode\lo-extract`) через `PDFTOALL_SOFFICE=...\program\soffice.com`,
   прямой CLI `--headless --infilter=writer_pdf_import --convert-to docx` проходит, `test_libreoffice_fallback` и
@@ -285,17 +293,18 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
    заголовок поверх колонок) и публичном корпусе (single/two-column arXiv, форма IRS, UN UDHR, скан) — 4+ колонки,
    боковые врезки/сложные формы могут не определяться; форма IRS W-9 с двумя вертикальными полосами трактуется
    как 2 колонки. Без GPU.
-2. **Windows-сборка проверена на одной машине и только библиотеками.** Не проверены реакция SmartScreen
-   и антивируса, открытие в настоящих Word/PowerPoint/Excel, MSI.
+2. **Windows-сборка проверена на одной машине и только библиотеками; MSI на чистой машине не ставился.** Не проверены
+   реакция SmartScreen и антивируса, открытие в настоящих Word/PowerPoint/Excel, установка/удаление MSI с правами
+   администратора и на чистой системе. NSIS установлен/удалён и проверен end-to-end (см. выше), но на текущей машине.
 3. **Подписи нет** (Authenticode, GPG для rpm). Нужны ключи и Windows-машина.
 4. **Десктоп-оболочка проверена локально, но не установщиком на чистой машине.** NSIS и MSI собраны (локально
-   GNU и в CI job `desktop` на MSVC), но не устанавливались/не удалялись на чистой системе; API-sidecar теперь
-   входит в установщик и автоматически стартует (проверено на debug-exe, не на распакованном установщике);
-   sidecar несёт только `native`-движок (docling/marker в установщик не входят); при аварийном завершении
-   приложения процесс sidecar может остаться; успешное сохранение через нативный диалог `save_file` не
-   автоматизировано; drag&drop HTML5 в реальном WebView2 не проверялся (работает `input type=file` и программный
-   drop в Edge). Ограничения превью: PDF до 60 страниц, PPTX — текст первых 40 слайдов; очень большие файлы
-   через base64 IPC лучше перевести на потоковый IPC.
+   GNU и в CI job `desktop` на MSVC); NSIS v0.1.15 установлен/запущен/удалён на текущей машине без admin (см. выше),
+   MSI на чистой системе/с admin не ставился. API-sidecar входит в установщик и автоматически стартует (проверено
+   и на debug-exe, и на установленном NSIS); sidecar несёт только `native`-движок (docling/marker в установщик не
+   входят); при аварийном завершении приложения процесс sidecar может остаться; успешное сохранение через нативный
+   диалог `save_file` не автоматизировано; drag&drop HTML5 в реальном WebView2 не проверялся (работает
+   `input type=file` и программный drop в Edge). Ограничения превью: PDF до 60 страниц, PPTX — текст первых
+   40 слайдов; очень большие файлы через base64 IPC лучше перевести на потоковый IPC.
 5. **Подпись и зарубежные платформы не сделаны.** Authenticode/GPG-ключей нет; macOS dmg и arm64-сборки на
    Windows-машине не проверить (нужны macOS/arm64 runner и подпись); MSI/NSIS не подписаны.
 6. **Извлечение изображений и векторной графики проверено на синтетике и публичных PDF (native; docling — только
@@ -639,6 +648,9 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `jre25`, `jre21`; в репозиторий не входят, Java-процесс после теста остановлен). JRE 21 недостаточно —
   нужен Java 25; запуск: `java25 -Xmx1024m -jar Stirling-PDF-server.jar --server.port=8080` из `run/`;
   для бенчмарка `STIRLING_URL=http://127.0.0.1:8080`.
+- Инсталляторы v0.1.15 для проверки лежат в `%TEMP%\opencode`: `PdfToAll_0.1.15_x64-setup.exe` (NSIS),
+  `PdfToAll_0.1.15_x64_en-US.msi`, распакованный `pdftoall-msi-extract`; после проверки NSIS удалён из
+  `%LOCALAPPDATA%\PdfToAll`, Java-процесс Stirling остановлен.
 - Сборку Python-exe запускайте из чистой venv `pdftoall-build` и с выводом вне папки репозитория:
   `powershell -File packaging\build-windows.ps1 -Version 0.1.4 -OutputRoot "$env:TEMP\pdftoall-build"`
   (на GitHub Actions используется `pwsh`; локально скрипт проверен и в Windows PowerShell 5.1). Смоук-тест —
