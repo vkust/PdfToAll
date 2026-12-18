@@ -88,6 +88,6 @@ pdf.js (Apache-2.0), docx-preview (Apache-2.0), JSZip (MIT/GPLv3), SheetJS (`xls
 - Lite-установщик несёт только `native`; `docling`/`marker` ставятся отдельным engine pack (Windows x64,
   ~1.2 ГБ) из GitHub Release. Если пакет не установлен, `auto` на скане вернёт понятную ошибку «no OCR engine
   is installed», а явный `native` на скане вставит страницы как изображения.
-- Uninstaller (NSIS) удаляет exe/ярлыки, но пользовательский кэш `%LOCALAPPDATA%\PdfToAll\engines\pack`
-  (~2 ГБ) не удаляется автоматически — он переиспользуется при переустановке. Если место нужно вернуть,
-  удалите каталог `%LOCALAPPDATA%\PdfToAll` вручную.
+- Кнопка **«Удалить движки OCR»** в блоке engine pack удаляет пакет (~2 ГБ) и перезапускает API на `native`;
+  NSIS-uninstaller также очищает `%LOCALAPPDATA%\PdfToAll\engines` через хук
+  `desktop/src-tauri/installer-hooks.nsh`.

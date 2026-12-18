@@ -22,8 +22,8 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (`benchmarks/real_scan_corpus.json`, `docs/real_scan_benchmark.md`), «камерные» сканы с перспективой/тенями
 (`benchmarks/camera_corpus.json`, `docs/camera_scan_benchmark.md`) и рукописный Gettysburg Address с эталонной
 транскрипцией (`benchmarks/handwriting_corpus.json`, `docs/handwriting_benchmark.md`); добавлен загружаемый
-OCR engine pack (docling + marker + модели, установка из десктоп-приложения); версия 0.1.19.
-Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
+OCR engine pack (docling + marker + модели, установка из десктоп-приложения, удаление из UI и при NSIS-uninstall);
+версия 0.1.20. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
 
@@ -31,10 +31,11 @@ OCR engine pack (docling + marker + модели, установка из дес
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.19`; релиз v0.1.19 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+Текущая версия `0.1.20`; релиз v0.1.19 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
 windows `.zip` (~46,9 МБ), `PdfToAll_0.1.19_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.19_x64_en-US.msi`
 (~49,7 МБ), `SHA256SUMS.txt` и `pdftoall-engines-1.0.0-windows-x64.zip` (~1,26 ГБ, OCR engine pack); релизы
-v0.1.0–v0.1.18 остаются в истории.
+v0.1.0–v0.1.18 остаются в истории. Версия 0.1.20 (кнопка удаления OCR-движков и очистка движков при NSIS-uninstall)
+готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -139,9 +140,13 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` (иначе fallback на native sidecar); команды `engine_pack_status` и
   `install_engine_pack` (curl.exe скачивает ZIP, tar.exe распаковывает во временный `.installing`, атомарная замена
   `pack`, `restart_backend`, события `engine-pack-progress`); URL — константа `ENGINE_PACK_URL` (v0.1.19 release asset),
-  переопределяется `PDFTOALL_ENGINE_PACK_URL`. Фронтенд: блок «OCR-движки (engine pack)» с кнопкой установки,
-  `auto` по умолчанию (если в localStorage не сохранено иное), недоступные движки отключаются по `/health`,
-  `native` на скане предупреждает о картинках; при `stage=done` обновляет статус пакета.
+  переопределяется `PDFTOALL_ENGINE_PACK_URL`. Команда `remove_engine_pack` останавливает backend, удаляет
+  `<root>\pack` и временные zip/staging, запускает backend заново (native sidecar); NSIS pre-uninstall hook
+  `desktop/src-tauri/installer-hooks.nsh` (`NSIS_HOOK_PREUNINSTALL`) делает `RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`,
+  в `tauri.conf.json` — `bundle.windows.nsis.installerHooks`. Фронтенд: блок «OCR-движки (engine pack)» с кнопкой
+  установки/удаления (при установленном пакете — «Удалить движки OCR (освободить ~2 ГБ)» с confirm), `auto` по
+  умолчанию (если в localStorage не сохранено иное), недоступные движки отключаются по `/health`, `native` на
+  скане предупреждает о картинках; при `stage=done` обновляет статус пакета.
 
 ## Что проверено запуском
 
@@ -223,6 +228,12 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   освободило порт. `uninstall.exe /S` вернул 0 и удалил exe, но оставил `%LOCALAPPDATA%\PdfToAll\engines`
   (2,06 ГБ) как кэш; после проверки каталог удалён вручную. Тест проводился на текущей ОС с очищенными данными
   приложения, не на отдельной чистой машине.
+- v0.1.20: кнопка «Удалить движки OCR» проверена через CDP на debug-app с dummy-pack root (Python embeddable без
+  pdftoall, `VERSION 9.9.9`): `engine_pack_status` installed=true, button text «Удалить движки OCR…», после клика
+  (confirm переопределён) пакет удалён, backend перезапущен на native sidecar (`/health` native, docling/marker
+  false), UI вернулся к «только native»/«Установить…». NSIS debug-сборка (`tauri build --debug --bundles nsis`,
+  hook) собралась (73 356 226 Б); установка `/S` + dummy `engines\pack\dummy.txt` + `uninstall.exe /S` → каталог
+  установки и `engines` полностью удалены.
 - Адаптеры docling 2.159.1 и marker-pdf 2.2.1 прогнаны на реальных PDF (тестовый, две колонки, кириллица, скан без
   текстового слоя) до и после исправления — результаты в разделе «Движки: что показал запуск». Новые адаптеры
   проверены end-to-end: marker даёт геометрию/списки/таблицы, docling — перевёрнутые bbox, списки и таблицы;
@@ -401,7 +412,8 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
    и на debug-exe, и на установленном NSIS); Lite-sidecar несёт только `native`; **OCR engine pack** в установщик
    не входит — скачивается из GitHub Release кнопкой в приложении (~1.2 ГБ), ставится в `%LOCALAPPDATA%\PdfToAll\engines\pack`
    и проверен на debug-exe (локальный `file://` URL) и на установленном NSIS v0.1.19 с реальным GitHub asset
-   (см. выше), но не на отдельной чистой ОС; uninstaller оставляет кэш engine pack (~2 ГБ) до ручного удаления;
+   (см. выше), но не на отдельной чистой ОС; удаление движков из UI и очистка `engines` NSIS-uninstaller
+   проверены в v0.1.20 на debug-сборке; кэш движков (~2 ГБ) удаляется uninstaller'ом только в NSIS (MSI не проверен);
    лицензии весов docling/marker (OpenRAIL-M и др.) требуют отдельной проверки перед перепаковкой; при аварийном
    завершении процесса sidecar/engine pack может остаться; успешное сохранение через нативный диалог `save_file` не
    автоматизировано; drag&drop HTML5 в реальном WebView2 не проверялся (работает `input type=file` и программный
@@ -545,9 +557,10 @@ API marker, проверенное в версии 2.2.1:
   Windows 10/11), staging `.installing`, атомарная замена `pack`, `restart_backend`; `ENGINE_PACK_URL` —
   константа на asset v0.1.19 (переопределяется `PDFTOALL_ENGINE_PACK_URL`). Без пакета установщик остаётся
   ~48 МБ; при `native` на скане DOCX будет из картинок, при `auto` — ошибка `no OCR engine is installed`; после
-  установки пакета `auto` выбирает docling/marker. **NSIS uninstaller** удаляет exe/ярлыки, но оставляет
-  `%LOCALAPPDATA%\PdfToAll\engines` (~2 ГБ кэш движков) для переиспользования при переустановке — чистится
-  вручную или будущей кнопкой «Удалить движки OCR» (сейчас её нет).
+  установки пакета `auto` выбирает docling/marker. **NSIS uninstaller** с v0.1.20 вызывает
+  `NSIS_HOOK_PREUNINSTALL` (`desktop/src-tauri/installer-hooks.nsh`) и делает `RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`;
+  в UI при установленном пакете кнопка меняется на «Удалить движки OCR (освободить ~2 ГБ)» → `remove_engine_pack`
+  (останавливает backend, удаляет `pack`/zip/staging, перезапускает native sidecar).
 - **Сломанный PDF-импорт LibreOffice не падает, а пишет валидный .docx на 5 КБ** с текстом
   `"This PDF file is encrypted and can't be opened."` Поэтому есть `validate_libreoffice_output()`.
   Апостроф в XML приходит как `&apos;` — маркер ищется по префиксу `encrypted and can`.
@@ -878,7 +891,11 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     `auto` по умолчанию, отключение недоступных движков и предупреждение для `native` на скане, тесты сборщика;
     проверено на debug-exe с локальным `file://` ZIP и реальным OCR через API. Версия 0.1.19 опубликована
     тегом `v0.1.19`, `pdftoall-engines-1.0.0-windows-x64.zip` приложен к релизу (1 259 722 692 Б), URL 206.
-20. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+20. **[сделано]** Удаление OCR engine pack: кнопка «Удалить движки OCR» в UI → Rust `remove_engine_pack`
+    (stop backend → удалить `<root>\pack`/zip/staging → restart native sidecar), NSIS pre-uninstall hook
+    `installer-hooks.nsh` (`RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`, `bundle.windows.nsis.installerHooks`),
+    проверено на debug-app (CDP) и debug NSIS install/uninstall. Версия 0.1.20 — опубликовать тегом `v0.1.20`.
+21. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине.
 
 ## Как передать мне работу обратно

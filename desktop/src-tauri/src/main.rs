@@ -348,6 +348,44 @@ async fn install_engine_pack(app: AppHandle) -> Result<EnginePackStatus, String>
     }
 }
 
+fn remove_engine_pack_blocking(app: &AppHandle) -> Result<EnginePackStatus, String> {
+    let root = engine_root().ok_or_else(|| "cannot locate app data directory".to_string())?;
+    let state = app.state::<BackendProcess>();
+    stop_backend(&state);
+    for _ in 0..30 {
+        if !api_reachable(API_PORT) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    if api_reachable(API_PORT) {
+        return Err("port 8765 is used by an external API; stop it and retry".to_string());
+    }
+    let pack = root.join("pack");
+    if pack.exists() {
+        fs::remove_dir_all(&pack).map_err(|err| format!("cannot remove {}: {err}", pack.display()))?;
+    }
+    for name in ["pack.zip", "pack.zip.part"] {
+        let _ = fs::remove_file(root.join(name));
+    }
+    for name in [".installing", ".old"] {
+        let _ = fs::remove_dir_all(root.join(name));
+    }
+    let child = start_backend();
+    if let Ok(mut guard) = state.0.lock() {
+        *guard = child;
+    };
+    Ok(engine_pack_status_inner())
+}
+
+#[tauri::command]
+async fn remove_engine_pack(app: AppHandle) -> Result<EnginePackStatus, String> {
+    match tauri::async_runtime::spawn_blocking(move || remove_engine_pack_blocking(&app)).await {
+        Ok(result) => result,
+        Err(err) => Err(format!("engine pack remove task failed: {err}")),
+    }
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
@@ -358,7 +396,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             save_file,
             engine_pack_status,
-            install_engine_pack
+            install_engine_pack,
+            remove_engine_pack
         ])
         .build(tauri::generate_context!())
         .expect("error while building PdfToAll desktop shell");

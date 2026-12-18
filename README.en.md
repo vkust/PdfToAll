@@ -12,7 +12,7 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.19 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
+**Status:** v0.1.20 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
 PPTX geometry, lists, headers/footers and broken-PDF errors are fixed. Neural adapters (docling, marker) now
 preserve geometry, headings, lists and tables; docling uses EasyOCR for Russian/English, and `--engine auto`
 routes via `detect()`. The CLI supports batch mode (files/directories) and `pdftoall serve` (the local API is included in Windows/Linux
@@ -39,18 +39,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.19_amd64.deb
+sudo dpkg -i pdftoall_0.1.20_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.19-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.20-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.19-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.20-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.19-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.19_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.19_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
+Windows: unzip `pdftoall-0.1.20-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.20_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.20_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
 started by the app when port 8765 is free; an external API (`pdftoall serve --port 8765` or
 `uvicorn pdftoall.api:app --port 8765`) is also supported.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
@@ -139,8 +139,9 @@ format/engine selection, progress/cancel via `/jobs`, source PDF preview (pdf.js
 The lightweight installer (~48 MB) bundles only `native`; for scans/OCR the sidebar has an **engine pack** install
 button (`docling` + `marker` + models, ~1.2 GB, one-time internet download): the pack is extracted to
 `%LOCALAPPDATA%\PdfToAll\engines\pack`, the API restarts with the pack's embedded Python and works offline afterwards.
-`auto` is the default, unavailable engines are disabled, and selecting `native` on a scan warns that pages will
-become images without OCR.
+A "Remove OCR engines" button frees ~2 GB and switches the API back to `native`; the NSIS uninstaller also removes
+`engines`. `auto` is the default, unavailable engines are disabled, and selecting `native` on a scan warns that pages
+will become images without OCR.
 
 ```bash
 cd desktop

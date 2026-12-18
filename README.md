@@ -12,7 +12,7 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.19 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
+**Статус:** v0.1.20 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
 списки, колонтитулы и ошибки на битых PDF. Адаптеры нейродвижков (docling, marker) сохраняют геометрию, заголовки,
 списки и таблицы; docling использует EasyOCR для русского/английского, есть `--engine auto` по `detect()`.
 CLI умеет пакетный режим (файлы/каталоги) и команду `pdftoall serve` (локальный API входит в Windows/Linux
@@ -39,18 +39,18 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.19_amd64.deb
+sudo dpkg -i pdftoall_0.1.20_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.19-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.20-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.19-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.20-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.19-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
+Windows: распаковать `pdftoall-0.1.20-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
 (внутри `pdftoall.exe serve` для локального API и `THIRD_PARTY_LICENSES.txt`). Десктоп-оболочка: установщики
-`PdfToAll_0.1.19_x64-setup.exe` (NSIS) и `PdfToAll_0.1.19_x64_en-US.msi` — самодостаточные: API-sidecar
+`PdfToAll_0.1.20_x64-setup.exe` (NSIS) и `PdfToAll_0.1.20_x64_en-US.msi` — самодостаточные: API-sidecar
 (`pdftoall-api.exe`) входит в установщик и поднимается приложением, если порт 8765 свободен; внешний API
 (`pdftoall serve --port 8765` или `uvicorn pdftoall.api:app --port 8765`) тоже поддерживается.
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
@@ -139,7 +139,8 @@ curl -X DELETE http://127.0.0.1:8765/jobs/<id>      # удалить задан�
 Лёгкий установщик (~48 МБ) содержит только `native`; для сканов и OCR в сайдбаре есть кнопка установки
 **engine pack** (`docling` + `marker` + модели, ~1.2 ГБ, один раз нужен интернет): пакет кладётся в
 `%LOCALAPPDATA%\PdfToAll\engines\pack`, API перезапускается на встроенном Python пакета и дальше работает офлайн.
-По умолчанию выбран `auto`, недоступные движки отключаются в списке, а `native` на скане предупреждает,
+Кнопка «Удалить движки OCR» освобождает ~2 ГБ и возвращает API на `native`; NSIS-uninstaller также очищает
+`engines`. По умолчанию выбран `auto`, недоступные движки отключаются в списке, а `native` на скане предупреждает,
 что без OCR страницы станут картинками.
 
 ```bash

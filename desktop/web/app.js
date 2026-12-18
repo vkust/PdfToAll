@@ -111,8 +111,9 @@ function updateEnginePackStatus(status) {
   }
   if (status.installed) {
     statusEl.textContent = `Установлены движки OCR (engine pack v${status.version || status.expected_version}).`;
-    button.hidden = true;
-    button.disabled = false;
+    button.hidden = false;
+    button.disabled = state.enginePackInstalling;
+    button.textContent = 'Удалить движки OCR (освободить ~2 ГБ)';
   } else {
     statusEl.textContent = 'Сейчас доступен только native (без OCR). Сканы без текстового слоя превратятся в картинки.';
     button.hidden = false;
@@ -150,6 +151,44 @@ async function initEnginePack() {
     updateEnginePackStatus(status);
   } catch (error) {
     statusEl.textContent = `Не удалось проверить пакет движков: ${String(error)}`;
+  }
+}
+
+async function removeEnginePack() {
+  const tauri = window.__TAURI__;
+  if (!tauri?.core?.invoke || state.enginePackInstalling) return;
+  if (!window.confirm('Удалить OCR-движки? Пакет ~1,2 ГБ придётся скачать заново.')) return;
+  state.enginePackInstalling = true;
+  const button = $('engine-pack-install');
+  const statusEl = $('engine-pack-status');
+  button.disabled = true;
+  button.textContent = 'Удаление…';
+  try {
+    const status = await tauri.core.invoke('remove_engine_pack');
+    updateEnginePackStatus(status);
+    toast('Движки OCR удалены', 'ok');
+    const deadline = Date.now() + 60000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      await checkHealth(true);
+      if (state.apiOnline && !state.engines?.docling && !state.engines?.marker) break;
+    }
+    updateEnginePackStatus(status);
+  } catch (error) {
+    statusEl.textContent = `Ошибка удаления движков OCR: ${String(error)}`;
+    toast(`Не удалось удалить движки OCR: ${String(error)}`, 'error');
+    button.disabled = false;
+    button.textContent = 'Удалить движки OCR (освободить ~2 ГБ)';
+  } finally {
+    state.enginePackInstalling = false;
+  }
+}
+
+async function onEnginePackClick() {
+  if (state.enginePack?.installed) {
+    await removeEnginePack();
+  } else {
+    await installEnginePack();
   }
 }
 
@@ -1049,7 +1088,7 @@ apiInput.addEventListener('keydown', (event) => {
     checkHealth(false);
   }
 });
-$('engine-pack-install').addEventListener('click', installEnginePack);
+$('engine-pack-install').addEventListener('click', onEnginePackClick);
 $('engine-select').addEventListener('change', () => {
   updateEngineHint();
   saveSettings();
