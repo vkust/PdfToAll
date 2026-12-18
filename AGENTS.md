@@ -26,10 +26,9 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.14`; релиз v0.1.13 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.13_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.13_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.12 остаются в истории. Версия 0.1.14 (LibreOffice CLI fallback
-и сравнение на публичном корпусе) готовится к публикации.
+Текущая версия `0.1.14`; релиз v0.1.14 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.14_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.14_x64_en-US.msi`
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.13 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -251,6 +250,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.13 (тег `v0.1.13`, коммит `15fe1d5`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.13` прошёл; 83 теста passed, 1 skipped.
+- Релиз v0.1.14 (тег `v0.1.14`, коммит `8ec2d9a`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.14` прошёл; 85 тестов passed, 1 skipped.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -694,7 +696,7 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     или `soffice --headless --infilter=... --convert-to ...` с временным профилем; `_docx_metrics` в
     `run_public_benchmark.py` читает `word/document.xml` без `mc:Fallback`; `docs/libreoffice_benchmark.md`,
     `benchmarks/libreoffice_results.json`; тесты mock-команды и реальный запуск на LibreOffice 26.8.3 (7/7 OK,
-    170 с, 0 таблиц/картинок в layout-режиме). Версия 0.1.14 — опубликовать тегом `v0.1.14`.
+    170 с, 0 таблиц/картинок в layout-режиме). Версия 0.1.14 опубликована тегом `v0.1.14`, release workflow зелёный.
 15. После исходного плана (см. README roadmap): сравнение со Stirling-PDF (нужны Java/Stirling), настоящие сканы
     с камеры/рукописью, подпись сборок, macOS dmg, arm64, установка установщиков на чистой машине.
 
