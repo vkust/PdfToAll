@@ -4,7 +4,7 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
-Обновлено 17.12.2026 на Windows-машине: движки docling и marker проверены на реальных PDF; дефекты 1–11
+Обновлено 18.12.2026 на Windows-машине: движки docling и marker проверены на реальных PDF; дефекты 1–11
 исправлены (раздел «Дефекты: все исправлены»); адаптеры docling/marker передают геометрию, уровни
 заголовков, списки и таблицы; добавлен `--engine auto` с проверенной на бенчмарке логикой (native / docling для
 2 и 3+ колонок / marker для сканов); API получил фоновые задания с прогрессом/отменой и очистку temp, CLI —
@@ -21,10 +21,9 @@ docling → DOCX/PPTX); API-sidecar `pdftoall-api.exe` встроен в Tauri-�
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.9`; релиз v0.1.8 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.8_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.8_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.8 остаются в истории. Версия 0.1.9 (определение 3+ колонок
-в `detect()`/`auto`, 3-column корпус) готовится к публикации.
+Текущая версия `0.1.9`; релиз v0.1.9 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.9_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.9_x64_en-US.msi`
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.8 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -133,8 +132,8 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   Первый запуск publish упал на `sha256sum *` из-за подпапок `nsis/`/`msi/` в артефакте — исправлено staging-
   папкой `desktop-installers/` и перестановкой тега до публикации
 - Бенчмарк 0.1.9 (7 PDF, CPU, Windows, без LibreOffice): native — avg text F1 0.711 / order 0.570 / table recall
-  0.600 / 0.50 с (avg 0.07 с; сканы native ~0.16–0.17 с из-за рендера изображения); docling — 0.996 / 0.993 /
-  1.000 / 96.6 с (avg 13.8 с); marker — 0.995 / 0.946 / 1.000 / 21.7 с (avg 3.1 с). Ключевое: two_column
+  0.600 / 0.60 с (avg 0.09 с; сканы native ~0.16–0.17 с из-за рендера изображения); docling — 0.996 / 0.993 /
+  1.000 / 97.8 с (avg 14.0 с); marker — 0.995 / 0.946 / 1.000 / 20.9 с (avg 3.0 с). Ключевое: two_column
   native order 0.544, docling 1.000, marker 0.964 (теряет мелкие заголовки); three_column native 0.468,
   marker 0.660, docling 1.000; сканы: marker 1.000 за ~3.1 с, docling 0.979–1.000 за 20–23 с, native 0
   (пусто, scanned=True). Авто-роутинг: simple digital → native, 2/3 columns → docling, scan → marker; все 7
@@ -154,6 +153,10 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.8 (тег `v0.1.8`, коммит `cd85482`): release workflow зелёный (linux, windows, desktop, publish);
   CI desktop job собрал MSVC-sidecar и установщики с ним: NSIS 48,5 МБ, MSI 49,7 МБ; Linux-пакеты и windows zip
   прежних размеров (~63 / ~47 МБ); `version.py --check --tag 0.1.8` прошёл; 73 теста passed, 1 skipped
+- Релиз v0.1.9 (тег `v0.1.9`, коммит `b5368b5`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.9` прошёл; 74 теста passed, 1 skipped. В корпус добавлен
+  `07_three_column.pdf`; `.gitattributes` помечает PDF/Office-бинарники как binary.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -530,7 +533,7 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
 9. **[сделано]** Расширение правил `auto`: `detect()` считает `columns` (сегменты строк по разрывам ≥4% ширины,
    голосование по ≥60% строк), корпус дополнен `07_three_column.pdf` (+ground truth) и фикстурой `three_column_pdf`;
    3 колонки → docling (order 1.000 против native 0.468 и marker 0.660); бенчмарк перегенерирован (7 PDF), все
-   `auto_choice` ожидаемые. Версия 0.1.9 — опубликовать тегом `v0.1.9`.
+   `auto_choice` ожидаемые. Версия 0.1.9 опубликована тегом `v0.1.9`, release workflow зелёный.
 10. После исходного плана (см. README roadmap): публичный корпус PDF и сравнение с LibreOffice/Stirling,
    векторная графика, подпись сборок, macOS dmg, arm64.
 
