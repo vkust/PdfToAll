@@ -54,11 +54,40 @@ def download(url: str, target: Path) -> None:
         temp.unlink(missing_ok=True)
 
 
-def _rasterize_pages(source: Path, target: Path, max_pages: int) -> None:
+def _degrade(image, degrade: dict | None):
+    """Apply scan degradation: skew, blur, sensor noise (JPEG handled on save)."""
+    from PIL import Image, ImageChops, ImageFilter
+
+    if not degrade:
+        return image
+    spec = dict(degrade)
+    angle = float(spec.get("skew", 0.0) or 0.0)
+    if angle:
+        image = image.rotate(angle, resample=Image.BICUBIC, expand=False, fillcolor=255)
+    radius = float(spec.get("blur", 0.0) or 0.0)
+    if radius > 0:
+        image = image.filter(ImageFilter.GaussianBlur(radius))
+    sigma = float(spec.get("noise", 0.0) or 0.0)
+    if sigma > 0:
+        noise = Image.effect_noise(image.size, sigma).convert("L")
+        image = ImageChops.add(image, noise, scale=1.0, offset=-128)
+    return image
+
+
+def _rasterize_pages(
+    source: Path,
+    target: Path,
+    max_pages: int,
+    degrade: dict | None = None,
+) -> None:
     import pypdfium2 as pdfium
     from PIL import ImageOps
     from reportlab.pdfgen import canvas
 
+    spec = degrade or {}
+    dpi = float(spec.get("dpi", 144.0) or 144.0)
+    scale = dpi / 72.0
+    jpeg_quality = spec.get("jpeg_quality")
     pdf = pdfium.PdfDocument(str(source))
     target.parent.mkdir(parents=True, exist_ok=True)
     c = canvas.Canvas(str(target))
@@ -66,13 +95,18 @@ def _rasterize_pages(source: Path, target: Path, max_pages: int) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         for index in range(min(max_pages, len(pdf))):
             page = pdf[index]
-            bitmap = page.render(scale=2.0)
+            bitmap = page.render(scale=scale)
             image = ImageOps.autocontrast(bitmap.to_pil().convert("L"))
-            width, height = image.width / 2.0, image.height / 2.0
+            image = _degrade(image, degrade)
+            width, height = image.width / scale, image.height / scale
             c.setPageSize((width, height))
-            png = Path(tmp) / f"page-{index}.png"
-            image.save(png, optimize=True)
-            c.drawImage(str(png), 0, 0, width=width, height=height, preserveAspectRatio=False)
+            if jpeg_quality:
+                image_path = Path(tmp) / f"page-{index}.jpg"
+                image.save(image_path, format="JPEG", quality=int(jpeg_quality), optimize=True)
+            else:
+                image_path = Path(tmp) / f"page-{index}.png"
+                image.save(image_path, optimize=True)
+            c.drawImage(str(image_path), 0, 0, width=width, height=height, preserveAspectRatio=False)
             c.showPage()
     c.save()
     pdf.close()
@@ -112,7 +146,12 @@ def fetch(manifest_path: Path, out_dir: Path, force: bool = False) -> list[Path]
             if not source.exists():
                 raise FileNotFoundError(f"{doc['id']}: source {source} is missing")
             if force or not target.exists():
-                _rasterize_pages(source, target, int(doc.get("rasterize_pages", 1)))
+                _rasterize_pages(
+                    source,
+                    target,
+                    int(doc.get("rasterize_pages", 1)),
+                    degrade=doc.get("degrade"),
+                )
                 print(f"generate {doc['file']} <- {source_doc['file']} ({target.stat().st_size} bytes)")
             else:
                 print(f"ok       {doc['file']} ({target.stat().st_size} bytes, derived)")

@@ -61,6 +61,44 @@ def test_ocr_corpus_manifest_covers_multiple_languages():
         assert int(scan["rasterize_pages"]) == 2
 
 
+def test_dirty_corpus_manifest_has_degraded_scans():
+    fetch = _load_benchmark_module("fetch_public_corpus")
+    documents = fetch.load_manifest(BENCHMARKS / "dirty_corpus.json")
+    ids = {doc["id"] for doc in documents}
+    dirty = [doc for doc in documents if "degrade" in doc]
+    assert len(dirty) == 4
+    languages = {
+        kind for doc in dirty for kind in doc["kind"] if kind in {"english", "russian", "french", "spanish"}
+    }
+    assert languages == {"english", "russian", "french", "spanish"}
+    for doc in dirty:
+        assert doc["expected_engine"] == "marker"
+        assert doc["derived_from"] in ids
+        assert doc.get("ocr_lang")
+        assert int(doc["rasterize_pages"]) == 1
+        assert {"dpi", "skew", "noise", "blur", "jpeg_quality"} <= set(doc["degrade"])
+
+
+def test_fetch_public_corpus_degrade_generates_scanned_pdf(sample_pdf, tmp_path):
+    from pdftoall.convert import parse
+
+    fetch = _load_benchmark_module("fetch_public_corpus")
+    target = tmp_path / "dirty.pdf"
+    fetch._rasterize_pages(
+        Path(sample_pdf),
+        target,
+        1,
+        degrade={"dpi": 96, "skew": 1.5, "noise": 10, "blur": 0.8, "jpeg_quality": 50},
+    )
+    assert target.stat().st_size > 1000
+    doc = parse(str(target), engine="native")
+    assert doc.scanned is True
+    assert doc.char_count == 0
+    images = [block for page in doc.pages for block in page.blocks if block.kind == "image"]
+    assert len(images) == 1
+    assert images[0].image is not None and images[0].image.width > 300
+
+
 def test_public_benchmark_applies_per_document_ocr_lang(sample_pdf, tmp_path, monkeypatch):
     runner = _load_benchmark_module("run_public_benchmark")
     corpus = tmp_path / "corpus"

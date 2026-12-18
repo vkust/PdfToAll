@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "description": "Деградированные сканы публичных UDHR (en/ru/fr/es, 1 страница): наклон, размытие, шум и JPEG-артефакты.",
+  "documents": [
+    {
+      "id": "un_udhr_en",
+      "file": "un_udhr_en.pdf",
+      "url": "https://archives.un.org/sites/archives.un.org/files/UDHR/udhr.pdf",
+      "sha256": "245f28011786fbe03c1b2d10248d42cdbcec147731eacf6a199df28985c97c90",
+      "bytes": 118290,
+      "kind": ["digital", "english", "single_column"],
+      "expected_engine": "native",
+      "source": "UN Archives — Universal Declaration of Human Rights",
+      "license": "United Nations document"
+    },
+    {
+      "id": "un_udhr_ru",
+      "file": "un_udhr_ru.pdf",
+      "url": "https://legal.un.org/avl/pdf/ha/udhr/udhr_ph_r.pdf",
+      "sha256": "1f65b448ddd5703f4ecc2f675d9bf836013c049b817ab0fcc67988681a707696",
+      "bytes": 69769,
+      "kind": ["digital", "russian", "single_column"],
+      "expected_engine": "native",
+      "source": "UN Audiovisual Library of International Law — Всеобщая декларация прав человека",
+      "license": "United Nations document"
+    },
+    {
+      "id": "un_udhr_fr",
+      "file": "un_udhr_fr.pdf",
+      "url": "https://learningpartnership.org/sites/default/files/resources/pdfs/UDHR%20%28French%29.pdf",
+      "sha256": "59b77cdb4a074b95009e409ffc80d22237cc96c6779283e0850bf9e1ce2af9b2",
+      "bytes": 58219,
+      "kind": ["digital", "french", "single_column"],
+      "expected_engine": "native",
+      "source": "UN UDHR — French (Learning Partnership)",
+      "license": "United Nations document"
+    },
+    {
+      "id": "un_udhr_es",
+      "file": "un_udhr_es.pdf",
+      "url": "https://learningpartnership.org/sites/default/files/resources/pdfs/UDHR%20%28Spanish%29.pdf",
+      "sha256": "bdb502756316c23f418f0f2a5a4855ebefc08b6f67e05028f187cd6e3357268e",
+      "bytes": 186317,
+      "kind": ["digital", "spanish", "single_column"],
+      "expected_engine": "native",
+      "source": "UN UDHR — Spanish (Learning Partnership)",
+      "license": "United Nations document"
+    },
+    {
+      "id": "dirty_udhr_en",
+      "file": "dirty_udhr_en.pdf",
+      "derived_from": "un_udhr_en",
+      "rasterize_pages": 1,
+      "ocr_lang": "en",
+      "degrade": {"dpi": 110, "skew": -1.5, "noise": 14, "blur": 1.0, "jpeg_quality": 50},
+      "kind": ["dirty_scan", "english", "derived_scan"],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_en degraded: 110 dpi, -1.5°, noise 14, blur 1.0, JPEG 50",
+      "license": "United Nations document (derived dirty scan)"
+    },
+    {
+      "id": "dirty_udhr_ru",
+      "file": "dirty_udhr_ru.pdf",
+      "derived_from": "un_udhr_ru",
+      "rasterize_pages": 1,
+      "ocr_lang": "ru,en",
+      "degrade": {"dpi": 120, "skew": 1.8, "noise": 10, "blur": 0.8, "jpeg_quality": 60},
+      "kind": ["dirty_scan", "russian", "derived_scan"],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_ru degraded: 120 dpi, +1.8°, noise 10, blur 0.8, JPEG 60",
+      "license": "United Nations document (derived dirty scan)"
+    },
+    {
+      "id": "dirty_udhr_fr",
+      "file": "dirty_udhr_fr.pdf",
+      "derived_from": "un_udhr_fr",
+      "rasterize_pages": 1,
+      "ocr_lang": "fr,en",
+      "degrade": {"dpi": 95, "skew": 1.2, "noise": 8, "blur": 1.2, "jpeg_quality": 45},
+      "kind": ["dirty_scan", "french", "derived_scan"],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_fr degraded: 95 dpi, +1.2°, noise 8, blur 1.2, JPEG 45",
+      "license": "United Nations document (derived dirty scan)"
+    },
+    {
+      "id": "dirty_udhr_es",
+      "file": "dirty_udhr_es.pdf",
+      "derived_from": "un_udhr_es",
+      "rasterize_pages": 1,
+      "ocr_lang": "es,en",
+      "degrade": {"dpi": 130, "skew": -2.0, "noise": 16, "blur": 0.9, "jpeg_quality": 55},
+      "kind": ["dirty_scan", "spanish", "derived_scan"],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_es degraded: 130 dpi, -2.0°, noise 16, blur 0.9, JPEG 55",
+      "license": "United Nations document (derived dirty scan)"
+    }
+  ]
+}

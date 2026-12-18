@@ -1,0 +1,324 @@
+{
+  "generated_at": "2026-12-18T06:40:59+00:00",
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "versions": {
+      "pdftoall": "0.1.12",
+      "docling": "2.159.1",
+      "marker-pdf": "2.2.1",
+      "easyocr": "1.7.2"
+    },
+    "engines_available": {
+      "native": true,
+      "docling": true,
+      "marker": true
+    }
+  },
+  "warmup_seconds": {},
+  "manifest": "benchmarks/dirty_corpus.json",
+  "description": "Деградированные сканы публичных UDHR (en/ru/fr/es, 1 страница): наклон, размытие, шум и JPEG-артефакты.",
+  "engines": [
+    "native",
+    "docling",
+    "marker"
+  ],
+  "ids": [
+    "dirty_udhr_en",
+    "dirty_udhr_ru",
+    "dirty_udhr_fr",
+    "dirty_udhr_es"
+  ],
+  "max_pages": 1,
+  "truncated": {
+    "dirty_udhr_en": false,
+    "dirty_udhr_ru": false,
+    "dirty_udhr_fr": false,
+    "dirty_udhr_es": false
+  },
+  "documents": [
+    {
+      "id": "dirty_udhr_en",
+      "file": "dirty_udhr_en.pdf",
+      "derived_from": "un_udhr_en",
+      "rasterize_pages": 1,
+      "ocr_lang": "en",
+      "degrade": {
+        "dpi": 110,
+        "skew": -1.5,
+        "noise": 14,
+        "blur": 1.0,
+        "jpeg_quality": 50
+      },
+      "kind": [
+        "dirty_scan",
+        "english",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_en degraded: 110 dpi, -1.5°, noise 14, blur 1.0, JPEG 50",
+      "license": "United Nations document (derived dirty scan)"
+    },
+    {
+      "id": "dirty_udhr_ru",
+      "file": "dirty_udhr_ru.pdf",
+      "derived_from": "un_udhr_ru",
+      "rasterize_pages": 1,
+      "ocr_lang": "ru,en",
+      "degrade": {
+        "dpi": 120,
+        "skew": 1.8,
+        "noise": 10,
+        "blur": 0.8,
+        "jpeg_quality": 60
+      },
+      "kind": [
+        "dirty_scan",
+        "russian",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_ru degraded: 120 dpi, +1.8°, noise 10, blur 0.8, JPEG 60",
+      "license": "United Nations document (derived dirty scan)"
+    },
+    {
+      "id": "dirty_udhr_fr",
+      "file": "dirty_udhr_fr.pdf",
+      "derived_from": "un_udhr_fr",
+      "rasterize_pages": 1,
+      "ocr_lang": "fr,en",
+      "degrade": {
+        "dpi": 95,
+        "skew": 1.2,
+        "noise": 8,
+        "blur": 1.2,
+        "jpeg_quality": 45
+      },
+      "kind": [
+        "dirty_scan",
+        "french",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_fr degraded: 95 dpi, +1.2°, noise 8, blur 1.2, JPEG 45",
+      "license": "United Nations document (derived dirty scan)"
+    },
+    {
+      "id": "dirty_udhr_es",
+      "file": "dirty_udhr_es.pdf",
+      "derived_from": "un_udhr_es",
+      "rasterize_pages": 1,
+      "ocr_lang": "es,en",
+      "degrade": {
+        "dpi": 130,
+        "skew": -2.0,
+        "noise": 16,
+        "blur": 0.9,
+        "jpeg_quality": 55
+      },
+      "kind": [
+        "dirty_scan",
+        "spanish",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_es degraded: 130 dpi, -2.0°, noise 16, blur 0.9, JPEG 55",
+      "license": "United Nations document (derived dirty scan)"
+    }
+  ],
+  "auto_routing": {
+    "matched": 4,
+    "total": 4,
+    "items": {
+      "dirty_udhr_en": {
+        "pages_full": 1,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      },
+      "dirty_udhr_ru": {
+        "pages_full": 1,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      },
+      "dirty_udhr_fr": {
+        "pages_full": 1,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      },
+      "dirty_udhr_es": {
+        "pages_full": 1,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      }
+    }
+  },
+  "summary": {
+    "native": {
+      "documents_ok": 4,
+      "documents_total": 4,
+      "total_seconds": 2.836,
+      "avg_seconds": 0.709,
+      "total_chars": 0,
+      "total_tables": 0,
+      "total_images": 4
+    },
+    "docling": {
+      "documents_ok": 4,
+      "documents_total": 4,
+      "total_seconds": 181.763,
+      "avg_seconds": 45.441,
+      "total_chars": 4988,
+      "total_tables": 0,
+      "total_images": 0
+    },
+    "marker": {
+      "documents_ok": 4,
+      "documents_total": 4,
+      "total_seconds": 17.678,
+      "avg_seconds": 4.42,
+      "total_chars": 9111,
+      "total_tables": 0,
+      "total_images": 0
+    }
+  },
+  "results": {
+    "native": {
+      "dirty_udhr_en": {
+        "seconds": 0.637,
+        "chars": 0,
+        "tables": 0,
+        "pages": 1,
+        "images": 1,
+        "scanned": true,
+        "ocr_text_f1": 0.0,
+        "ocr_order": 0.0
+      },
+      "dirty_udhr_ru": {
+        "seconds": 0.929,
+        "chars": 0,
+        "tables": 0,
+        "pages": 1,
+        "images": 1,
+        "scanned": true,
+        "ocr_text_f1": 0.0,
+        "ocr_order": 0.0
+      },
+      "dirty_udhr_fr": {
+        "seconds": 0.447,
+        "chars": 0,
+        "tables": 0,
+        "pages": 1,
+        "images": 1,
+        "scanned": true,
+        "ocr_text_f1": 0.0,
+        "ocr_order": 0.0
+      },
+      "dirty_udhr_es": {
+        "seconds": 0.823,
+        "chars": 0,
+        "tables": 0,
+        "pages": 1,
+        "images": 1,
+        "scanned": true,
+        "ocr_text_f1": 0.0,
+        "ocr_order": 0.0
+      }
+    },
+    "docling": {
+      "dirty_udhr_en": {
+        "seconds": 56.663,
+        "chars": 1530,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 0.8767,
+        "ocr_order": 0.8653
+      },
+      "dirty_udhr_ru": {
+        "seconds": 45.472,
+        "chars": 1698,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 0.2269,
+        "ocr_order": 0.1403
+      },
+      "dirty_udhr_fr": {
+        "seconds": 43.514,
+        "chars": 9,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": true,
+        "ocr_text_f1": 0.0,
+        "ocr_order": 0.0
+      },
+      "dirty_udhr_es": {
+        "seconds": 36.114,
+        "chars": 1751,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 0.9811,
+        "ocr_order": 0.9605
+      }
+    },
+    "marker": {
+      "dirty_udhr_en": {
+        "seconds": 7.027,
+        "chars": 1728,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 1.0,
+        "ocr_order": 1.0
+      },
+      "dirty_udhr_ru": {
+        "seconds": 3.942,
+        "chars": 3469,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 0.9872,
+        "ocr_order": 0.985
+      },
+      "dirty_udhr_fr": {
+        "seconds": 3.514,
+        "chars": 2151,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 0.9809,
+        "ocr_order": 0.9809
+      },
+      "dirty_udhr_es": {
+        "seconds": 3.195,
+        "chars": 1763,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 1.0,
+        "ocr_order": 1.0
+      }
+    }
+  }
+}
