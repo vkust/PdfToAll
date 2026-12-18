@@ -18,8 +18,9 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 вертикальным разрывам, извлечение векторной графики в native (кластеры путей → PNG в DOCX/PPTX) и деградированные
 сканы 4 языков (`benchmarks/dirty_corpus.json`, `docs/dirty_scan_benchmark.md`), сравнение с LibreOffice и Stirling-PDF
 на публичном корпусе (`docs/libreoffice_benchmark.md`, `docs/stirling_benchmark.md`), прямой
-`soffice --headless --infilter` fallback в мосте и реальные публичные сканы Wikimedia Commons
-(`benchmarks/real_scan_corpus.json`, `docs/real_scan_benchmark.md`); версия 0.1.16.
+`soffice --headless --infilter` fallback в мосте, реальные публичные сканы Wikimedia Commons
+(`benchmarks/real_scan_corpus.json`, `docs/real_scan_benchmark.md`) и «камерные» сканы с перспективой/тенями
+(`benchmarks/camera_corpus.json`, `docs/camera_scan_benchmark.md`); версия 0.1.17.
 Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
@@ -28,9 +29,10 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.16`; релиз v0.1.16 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+Текущая версия `0.1.17`; релиз v0.1.16 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
 windows `.zip` (~46,9 МБ), `PdfToAll_0.1.16_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.16_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.15 остаются в истории.
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.15 остаются в истории. Версия 0.1.17 («камерные» сканы
+с перспективой/тенями) готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -103,6 +105,11 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `fetch_public_corpus.py --manifest benchmarks/real_scan_corpus.json` кладёт PDF в общий игнорируемый каталог,
   прогон `--engines native,docling,marker --max-pages 4 --no-warmup` пишет `docs/real_scan_benchmark.md` и
   `benchmarks/real_scan_results.json`.
+- `benchmarks/camera_corpus.json` — 4 «камерных» скана UDHR (en/ru/fr/es, по 1 стр.): `degrade` с
+  `perspective` (Pillow `Image.Transform.QUAD`, верхние углы подтянуты внутрь) и `shadow` (повёрнутый
+  `Image.linear_gradient` + multiply, `shadow_angle`), плюс dpi/skew/blur/noise/jpeg; прогон
+  `--ids camera_... --max-pages 1 --no-warmup` пишет `docs/camera_scan_benchmark.md` и
+  `benchmarks/camera_scan_results.json`.
 - `packaging/version.py` — каноническая версия в `src/pdftoall/__init__.py` (`__version__`); `pyproject.toml`
   читает её динамически, `tauri.conf.json` без `version` (Tauri берёт из `Cargo.toml`), manpage без версии;
   `--write` синхронизирует `Cargo.toml`, `--check --tag X` проверяет всё (используется в release workflow).
@@ -121,13 +128,14 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 88 тестов: 87 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
+- 89 тестов: 88 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
   открывают полученные файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и
-  Python 3.12.10 — 87 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
+  Python 3.12.10 — 88 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
   `PDFTOALL_SOFFICE=<extracted>\program\soffice.com` `test_libreoffice_fallback` проходит реально (LibreOffice
   26.8.3), а mock-тест проверяет команду `--headless --infilter=writer_pdf_import --convert-to docx` и
   `PDFTOALL_SOFFICE`; mock-тест `stirling` проверяет multipart-поля `fileInput`/`outputFormat=docx`;
-  манифест real scan проверяется отдельным тестом. Регрессионные тесты исправлений —
+  манифесты real/camera scan проверяются отдельными тестами, генерация деградированного скана включает
+  perspective/shadow. Регрессионные тесты исправлений —
   `tests/test_render_quality.py`, `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX,
   управляющие символы, TTF-кириллица, списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека,
   API 422), `python -m pdftoall`, CORS для Tauri origin'ов (и запрет чужого Origin), `pdftoall serve` через
@@ -290,6 +298,12 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.15 (тег `v0.1.15`, коммит `7d62a9f`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.15` прошёл; 86 тестов passed, 1 skipped.
+- Бенчмарк 0.1.17 («камерные» сканы UDHR en/ru/fr/es по 1 стр., перспектива 0.04–0.06, тени 0.30–0.45,
+  dpi 110–140, наклон ±1.5–2.2°, blur 0.8–1.0, noise 8–14, JPEG 45–55; без прогрева): native — 3.6 с, 0 символов,
+  4 картинки; marker — 18.1 с (avg 4.5), 9 115 символов, avg OCR F1 ≈0.991 (en 1.000, ru 0.968, fr 1.000,
+  es 0.997), order ≈0.991; docling — 192.1 с (avg 48.0), 6 042 символа, avg F1 ≈0.705 (en 0.986, ru 0.135,
+  fr 0.715, es 0.985), order ≈0.627; auto 4/4 marker. Отчёт — `docs/camera_scan_benchmark.md`,
+  `benchmarks/camera_scan_results.json`.
 - Релиз v0.1.16 (тег `v0.1.16`, коммит `06cf3d7`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.16` прошёл; 87 тестов passed, 1 skipped.
@@ -301,8 +315,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
    (наклон/размытие/шум/JPEG, 1 стр.), сравнение с LibreOffice и Stirling-PDF на публичном корпусе выполнено
    (LibreOffice 7/7 DOCX, но без таблиц/картинок и без OCR в layout-режиме; Stirling 7/7 DOCX, 4 таблицы, без OCR),
    реальные публичные сканы Wikimedia Commons (2 письма, 5 стр.) проверены по объёму/времени/символам (marker
-   5 953, docling 3 626, native 54), но без эталонной транскрипции, а сканы с камеры/перспективой/тенями и
-   рукописный текст с эталоном не проверялись.** Известные ограничения:
+   5 953, docling 3 626, native 54), но без эталонной транскрипции; «камерные» сканы с перспективой/тенями
+   проверены с эталоном (marker avg F1 0.991 против docling 0.705, ru 0.135); рукописный текст с эталонной
+   транскрипцией не проверялся.** Известные ограничения:
    docling на тестовом PDF вернул `level=1` для всех `section_header`; marker на первой таблице тестового PDF
    склеил шапку (`Q1 Q2`, пустая колонка, 6 колонок вместо 5); на синтетическом two-column marker теряет мелкие
    заголовки (text F1 0.964), на three-column order 0.660 (docling 1.000); на публичных 4-страничных срезах docling
@@ -492,12 +507,14 @@ API marker, проверенное в версии 2.2.1:
   диакритику (fr F1 0.796 против 0.953). `run_public_benchmark.py` экспортирует `ocr_lang` из манифеста на время
   парса документа; marker (Surya/Indra) читает en/ru/fr/es без настройки языка. `benchmarks/ocr_corpus.json` и
   `benchmarks/public_corpus.json` используют общий каталог `benchmarks/public_corpus/` (в `.gitignore`).
-- **Грязные сканы:** `benchmarks/dirty_corpus.json` (UDHR en/ru/fr/es, по 1 стр.) + поле `degrade` в
-  `fetch_public_corpus.py::_rasterize_pages` (`dpi`, `skew` через `Image.BICUBIC`, `blur` `GaussianBlur`,
-  `noise` `Image.effect_noise`+`ImageChops.add(offset=-128)`, `jpeg_quality` сохранением JPEG). На них marker
-  устойчив (avg F1 0.992: en 1.000, ru 0.987, fr 0.981, es 1.000), docling EasyOCR ломается на наклоне/низком
-  dpi/французском (fr 0.000, ru 0.227, en 0.877, es 0.981; avg 0.521). Тест генерации проверяет, что PDF
-  получается `scanned=True`, 0 символов и 1 картинка.
+- **Камерные/грязные сканы:** `benchmarks/dirty_corpus.json` (UDHR en/ru/fr/es, по 1 стр.) + поле `degrade` в
+  `fetch_public_corpus.py::_rasterize_pages` (`dpi`, `skew` через `Image.BICUBIC`, `perspective` через
+  `Image.Transform.QUAD` с подтянутыми верхними углами, `shadow`/`shadow_angle` через повёрнутый
+  `Image.linear_gradient` + multiply, `blur` `GaussianBlur`, `noise` `Image.effect_noise`+`ImageChops.add(offset=-128)`,
+  `jpeg_quality` сохранением JPEG). На грязных сканах marker устойчив (avg F1 0.992: en 1.000, ru 0.987, fr 0.981,
+  es 1.000), docling EasyOCR ломается на наклоне/низком dpi/французском (fr 0.000, ru 0.227, en 0.877, es 0.981);
+  на «камерных» сканах (`benchmarks/camera_corpus.json`) marker avg F1 0.991, docling 0.705 (ru 0.135, fr 0.715).
+  Тест генерации проверяет, что PDF получается `scanned=True`, 0 символов и 1 картинка.
 - **Пайплайн docling с EasyOCR работает и на цифровых PDF** (~38 с на 3 страницы против ~27 с по умолчанию);
   всё равно включать OCR по умолчанию (`do_ocr=True`) полезно для смешанных документов.
 - **`resolve_engine("auto")`** использует `detect()`: простой цифровой PDF — `native` без загрузки моделей;
@@ -606,7 +623,7 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 88 тестов: 87 проходят, 1 skip без LibreOffice/soffice; ~14 с
+python -m pytest -q            # 89 тестов: 88 проходят, 1 skip без LibreOffice/soffice; ~14 с
 python -m ruff check src tests packaging benchmarks
 python packaging/version.py --check  # единый источник версии
 
@@ -761,8 +778,12 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     `benchmarks/real_scan_results.json`, тест манифеста; marker 5 953 символа за 20 с, docling 3 626 за 237 с,
     native 54 служебных символа и 5 картинок; auto 2/2 marker. Версия 0.1.16 опубликована тегом `v0.1.16`,
     release workflow зелёный.
-17. После исходного плана (см. README roadmap): сканы с камеры/перспективой/тенями и эталонная транскрипция
-    рукописного текста, подпись сборок, macOS dmg, arm64, чистая установка установщиков.
+17. **[сделано]** «Камерные» сканы с перспективой/тенями: `benchmarks/camera_corpus.json` (UDHR en/ru/fr/es по 1 стр.),
+    `degrade` расширен `perspective`/`shadow`/`shadow_angle`, `docs/camera_scan_benchmark.md`,
+    `benchmarks/camera_scan_results.json`, тесты манифеста и генерации; marker avg F1 0.991, docling 0.705
+    (ru 0.135), native 0; auto 4/4 marker. Версия 0.1.17 — опубликовать тегом `v0.1.17`.
+18. После исходного плана (см. README roadmap): рукописный текст с эталонной транскрипцией, подпись сборок,
+    macOS dmg, arm64, чистая установка установщиков.
 
 ## Как передать мне работу обратно
 

@@ -64,6 +64,25 @@ def _degrade(image, degrade: dict | None):
     angle = float(spec.get("skew", 0.0) or 0.0)
     if angle:
         image = image.rotate(angle, resample=Image.BICUBIC, expand=False, fillcolor=255)
+    perspective = float(spec.get("perspective", 0.0) or 0.0)
+    if perspective > 0:
+        width, height = image.size
+        pull = min(0.2, perspective) * width
+        # PIL QUAD order: upper-left, lower-left, lower-right, upper-right.
+        quad = (pull, 0.02 * height, 0, height - 1, width - 1, height - 1, width - 1 - pull, 0.02 * height)
+        image = image.transform(image.size, Image.Transform.QUAD, quad, resample=Image.BICUBIC)
+    shadow = float(spec.get("shadow", 0.0) or 0.0)
+    if shadow > 0:
+        strength = min(0.8, shadow)
+        grad = Image.linear_gradient("L").rotate(
+            float(spec.get("shadow_angle", 20.0)),
+            resample=Image.BICUBIC,
+            expand=False,
+        )
+        mask = grad.resize(image.size).point(
+            lambda value: int(255 * ((1.0 - strength) + strength * value / 255.0))
+        )
+        image = ImageChops.multiply(image, mask)
     radius = float(spec.get("blur", 0.0) or 0.0)
     if radius > 0:
         image = image.filter(ImageFilter.GaussianBlur(radius))

@@ -88,7 +88,15 @@ def test_fetch_public_corpus_degrade_generates_scanned_pdf(sample_pdf, tmp_path)
         Path(sample_pdf),
         target,
         1,
-        degrade={"dpi": 96, "skew": 1.5, "noise": 10, "blur": 0.8, "jpeg_quality": 50},
+        degrade={
+            "dpi": 96,
+            "skew": 1.5,
+            "perspective": 0.05,
+            "shadow": 0.35,
+            "noise": 10,
+            "blur": 0.8,
+            "jpeg_quality": 50,
+        },
     )
     assert target.stat().st_size > 1000
     doc = parse(str(target), engine="native")
@@ -151,6 +159,25 @@ def test_real_scan_corpus_manifest_is_pinned():
         assert doc["url"].startswith("https://")
         assert len(doc["sha256"]) == 64
         assert int(doc["bytes"]) > 0
+
+
+def test_camera_corpus_manifest_has_perspective_and_shadow():
+    fetch = _load_benchmark_module("fetch_public_corpus")
+    documents = fetch.load_manifest(BENCHMARKS / "camera_corpus.json")
+    ids = {doc["id"] for doc in documents}
+    cameras = [doc for doc in documents if "camera_scan" in doc.get("kind", [])]
+    assert len(cameras) == 4
+    languages = {
+        kind for doc in cameras for kind in doc["kind"] if kind in {"english", "russian", "french", "spanish"}
+    }
+    assert languages == {"english", "russian", "french", "spanish"}
+    for doc in cameras:
+        assert doc["expected_engine"] == "marker"
+        assert doc["derived_from"] in ids
+        assert doc.get("ocr_lang")
+        assert int(doc["rasterize_pages"]) == 1
+        assert float(doc["degrade"]["perspective"]) > 0
+        assert float(doc["degrade"]["shadow"]) > 0
 
 
 def test_public_benchmark_applies_per_document_ocr_lang(sample_pdf, tmp_path, monkeypatch):
