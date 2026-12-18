@@ -37,6 +37,29 @@ PAGE_NUMBER_RE = re.compile(
 )
 
 
+def _clean_font_name(name: str) -> str:
+    """Map common PDF PostScript font names to familiar Word font families."""
+    raw = name.split("+")[-1].strip()
+    low = raw.lower()
+    if not raw:
+        return ""
+    if "times" in low:
+        return "Times New Roman"
+    if "arial" in low or "helvetica" in low:
+        return "Arial"
+    if "calibri" in low:
+        return "Calibri"
+    if "cambria" in low:
+        return "Cambria"
+    if "georgia" in low:
+        return "Georgia"
+    if "verdana" in low:
+        return "Verdana"
+    if "courier" in low:
+        return "Courier New"
+    return raw.split("-")[0] or raw
+
+
 @dataclass
 class _Line:
     text: str
@@ -47,6 +70,7 @@ class _Line:
     size: float
     bold: bool
     marker: bool = False
+    font_name: str = ""
 
 
 def _lines_from_chars(chars: list[dict], y_tol: float = 2.0) -> list[_Line]:
@@ -79,6 +103,12 @@ def _lines_from_chars(chars: list[dict], y_tol: float = 2.0) -> list[_Line]:
             continue
         sizes = [c["size"] for c in row]
         fonts = [c.get("fontname", "") for c in row]
+        font_counts: dict[str, int] = {}
+        for font in fonts:
+            cleaned = _clean_font_name(str(font or ""))
+            if cleaned:
+                font_counts[cleaned] = font_counts.get(cleaned, 0) + 1
+        font_name = max(font_counts, key=font_counts.__getitem__) if font_counts else ""
         lines.append(
             _Line(
                 text=text,
@@ -88,6 +118,7 @@ def _lines_from_chars(chars: list[dict], y_tol: float = 2.0) -> list[_Line]:
                 bottom=max(c["bottom"] for c in row),
                 size=round(statistics.median(sizes), 1),
                 bold=sum("bold" in f.lower() for f in fonts) > len(fonts) / 2,
+                font_name=font_name,
             )
         )
     lines.sort(key=lambda ln: (ln.top, ln.x0))
@@ -286,6 +317,11 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
             kind, level = "paragraph", 0
         if bold and kind == "paragraph" and len(text) < 90 and not text.endswith("."):
             kind, level = "heading", 3
+        font_counts: dict[str, int] = {}
+        for ln in cur:
+            if ln.font_name:
+                font_counts[ln.font_name] = font_counts.get(ln.font_name, 0) + 1
+        font_name = max(font_counts, key=font_counts.__getitem__) if font_counts else ""
         blocks.append(
             Block(
                 kind=kind,
@@ -295,6 +331,7 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
                 font_size=round(size, 1),
                 bold=bold,
                 marker=marker,
+                font_name=font_name,
             )
         )
 

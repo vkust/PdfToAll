@@ -73,6 +73,7 @@ class Block:
     table: Table | None = None
     marker: str = ""         # list marker as it appeared in the PDF ("•", "1.", ...)
     image: ImageAsset | None = None
+    font_name: str = ""      # native engine: cleaned PDF font name (for DOCX fidelity)
 
 
 @dataclass

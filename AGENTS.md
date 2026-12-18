@@ -22,8 +22,9 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (`benchmarks/real_scan_corpus.json`, `docs/real_scan_benchmark.md`), «камерные» сканы с перспективой/тенями
 (`benchmarks/camera_corpus.json`, `docs/camera_scan_benchmark.md`) и рукописный Gettysburg Address с эталонной
 транскрипцией (`benchmarks/handwriting_corpus.json`, `docs/handwriting_benchmark.md`); добавлен загружаемый
-OCR engine pack (docling + marker + модели, установка из десктоп-приложения, удаление из UI и при NSIS-uninstall);
-версия 0.1.20. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
+OCR engine pack (docling + marker + модели, установка из десктоп-приложения, удаление из UI и при NSIS-uninstall),
+улучшена точность DOCX (размер/поля страницы из PDF, шрифты/кегль native, выравнивание и размеры картинок/таблиц
+по bbox); версия 0.1.21. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
 
@@ -31,11 +32,11 @@ OCR engine pack (docling + marker + модели, установка из дес
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.20`; релиз v0.1.20 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+Текущая версия `0.1.21`; релиз v0.1.20 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
 windows `.zip` (~46,9 МБ), `PdfToAll_0.1.20_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.20_x64_en-US.msi`
 (~49,8 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.19 остаются в истории. OCR engine pack v1.0.0 приложен к
-релизу v0.1.19 (`pdftoall-engines-1.0.0-windows-x64.zip`, ~1,26 ГБ), приложение 0.1.20 качает его оттуда по
-константе `ENGINE_PACK_URL`.
+релизу v0.1.19 (`pdftoall-engines-1.0.0-windows-x64.zip`, ~1,26 ГБ). Версия 0.1.21 (точность DOCX + engine pack
+1.0.1) готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -44,10 +45,25 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
         native | docling | marker
 ```
 
-- `model.py` — контракт продукта (`Document/Page/Block/Table/ImageAsset`; `Block.image` для картинок).
-  Любой движок, возвращающий `Document`, автоматически получает все три рендерера; любой новый рендерер
-  работает со всеми движками. Не ломай эту границу: специфика формата — в `render/`, специфика движка — в
-  адаптере `engines.py`.
+- `model.py` — контракт продукта (`Document/Page/Block/Table/ImageAsset`; `Block.image` для картинок,
+  `Block.font_name` — очищенное имя PDF-шрифта из native для DOCX). Любой движок, возвращающий `Document`,
+  автоматически получает все три рендерера; любой новый рендерер работает со всеми движками. Не ломай эту границу:
+  специфика формата — в `render/`, специфика движка — в адаптере `engines.py`.
+- `render/docx.py: _page_layout` — поля страницы:
+  - `content_w/h` из первой страницы; `page_w/page_h` первой страницы; новые секции (WD_SECTION.NEW_PAGE), если
+    размеры следующих страниц отличаются >2pt, иначе page break; mixed page sizes supported at section level;
+  - page size/orientation/margins from `_page_layout()`; global clamp; full-page images excluded from margin calc.
+  - Tests: `test_docx_page_setup_fonts_alignment_and_sizes` (A4, margins, Normal 10pt Arial, Heading1 20pt Times,
+    body left, image center 201×100pt, table center 150pt columns), `test_docx_native_font_names_extracted`;
+  - native `ingest.py` extracts `_clean_font_name` (TimesNewRomanPSMT→Times New Roman, Helvetica/ArialMT→Arial,
+    Calibri/Cambria/Georgia/Verdana/Courier) into `_Line.font_name` → `Block.font_name`; docling/marker blocks leave it
+    empty (fallback Calibri) because their model doesn't expose PDF fonts.
+- `render/docx.py` — редактируемый потоковый DOCX с сохранением геометрии, насколько позволяет Word:
+  размер/ориентация страницы и поля из bbox контента PDF (clamp 18–126/110pt), `Normal`/heading-стили с цветом
+  black, `Heading 1..4`/`List Bullet`/`List Number`, шрифт/кегль/жирность из `Block.font_name/font_size/bold`
+  (native; для docling/marker шрифт по умолчанию), выравнивание left/center/right по bbox, картинки сохраняют
+  пропорции и масштабируются под контентную область (не всегда центр), таблицы получают ширину/колонки по bbox
+  и `Table Grid`. Абсолютные координаты и многоколоночная вёрстка не сохраняются — это поток, не text boxes.
 - `ingest.py` — native-движок: pdfplumber → символы → строки → блоки + растровые изображения
   (`page.images` → `page.crop(bbox).to_image(...).original` → PNG в `ImageAsset`) + векторная графика
   (`_extract_vector_graphics`: кластеры `page.lines/rects/curves` с шагом слияния 24pt, ≥5 объектов, ≥24×12pt,
@@ -139,21 +155,23 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `python.exe -m pdftoall serve` с `HF_HOME=<pack>\models\huggingface`, `EASYOCR_MODULE_PATH=<pack>\models\easyocr`,
   `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` (иначе fallback на native sidecar); команды `engine_pack_status` и
   `install_engine_pack` (curl.exe скачивает ZIP, tar.exe распаковывает во временный `.installing`, атомарная замена
-  `pack`, `restart_backend`, события `engine-pack-progress`); URL — константа `ENGINE_PACK_URL` (v0.1.19 release asset),
-  переопределяется `PDFTOALL_ENGINE_PACK_URL`. Команда `remove_engine_pack` останавливает backend, удаляет
+  `pack`, `restart_backend`, события `engine-pack-progress`); URL — константа `ENGINE_PACK_URL` (asset v0.1.21,
+  версия 1.0.1), переопределяется `PDFTOALL_ENGINE_PACK_URL`; при обновлении поверх старого пакета `install_engine_pack`
+  сначала останавливает запущенный backend, затем меняет `pack`. Команда `remove_engine_pack` останавливает backend, удаляет
   `<root>\pack` и временные zip/staging, запускает backend заново (native sidecar); NSIS pre-uninstall hook
   `desktop/src-tauri/installer-hooks.nsh` (`NSIS_HOOK_PREUNINSTALL`) делает `RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`,
   в `tauri.conf.json` — `bundle.windows.nsis.installerHooks`. Фронтенд: блок «OCR-движки (engine pack)» с кнопкой
-  установки/удаления (при установленном пакете — «Удалить движки OCR (освободить ~2 ГБ)» с confirm), `auto` по
+  установки/удаления (при установленном пакете — «Удалить движки OCR (освободить ~2 ГБ)» с confirm, при
+  несовпадении версий — «Обновить движки OCR до vX»), `auto` по
   умолчанию (если в localStorage не сохранено иное), недоступные движки отключаются по `/health`, `native` на
   скане предупреждает о картинках; при `stage=done` обновляет статус пакета.
 
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 93 теста: 92 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
+- 95 тестов: 94 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
   открывают полученные файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и
-  Python 3.12.10 — 92 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
+  Python 3.12.10 — 94 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
   `PDFTOALL_SOFFICE=<extracted>\program\soffice.com` `test_libreoffice_fallback` проходит реально (LibreOffice
   26.8.3), а mock-тест проверяет команду `--headless --infilter=writer_pdf_import --convert-to docx` и
   `PDFTOALL_SOFFICE`; mock-тест `stirling` проверяет multipart-поля `fileInput`/`outputFormat=docx`;
@@ -565,6 +583,12 @@ API marker, проверенное в версии 2.2.1:
   `NSIS_HOOK_PREUNINSTALL` (`desktop/src-tauri/installer-hooks.nsh`) и делает `RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`;
   в UI при установленном пакете кнопка меняется на «Удалить движки OCR (освободить ~2 ГБ)» → `remove_engine_pack`
   (останавливает backend, удаляет `pack`/zip/staging, перезапускает native sidecar).
+- **DOCX: точность повышена, но это потоковый документ, не абсолютная вёрстка.** `render_docx` теперь берёт
+  размер/ориентацию страницы и поля из PDF, шрифт/кегль/жирность из native (`Block.font_name`), выравнивание и
+  размеры картинок/таблиц по bbox, `Table Grid` с шириной колонок; тесты проверяют page size/margins/
+  Normal/Heading fonts/alignment/image/table widths. Но абсолютные координаты, text boxes и многоколоночная
+  вёрстка не сохраняются; docling/marker не передают имя шрифта; визуально в настоящем Word не проверялось
+  (только python-docx и LibreOffice для других сценариев); для pixel-faithful остаётся `--libreoffice`.
 - **Сломанный PDF-импорт LibreOffice не падает, а пишет валидный .docx на 5 КБ** с текстом
   `"This PDF file is encrypted and can't be opened."` Поэтому есть `validate_libreoffice_output()`.
   Апостроф в XML приходит как `&apos;` — маркер ищется по префиксу `encrypted and can`.
@@ -719,7 +743,7 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 93 теста: 92 проходят, 1 skip без LibreOffice/soffice; ~14 с
+python -m pytest -q            # 95 тестов: 94 проходят, 1 skip без LibreOffice/soffice; ~14 с
 python -m ruff check src tests packaging benchmarks
 python packaging/version.py --check  # единый источник версии
 
@@ -900,7 +924,13 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     `installer-hooks.nsh` (`RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`, `bundle.windows.nsis.installerHooks`),
     проверено на debug-app (CDP) и debug NSIS install/uninstall. Версия 0.1.20 опубликована тегом `v0.1.20`,
     release workflow зелёный.
-21. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+21. **[сделано]** Точность DOCX + engine pack 1.0.1: `render/docx.py` (страница/поля из PDF, шрифты/кегль native,
+    выравнивание/размеры картинок и таблиц по bbox, `Block.font_name` в `model.py`/`ingest.py`), тесты
+    `test_docx_page_setup_fonts_alignment_and_sizes` и `test_docx_native_font_names_extracted`; в Rust
+    `ENGINE_PACK_VERSION=1.0.1`, URL на `v0.1.21/pdftoall-engines-1.0.1-windows-x64.zip`, UI предлагает обновление
+    при несовпадении версий, установка поверх старого пакета останавливает backend до замены файлов. Версия 0.1.21 —
+    опубликовать тегом `v0.1.21` и приложить engine pack 1.0.1.
+22. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине.
 
 ## Как передать мне работу обратно

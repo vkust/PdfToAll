@@ -8,15 +8,19 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from io import BytesIO
 from itertools import pairwise
 
 import pytest
 from docx import Document as Docx
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from openpyxl import load_workbook
+from PIL import Image as PILImage
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
-from pdftoall import Block, Document, Page, Table, convert, parse
+from pdftoall import Block, Document, ImageAsset, Page, Table, convert, parse
 from pdftoall.cli import main
 from pdftoall.convert import PDFInputError
 from pdftoall.ingest import _is_bullet
@@ -85,6 +89,79 @@ def test_xlsx_numbers_and_formats(tmp_path):
     assert ws["C3"].number_format == "0.0%"
     assert ws["B4"].value == "4.1M"
     assert ws["C4"].value == pytest.approx(0.98)
+
+
+# --------------------------------------------------------------------------- DOCX layout fidelity
+
+
+def _png_bytes(width: int = 80, height: int = 40) -> bytes:
+    buffer = BytesIO()
+    PILImage.new("RGB", (width, height), "blue").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def test_docx_page_setup_fonts_alignment_and_sizes(tmp_path):
+    image = ImageAsset(data=_png_bytes(), ext="png", width=80, height=40)
+    table = Table(rows=[["Region", "Q1"], ["EMEA", "12400"]], bbox=(148, 300, 448, 350))
+    blocks = [
+        Block(
+            kind="heading",
+            text="Quarterly Operations Review",
+            bbox=(197, 50, 398, 75),
+            level=1,
+            font_size=20.0,
+            bold=True,
+            font_name="Times New Roman",
+        ),
+        Block(
+            kind="paragraph",
+            text="Body paragraph that is long enough to dominate the body font size calculation on the page.",
+            bbox=(60, 100, 520, 112),
+            font_size=10.0,
+            font_name="Arial",
+        ),
+        Block(kind="image", bbox=(197, 150, 398, 250), image=image),
+        Block(kind="table", table=table, bbox=(148, 300, 448, 350)),
+    ]
+    out = tmp_path / "layout.docx"
+    render_docx(_doc(blocks), str(out))
+
+    d = Docx(out)
+    section = d.sections[0]
+    assert section.page_width.pt == pytest.approx(595.0, abs=0.5)
+    assert section.page_height.pt == pytest.approx(842.0, abs=0.5)
+    assert section.left_margin.pt == pytest.approx(60.0, abs=1.0)
+    assert section.right_margin.pt == pytest.approx(75.0, abs=1.0)
+    assert d.styles["Normal"].font.size.pt == pytest.approx(10.0)
+    assert d.styles["Normal"].font.name == "Arial"
+
+    heading = next(p for p in d.paragraphs if p.text == "Quarterly Operations Review")
+    assert heading.style.name == "Heading 1"
+    assert heading.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    assert heading.runs[0].font.name == "Times New Roman"
+    assert heading.runs[0].font.size.pt == pytest.approx(20.0)
+
+    body = next(p for p in d.paragraphs if p.text.startswith("Body paragraph"))
+    assert body.runs[0].font.name == "Arial"
+    assert body.runs[0].font.size.pt == pytest.approx(10.0)
+    assert body.alignment == WD_ALIGN_PARAGRAPH.LEFT
+
+    image_par = next(p for p in d.paragraphs if p._p.xpath(".//w:drawing"))
+    assert image_par.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    assert d.inline_shapes[0].width.pt == pytest.approx(201.0, abs=1.0)
+    assert d.inline_shapes[0].height.pt == pytest.approx(100.0, abs=1.0)
+
+    table_obj = d.tables[0]
+    assert table_obj.alignment == WD_TABLE_ALIGNMENT.CENTER
+    assert table_obj.columns[0].width.pt == pytest.approx(150.0, abs=1.0)
+    assert table_obj.cell(0, 0).text == "Region"
+
+
+def test_docx_native_font_names_extracted(sample_pdf):
+    doc = parse(sample_pdf, engine="native")
+    text_blocks = [block for page in doc.pages for block in page.blocks if block.text]
+    assert any(block.font_name for block in text_blocks)
+    assert all(block.font_name in ("Arial", "Times New Roman", "Helvetica", "") for block in text_blocks)
 
 
 # --------------------------------------------------------------------------- PPTX geometry

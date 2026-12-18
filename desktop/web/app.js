@@ -110,10 +110,16 @@ function updateEnginePackStatus(status) {
     return;
   }
   if (status.installed) {
-    statusEl.textContent = `Установлены движки OCR (engine pack v${status.version || status.expected_version}).`;
+    const outdated = status.version && status.expected_version && status.version !== status.expected_version;
+    if (outdated) {
+      statusEl.textContent = `Установлены движки OCR v${status.version}, доступна версия ${status.expected_version}.`;
+      button.textContent = `Обновить движки OCR до v${status.expected_version}`;
+    } else {
+      statusEl.textContent = `Установлены движки OCR (engine pack v${status.version || status.expected_version}).`;
+      button.textContent = 'Удалить движки OCR (освободить ~2 ГБ)';
+    }
     button.hidden = false;
     button.disabled = state.enginePackInstalling;
-    button.textContent = 'Удалить движки OCR (освободить ~2 ГБ)';
   } else {
     statusEl.textContent = 'Сейчас доступен только native (без OCR). Сканы без текстового слоя превратятся в картинки.';
     button.hidden = false;
@@ -185,7 +191,11 @@ async function removeEnginePack() {
 }
 
 async function onEnginePackClick() {
-  if (state.enginePack?.installed) {
+  const status = state.enginePack;
+  const needsUpdate = Boolean(
+    status?.installed && status.version && status.expected_version && status.version !== status.expected_version,
+  );
+  if (status?.installed && !needsUpdate) {
     await removeEnginePack();
   } else {
     await installEnginePack();
