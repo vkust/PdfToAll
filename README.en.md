@@ -56,7 +56,7 @@ started by the app when port 8765 is free; an external API (`pdftoall serve --po
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
 Checksums are published as `SHA256SUMS.txt` next to the files.
 
-Size: Linux packages `~62–63 MB`, Windows zip `~47 MB`, desktop installers NSIS `~3.3 MB` / MSI `~4.2 MB`.
+Size: Linux packages `~62–63 MB`, Windows zip `~47 MB`, desktop installers (with API sidecar) NSIS `~48.5 MB` / MSI `~49.7 MB`.
 Includes the native engine (pdfplumber), local API (`pdftoall serve`), `THIRD_PARTY_LICENSES.txt` and `LICENSE`;
 docling/marker are installed separately and are not part of the package.
 

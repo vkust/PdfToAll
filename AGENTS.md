@@ -21,10 +21,9 @@ docling → DOCX/PPTX); API-sidecar `pdftoall-api.exe` встроен в Tauri-�
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.8`; релиз v0.1.7 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.7_x64-setup.exe` (~3,29 МБ), `PdfToAll_0.1.7_x64_en-US.msi` (~4,23 МБ)
-и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.7 остаются в истории. Версия 0.1.8 (API-sidecar в Tauri установщике)
-готовится к публикации.
+Текущая версия `0.1.8`; релиз v0.1.8 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.8_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.8_x64_en-US.msi`
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.7 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -150,6 +149,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   закрытым портом 8765: приложение само подняло API (`/health` ok; 2 процесса onefile), `CloseMainWindow`
   завершил приложение, оба процесса sidecar исчезли, порт освободился. Первая версия `stop_backend` убивала только
   bootloader (`child.kill()`) — Python-потомок оставался; исправлено `taskkill /T /F`, перепроверено.
+- Релиз v0.1.8 (тег `v0.1.8`, коммит `cd85482`): release workflow зелёный (linux, windows, desktop, publish);
+  CI desktop job собрал MSVC-sidecar и установщики с ним: NSIS 48,5 МБ, MSI 49,7 МБ; Linux-пакеты и windows zip
+  прежних размеров (~63 / ~47 МБ); `version.py --check --tag 0.1.8` прошёл; 73 теста passed, 1 skipped
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -521,7 +523,7 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
 8. **[сделано]** API-sidecar в Tauri-установщике: `packaging/build-sidecar.ps1` + `bundle.externalBin` +
    автозапуск/остановка в `main.rs`; проверено на debug-exe: приложение само поднимает API на 8765 и гасит дерево
    процессов при закрытии. CI job `desktop` получил setup-python/pyinstaller/`.[api]` и сборку sidecar перед
-   Tauri build. Версия 0.1.8 — опубликовать тегом `v0.1.8`.
+   Tauri build. Версия 0.1.8 опубликована тегом `v0.1.8`, CI собрал sidecar и установщики (NSIS 48,5 МБ, MSI 49,7 МБ).
 9. После исходного плана (см. README roadmap): публичный корпус PDF и сравнение с LibreOffice/Stirling,
    расширение правил `auto` (3+ колонки/сложные макеты), векторная графика, подпись сборок, macOS dmg, arm64.
 

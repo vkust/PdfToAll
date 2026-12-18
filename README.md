@@ -56,7 +56,7 @@ Windows: распаковать `pdftoall-0.1.8-windows-x64.zip` и запуст
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
 а `rpm` ругнётся на отсутствие GPG-подписи. Контрольные суммы — в `SHA256SUMS.txt` рядом с файлами.
 
-Размер: Linux-пакеты `~62–63 МБ`, Windows zip `~47 МБ`, десктоп-установщики NSIS `~3,3 МБ` / MSI `~4,2 МБ`.
+Размер: Linux-пакеты `~62–63 МБ`, Windows zip `~47 МБ`, десктоп-установщики (с API-sidecar) NSIS `~48,5 МБ` / MSI `~49,7 МБ`.
 Внутри — native-движок (pdfplumber), локальный API (`pdftoall serve`), `THIRD_PARTY_LICENSES.txt` и `LICENSE`;
 docling/marker ставятся отдельно и в пакет не входят.
 
