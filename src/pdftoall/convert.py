@@ -11,7 +11,6 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Callable
-from itertools import pairwise
 from pathlib import Path
 
 from .engines import EngineError, get_engine, resolve_engine, unoconvert_path
@@ -264,11 +263,14 @@ def convert_with_libreoffice(src: str, fmt: str, out_dir: str | None = None) -> 
 
 
 def _detect_column_count(path: str, doc: Document) -> int:
-    """Estimate the page column count from inter-word gaps on text rows.
+    """Count text columns from vertical whitespace valleys in word occupancy.
 
-    Rows are built from words outside detected tables; a gap of >=4% of page
-    width splits a row into column segments. If >=5 rows split and they are at
-    least 60% of multi-word rows, the most common segment count (>=2) wins.
+    Body words outside detected tables are projected onto 100 x-bins (1% of page
+    width). Runs above 25% of the page peak are column candidates; runs narrower
+    than 3 bins, with fewer than 5 words, or with fewer than 30% of the largest
+    run's word count are discarded. A page with 2+ remaining runs votes its run
+    count and the document maximum wins. Unlike per-row gap counting, a full-width
+    figure/heading crossing the gutter does not hide a real column split.
     """
     table_boxes = [
         [block.bbox for block in page.blocks if block.kind == "table" and block.bbox]
@@ -281,43 +283,56 @@ def _detect_column_count(path: str, doc: Document) -> int:
         with pdfplumber.open(path) as pdf:
             for index, page in enumerate(pdf.pages):
                 width = float(page.width)
-                if width <= 0:
+                height = float(page.height)
+                if width <= 0 or height <= 0:
                     continue
                 boxes = table_boxes[index] if index < len(table_boxes) else []
                 words = page.extract_words(x_tolerance=1.5, y_tolerance=2, keep_blank_chars=False)
-                filtered = []
+                body = []
                 for word in words:
                     cx = (word["x0"] + word["x1"]) / 2
                     cy = (word["top"] + word["bottom"]) / 2
+                    if not (0.08 * height <= cy <= 0.92 * height):
+                        continue
                     if any(box[0] - 1 <= cx <= box[2] + 1 and box[1] - 1 <= cy <= box[3] + 1 for box in boxes):
                         continue
-                    filtered.append(word)
-                rows: list[dict] = []
-                for word in sorted(filtered, key=lambda item: ((item["top"] + item["bottom"]) / 2, item["x0"])):
-                    cy = (word["top"] + word["bottom"]) / 2
-                    if rows and abs(rows[-1]["cy"] - cy) <= 3.0:
-                        rows[-1]["words"].append(word)
-                    else:
-                        rows.append({"cy": cy, "words": [word]})
-                total_rows = 0
-                segment_counts: list[int] = []
-                for row in rows:
-                    row_words = sorted(row["words"], key=lambda item: item["x0"])
-                    if len(row_words) < 2:
+                    body.append(word)
+                if len(body) < 20:
+                    continue
+                bins = 100
+                occupancy = [0] * bins
+                centers = []
+                for word in body:
+                    start_bin = max(0, int(word["x0"] / width * bins))
+                    end_bin = min(bins - 1, int(word["x1"] / width * bins))
+                    for position in range(start_bin, end_bin + 1):
+                        occupancy[position] += 1
+                    centers.append((word["x0"] + word["x1"]) / 2)
+                peak = max(occupancy)
+                threshold = max(2.0, 0.25 * peak)
+                runs: list[tuple[int, int]] = []
+                start: int | None = None
+                for position in range(bins + 1):
+                    value = occupancy[position] if position < bins else 0
+                    if value >= threshold and start is None:
+                        start = position
+                    elif value < threshold and start is not None:
+                        runs.append((start, position - 1))
+                        start = None
+                column_counts = []
+                for start_bin, end_bin in runs:
+                    if end_bin - start_bin + 1 < 3:
                         continue
-                    total_rows += 1
-                    segments = 1
-                    for previous, current in pairwise(row_words):
-                        if current["x0"] - previous["x1"] >= 0.04 * width:
-                            segments += 1
-                    if segments >= 2:
-                        segment_counts.append(segments)
-                if len(segment_counts) >= 5 and len(segment_counts) >= 0.6 * max(1, total_rows):
-                    frequency: dict[int, int] = {}
-                    for count in segment_counts:
-                        frequency[count] = frequency.get(count, 0) + 1
-                    columns = max(frequency, key=lambda key: (frequency[key], key))
-                    best_columns = max(best_columns, columns)
+                    count = sum(
+                        1 for center in centers if start_bin <= center / width * bins <= end_bin
+                    )
+                    if count >= 5:
+                        column_counts.append(count)
+                if len(column_counts) >= 2:
+                    largest = max(column_counts)
+                    kept = [count for count in column_counts if count >= 0.3 * largest]
+                    if len(kept) >= 2:
+                        best_columns = max(best_columns, len(kept))
     except Exception:
         return 1
     return best_columns

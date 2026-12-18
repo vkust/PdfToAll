@@ -13,7 +13,9 @@ PdfToAll. Читай целиком перед первой правкой: зд
 `packaging/version.py` (единый источник версии), `packaging/collect_licenses.py` (лицензии внутри пакетов),
 `benchmarks/` (корпус, раннер, `docs/benchmark.md`); добавлено извлечение растровых изображений (native и
 docling → DOCX/PPTX); API-sidecar `pdftoall-api.exe` встроен в Tauri-установщик и запускается/останавливается
-приложением; версия 0.1.9. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
+приложением; добавлены публичный корпус PDF (`benchmarks/public_corpus.json`, загрузчик, `docs/public_benchmark.md`)
+и детектор колонок по вертикальным разрывам; версия 0.1.10. Как устроено окружение на той машине — в разделе
+«Окружение на Windows-машине».
 
 ## Что это за проект
 
@@ -21,9 +23,10 @@ docling → DOCX/PPTX); API-sidecar `pdftoall-api.exe` встроен в Tauri-�
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.9`; релиз v0.1.9 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+Текущая версия `0.1.10`; релиз v0.1.9 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
 windows `.zip` (~46,9 МБ), `PdfToAll_0.1.9_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.9_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.8 остаются в истории.
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.8 остаются в истории. Версия 0.1.10 (публичный корпус PDF,
+детектор колонок по вертикальным разрывам) готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -53,10 +56,18 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - `detect()` возвращает `scanned`, `columns`, `multi_column`, `recommended_engine`: простой цифровой → native;
   цифровой с 2+/3+ колонками → docling; скан → marker. `resolve_engine("auto")`: multi-column fallback
   docling→marker→native, скан fallback marker→docling→`EngineError` (нет OCR). Эвристика колонок —
-  `_detect_column_count()` в `convert.py`.
+  `_detect_column_count()` в `convert.py`: проекция слов (вне таблиц, тело страницы 8–92% высоты) на 100
+  x-бинов по 1% ширины; колонки — серии бинов выше 25% пика, отбрасываются серии <3 бинов, <5 слов и <30% слов
+  самой большой колонки; страница с 2+ колонками голосует, берётся максимум по документу.
 - `benchmarks/build_corpus.py` генерирует 7 PDF + `ground_truth.json` (нужен Edge для кириллицы; включая
   `07_three_column.pdf`); `run_benchmark.py` считает text F1, order (SequenceMatcher), table recall/cell accuracy
   и время; результаты — `docs/benchmark.md`, `benchmarks/results.json`.
+- `benchmarks/public_corpus.json` — манифест публичного корпуса (7 реальных PDF: arXiv single/two-column, IRS W-9,
+  UN UDHR en/ru, производный русский скан; URL/размер/SHA-256, `expected_engine`); PDF не коммитятся, каталог
+  `benchmarks/public_corpus/` в `.gitignore`. `fetch_public_corpus.py` скачивает, проверяет SHA-256 и растрирует
+  `derived_from`-сканы (pypdfium2 + reportlab); `run_public_benchmark.py` (по умолчанию первые 4 страницы на
+  документ, `--max-pages 0` — все; `detect()`/`auto` — по полному файлу; `--engines native,libreoffice` — мост LO)
+  пишет `docs/public_benchmark.md` и `benchmarks/public_results.json`.
 - `packaging/version.py` — каноническая версия в `src/pdftoall/__init__.py` (`__version__`); `pyproject.toml`
   читает её динамически, `tauri.conf.json` без `version` (Tauri берёт из `Cargo.toml`), manpage без версии;
   `--write` синхронизирует `Cargo.toml`, `--check --tag X` проверяет всё (используется в release workflow).
@@ -75,18 +86,20 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 75 тестов: 74 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~11 с; тесты открывают полученные
-  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 74 passed,
+- 78 тестов: 77 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~13 с; тесты открывают полученные
+  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 77 passed,
   1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). Регрессионные тесты исправлений —
   `tests/test_render_quality.py`, `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX,
   управляющие символы, TTF-кириллица, списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека,
   API 422), `python -m pdftoall`, CORS для Tauri origin'ов (и запрет чужого Origin), `pdftoall serve` через
-  monkeypatch `uvicorn.run`. Адаптеры без тяжёлых зависимостей — `tests/test_engines.py` (13 тестов): bbox
+  monkeypatch `uvicorn.run`. Адаптеры без тяжёлых зависимостей — `tests/test_engines.py` (11 тестов): bbox
   docling с переворотом Y, уровни, списки, таблицы; marker HTML-таблицы/списки/bbox; `--engine auto`
-  (включая `multi_column` → docling/marker/native и скан → marker/docling); CLI `-e auto` на цифровом PDF.
+  (включая `multi_column` → docling/marker/native и скан → marker/docling); CLI `-e auto` на цифровом PDF;
+  `two_column_spanning_pdf` (полноширинный заголовок поверх двух колонок), `three_column_pdf`.
   API/CLI заданий — `tests/test_jobs.py` (прогресс, отмена, ошибка, zip, очистка), `tests/test_cli_batch.py`
   (пакет файлов/каталог, коллизии имён, continue-on-error, `--progress`, Ctrl+C, `serve`), новые тесты
-  `tests/test_api.py` (cleanup temp после `/convert`, вызов вне event loop, `/jobs` flow и cancel).
+  `tests/test_api.py` (cleanup temp после `/convert`, вызов вне event loop, `/jobs` flow и cancel);
+  публичный корпус — `tests/test_public_benchmark.py` (манифест и smoke прогона с `--max-pages 1`).
   Изображения — `tests/test_render_quality.py::test_image_extracted_and_placed` (PNG, bbox, DOCX inline_shape,
   PPTX picture, XLSX index) и `test_image_only_scan_keeps_image_and_scanned_flag`; docling picture — fake-тест
   в `tests/test_engines.py` + реальная проверка на image PDF (1 картинка 301×161 PNG)
@@ -157,18 +170,33 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.9` прошёл; 74 теста passed, 1 skipped. В корпус добавлен
   `07_three_column.pdf`; `.gitattributes` помечает PDF/Office-бинарники как binary.
+- Бенчмарк 0.1.10 (синтетический корпус, 7 PDF, CPU, Windows): native — avg text F1 0.711 / order 0.570 /
+  table recall 0.600 / 0.63 с; docling — 0.996 / 0.993 / 1.000 / 102.8 с (avg 14.7 с); marker — 0.995 /
+  0.946 / 1.000 / 23.4 с (avg 3.3 с). Метрики не изменились, тайминги в пределах шума.
+- Публичный корпус 0.1.10 (7 реальных PDF, первые 4 стр. на документ для движков, CPU, Windows):
+  `fetch_public_corpus.py` скачал 6 PDF (SHA-256 совпали) и сгенерировал скан из UDHR ru (2 стр., ~317 КБ).
+  `detect()`/`auto` на полных файлах — 7/7 ожидаемых: arXiv 1706.03762 (single) → native; arXiv 1512.03385 и
+  1810.04805 (2 колонки, рисунки на всю ширину) → docling; IRS W-9 (полосы формы) → docling; UN UDHR en/ru →
+  native; производный скан → marker. native: 8.3 с (avg 1.2), 87 007 символов, 10 таблиц, 19 картинок;
+  marker: 66.2 с (avg 9.5), 92 444 символа, 6 таблиц, OCR скана text F1 0.989 / order 0.989 (5.5 с на 2 стр.);
+  docling: 258.3 с (avg 36.9), 89 569 символов, 2 таблицы (только IRS W-9), 7 картинок, OCR скана 0.889 /
+  0.881 (74.7 с на 2 стр.). Прогрев: native 0.7 с, docling 34.3 с, marker 9.6 с. Отчёт — `docs/public_benchmark.md`,
+  `benchmarks/public_results.json`.
 
 ## Что НЕ проверено (главный техдолг)
 
-1. **Нейродвижки проверены на двух реальных PDF и синтетическом корпусе из 7 документов, не на публичном
-   корпусе.** Известные ограничения текущих адаптеров: docling на тестовом PDF вернул `level=1` для всех
-   `section_header` (адаптер честно передаёт `item.level`, но иерархию docling не дал); marker на первой таблице
-   тестового PDF склеил шапку (`Q1 Q2`, пустая колонка, 6 колонок вместо 5) — это поведение самой модели marker;
-   на синтетическом two-column marker теряет мелкие заголовки верху (text F1 0.964), на three-column order 0.660
-   (docling 1.000); docling+EasyOCR путает пару букв/разделителей. Бенчмарк — синтетический воспроизводимый корпус
-   (`benchmarks/corpus`), без публичных PDF, LibreOffice/Stirling (нет `unoconvert`) и без GPU; эвристика
-   `_detect_column_count` проверена на 1 двухколоночном и 1 трёхколоночном PDF (сегменты строки по разрывам ≥4%
-   ширины, ≥5 разбитых строк и ≥60% строк) — 4+ колонки/сложные макеты могут не определяться. Нужен публичный корпус.
+1. **Публичный корпус проверен на 7 реальных PDF (движки — первые 4 стр. на документ, `detect()` — полный файл),
+   но сравнение с LibreOffice/Stirling на нём не запускалось (локально нет LibreOffice/`unoconvert`/Stirling), и
+   нет публичного OCR-корпуса сканов разных языков (один производный русский скан UDHR).** Известные ограничения:
+   docling на тестовом PDF вернул `level=1` для всех `section_header`; marker на первой таблице тестового PDF
+   склеил шапку (`Q1 Q2`, пустая колонка, 6 колонок вместо 5); на синтетическом two-column marker теряет мелкие
+   заголовки (text F1 0.964), на three-column order 0.660 (docling 1.000); на публичных 4-страничных срезах docling
+   нашёл только 2 таблицы (IRS W-9) против marker 6 и native 10, а на производном русском скане OCR docling
+   0.889 F1 за 74.7 с против marker 0.989 за 5.5 с; docling+EasyOCR путает пару букв/разделителей.
+   Эвристика `_detect_column_count` (occupancy-профиль) проверена на синтетике (2/3 колонки, полноширинный
+   заголовок поверх колонок) и публичном корпусе (single/two-column arXiv, форма IRS, UN UDHR, скан) — 4+ колонки,
+   боковые врезки/сложные формы могут не определяться; форма IRS W-9 с двумя вертикальными полосами трактуется
+   как 2 колонки. Без GPU.
 2. **Windows-сборка проверена на одной машине и только библиотеками.** Не проверены реакция SmartScreen
    и антивируса, открытие в настоящих Word/PowerPoint/Excel, MSI.
 3. **Подписи нет** (Authenticode, GPG для rpm). Нужны ключи и Windows-машина.
@@ -335,10 +363,12 @@ API marker, проверенное в версии 2.2.1:
 - **`resolve_engine("auto")`** использует `detect()`: простой цифровой PDF — `native` без загрузки моделей;
   цифровой с `multi_column=True` (`columns>=2`) — `docling` (fallback `marker`, затем `native`); скан — `marker`
   (fallback `docling`; если нет ни одного OCR-движка — `EngineError`, а не пустой файл). `columns` считается
-  `_detect_column_count()`: строки из слов вне таблиц, разрыв между соседними словами ≥4% ширины делит строку на
-  сегменты; если ≥5 строк разбиты и это ≥60% строк с ≥2 словами, берётся самая частая число сегментов (≥2).
-  Тесты — `two_column_pdf`/`three_column_pdf` в `conftest.py` (`columns=2/3`); на corpus все 7 документов дают
-  ожидаемый `auto_choice`. Для 3 колонок docling читает порядок 1.000, marker 0.660.
+  `_detect_column_count()` по вертикальным разрывам occupancy-профиля (100 бинов по 1% ширины; порог 25% пика;
+  серии <3 бинов, <5 слов или <30% самой большой колонки отбрасываются; max по страницам). Старая эвристика по
+  разрывам в строках (≥4% ширины, ≥60% строк) не видела реальные двухколоночные arXiv-статьи (`1512.03385` и
+  `1810.04805`) из-за рисунков на всю ширину и узкого gutter (~3.7%) — `columns=1`. Тесты — `two_column_pdf`,
+  `three_column_pdf`, `two_column_spanning_pdf` (полноширинный заголовок/подпись поверх двух колонок) в
+  `conftest.py`; на синтетическом корпусе 7/7 ожидаемых `auto_choice`, на публичном корпусе 7/7 (см. ниже).
 - **Изображения:** pdfplumber тащит `pypdfium2` и `Pillow` как свои зависимости, они уже есть в чистой build-venv;
   `page.crop((x0,top,x1,bottom)).to_image(resolution=...).original` даёт PIL-картинку (PNG в `ImageAsset`).
   Разрешение считается из `srcsize` и ограничено 72–200 dpi; совсем мелкие (<8pt) пропускаются; полноcтраничное
@@ -427,7 +457,7 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 75 тестов: 74 проходят, 1 skip без unoconvert; ~11 с
+python -m pytest -q            # 78 тестов: 77 проходят, 1 skip без unoconvert; ~13 с
 python -m ruff check src tests packaging benchmarks
 python packaging/version.py --check  # единый источник версии
 
@@ -530,12 +560,19 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
    автозапуск/остановка в `main.rs`; проверено на debug-exe: приложение само поднимает API на 8765 и гасит дерево
    процессов при закрытии. CI job `desktop` получил setup-python/pyinstaller/`.[api]` и сборку sidecar перед
    Tauri build. Версия 0.1.8 опубликована тегом `v0.1.8`, CI собрал sidecar и установщики (NSIS 48,5 МБ, MSI 49,7 МБ).
-9. **[сделано]** Расширение правил `auto`: `detect()` считает `columns` (сегменты строк по разрывам ≥4% ширины,
-   голосование по ≥60% строк), корпус дополнен `07_three_column.pdf` (+ground truth) и фикстурой `three_column_pdf`;
-   3 колонки → docling (order 1.000 против native 0.468 и marker 0.660); бенчмарк перегенерирован (7 PDF), все
-   `auto_choice` ожидаемые. Версия 0.1.9 опубликована тегом `v0.1.9`, release workflow зелёный.
-10. После исходного плана (см. README roadmap): публичный корпус PDF и сравнение с LibreOffice/Stirling,
-   векторная графика, подпись сборок, macOS dmg, arm64.
+9. **[сделано]** Расширение правил `auto`: `detect()` считает `columns`, корпус дополнен `07_three_column.pdf`
+   (+ground truth) и фикстурой `three_column_pdf`; 3 колонки → docling (order 1.000 против native 0.468 и
+   marker 0.660); бенчмарк перегенерирован (7 PDF), все `auto_choice` ожидаемые. Версия 0.1.9 опубликована
+   тегом `v0.1.9`, release workflow зелёный.
+10. **[сделано]** Публичный корпус PDF + расширение правил `auto` по нему: `benchmarks/public_corpus.json`
+   (7 реальных PDF: arXiv single/two-column, IRS W-9, UN UDHR en/ru, производный русский скан), `fetch_public_corpus.py`
+   (скачивание с проверкой SHA-256 + генерация скана), `run_public_benchmark.py` (`--max-pages` 4 по умолчанию,
+   `--ids`, `--engines ...,libreoffice`), отчёты `docs/public_benchmark.md` + `benchmarks/public_results.json`;
+   `_detect_column_count` переписан с разрывов в строках на occupancy-профиль (100 бинов, порог 25% пика) — реальные
+   двухколоночные arXiv с рисунками определяются, 7/7 `auto`; тесты `two_column_spanning_pdf`,
+   `tests/test_public_benchmark.py`. Версия 0.1.10 — опубликовать тегом `v0.1.10`.
+11. После исходного плана (см. README roadmap): сравнение с LibreOffice/Stirling на публичном корпусе,
+   OCR-качество на корпусе сканов разных языков, векторная графика, подпись сборок, macOS dmg, arm64.
 
 ## Как передать мне работу обратно
 

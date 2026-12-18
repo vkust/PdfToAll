@@ -253,6 +253,15 @@ def test_detect_three_columns(three_column_pdf):
     assert info["recommended_engine"] == "docling"
 
 
+def test_detect_two_columns_despite_spanning_rows(two_column_spanning_pdf):
+    from pdftoall.convert import detect
+
+    info = detect(two_column_spanning_pdf)
+    assert info["columns"] == 2
+    assert info["multi_column"] is True
+    assert info["recommended_engine"] == "docling"
+
+
 def test_parse_auto_on_digital_pdf_uses_native(sample_pdf):
     from pdftoall import parse
 

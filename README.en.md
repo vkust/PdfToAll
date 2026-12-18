@@ -12,7 +12,7 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.9 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
+**Status:** v0.1.10 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
 PPTX geometry, lists, headers/footers and broken-PDF errors are fixed. Neural adapters (docling, marker) now
 preserve geometry, headings, lists and tables; docling uses EasyOCR for Russian/English, and `--engine auto`
 routes via `detect()`. The CLI supports batch mode (files/directories) and `pdftoall serve` (the local API is included in Windows/Linux
@@ -39,18 +39,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.9_amd64.deb
+sudo dpkg -i pdftoall_0.1.10_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.9-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.10-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.9-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.10-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.9-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.9_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.9_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
+Windows: unzip `pdftoall-0.1.10-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.10_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.10_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
 started by the app when port 8765 is free; an external API (`pdftoall serve --port 8765` or
 `uvicorn pdftoall.api:app --port 8765`) is also supported.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
@@ -144,6 +144,16 @@ npm run build     # NSIS + MSI in desktop/src-tauri/target/release/bundle/
 
 Requirements (Rust, WebView2, running API) are in `desktop/README.md`.
 
+## Benchmarks
+
+- `docs/benchmark.md` — reproducible synthetic corpus (7 PDFs with expected text/tables): text F1,
+  word order, table recall and engine timings.
+- `docs/public_benchmark.md` — real public PDFs (`benchmarks/public_corpus.json`: arXiv papers,
+  IRS Form W-9, UN documents in English and Russian, derived Russian scan). PDFs are not committed:
+  `python benchmarks/fetch_public_corpus.py` downloads and verifies SHA-256, then
+  `python benchmarks/run_public_benchmark.py` builds the native/docling/marker and auto-routing report.
+  Add `--engines native,libreoffice` for the LibreOffice comparison (requires `unoconvert`).
+
 ## Disk footprint
 
 Measured on this repo's test machine (`docs/footprint.md` has the breakdown):
@@ -165,8 +175,9 @@ docling bundled, **~150 MB** for the native-only build.
 - [x] quality/speed benchmark on a reproducible corpus (`benchmarks/corpus`, `docs/benchmark.md`)
 - [x] Tauri 2 desktop shell (drag & drop, batch mode, previews, NSIS/MSI)
 - [x] raster image extraction and placement (native/docling → DOCX/PPTX)
-- [ ] public PDF corpus and comparison with LibreOffice/Stirling
-- [ ] extended auto-routing rules based on a public corpus
+- [x] public PDF corpus (`benchmarks/public_corpus.json`, fetcher, `docs/public_benchmark.md`)
+- [x] extended auto-routing rules based on the public corpus (vertical-gutter column detector)
+- [ ] comparison with LibreOffice/Stirling on the public corpus (needs LibreOffice/`unoconvert` and Stirling)
 - [x] API sidecar inside the Tauri installer (the app starts `pdftoall-api.exe serve` and stops it on exit)
 - [ ] OCR quality across languages and scan types
 - [ ] signed builds (Authenticode/GPG), macOS dmg, arm64

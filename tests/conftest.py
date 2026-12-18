@@ -261,6 +261,47 @@ def image_pdf(tmp_path_factory) -> str:
     return build_image_pdf(str(tmp_path_factory.mktemp("image") / "figure.pdf"), with_text=True)
 
 
+def build_two_column_spanning_pdf(path: str) -> str:
+    """Two columns with full-width title/abstract/caption rows crossing the gutter."""
+    left = [
+        "Field researchers visited northern stations during the autumn survey and recorded temperature, "
+        "rainfall and soil moisture at fixed plots across the valley.",
+        "Local coordinators reported that access roads remained open throughout the month and every team "
+        "completed its measurements before the deadline.",
+    ]
+    right = [
+        "Retail managers along the coast reported steady demand for household goods while grocery sales "
+        "grew slightly and seasonal clothing stayed flat.",
+        "Distributors expect shipping costs to stabilise next quarter and several stores plan to expand "
+        "online ordering with pickup lockers near busy routes.",
+    ]
+    c = canvas.Canvas(path, pagesize=A4)
+    c.setFont("Helvetica-Bold", 15)
+    c.drawCentredString(A4[0] / 2, 805, "Northern District Field Survey Summary")
+    c.setFont("Helvetica", 9.5)
+    c.drawCentredString(A4[0] / 2, 785, "Combined regional observations collected during the autumn reporting period")
+    c.drawCentredString(A4[0] / 2, 771, "Prepared for the regional planning group and reviewed before publication")
+    c.setFont("Helvetica", 9)
+    for x, paragraphs in ((45, left), (315, right)):
+        y = 740
+        for paragraph in paragraphs:
+            for line in simpleSplit(paragraph, "Helvetica", 9, 230):
+                c.drawString(x, y, line)
+                y -= 12
+            y -= 8
+    c.setFont("Helvetica-Oblique", 9)
+    c.drawCentredString(A4[0] / 2, 560, "Figure 1: Combined observations from twelve northern weather stations")
+    c.save()
+    return path
+
+
+@pytest.fixture(scope="session")
+def two_column_spanning_pdf(tmp_path_factory) -> str:
+    return build_two_column_spanning_pdf(
+        str(tmp_path_factory.mktemp("two-col-spanning") / "two-column-spanning.pdf")
+    )
+
+
 def build_three_column_pdf(path: str) -> str:
     columns = [
         (
