@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "description": "Multilingual OCR corpus: UN UDHR digital sources plus derived image-only scans (2 pages each) for en/ru/fr/es.",
+  "documents": [
+    {
+      "id": "un_udhr_en",
+      "file": "un_udhr_en.pdf",
+      "url": "https://archives.un.org/sites/archives.un.org/files/UDHR/udhr.pdf",
+      "sha256": "245f28011786fbe03c1b2d10248d42cdbcec147731eacf6a199df28985c97c90",
+      "bytes": 118290,
+      "kind": ["digital", "english", "single_column"],
+      "expected_engine": "native",
+      "source": "UN Archives — Universal Declaration of Human Rights",
+      "license": "United Nations document"
+    },
+    {
+      "id": "un_udhr_ru",
+      "file": "un_udhr_ru.pdf",
+      "url": "https://legal.un.org/avl/pdf/ha/udhr/udhr_ph_r.pdf",
+      "sha256": "1f65b448ddd5703f4ecc2f675d9bf836013c049b817ab0fcc67988681a707696",
+      "bytes": 69769,
+      "kind": ["digital", "russian", "single_column"],
+      "expected_engine": "native",
+      "source": "UN Audiovisual Library of International Law — Всеобщая декларация прав человека",
+      "license": "United Nations document"
+    },
+    {
+      "id": "un_udhr_fr",
+      "file": "un_udhr_fr.pdf",
+      "url": "https://learningpartnership.org/sites/default/files/resources/pdfs/UDHR%20%28French%29.pdf",
+      "sha256": "59b77cdb4a074b95009e409ffc80d22237cc96c6779283e0850bf9e1ce2af9b2",
+      "bytes": 58219,
+      "kind": ["digital", "french", "single_column"],
+      "expected_engine": "native",
+      "source": "UN UDHR — French (Learning Partnership)",
+      "license": "United Nations document"
+    },
+    {
+      "id": "un_udhr_es",
+      "file": "un_udhr_es.pdf",
+      "url": "https://learningpartnership.org/sites/default/files/resources/pdfs/UDHR%20%28Spanish%29.pdf",
+      "sha256": "bdb502756316c23f418f0f2a5a4855ebefc08b6f67e05028f187cd6e3357268e",
+      "bytes": 186317,
+      "kind": ["digital", "spanish", "single_column"],
+      "expected_engine": "native",
+      "source": "UN UDHR — Spanish (Learning Partnership)",
+      "license": "United Nations document"
+    },
+    {
+      "id": "scan_udhr_en",
+      "file": "scan_udhr_en.pdf",
+      "derived_from": "un_udhr_en",
+      "rasterize_pages": 2,
+      "ocr_lang": "en",
+      "kind": ["scan", "english", "derived_scan"],
+      "expected_engine": "marker",
+      "source": "Pages 1–2 of un_udhr_en.pdf rasterized to images (150 dpi)",
+      "license": "United Nations document (derived scan)"
+    },
+    {
+      "id": "scan_udhr_ru",
+      "file": "scan_udhr_ru.pdf",
+      "derived_from": "un_udhr_ru",
+      "rasterize_pages": 2,
+      "ocr_lang": "ru,en",
+      "kind": ["scan", "russian", "derived_scan"],
+      "expected_engine": "marker",
+      "source": "Pages 1–2 of un_udhr_ru.pdf rasterized to images (150 dpi)",
+      "license": "United Nations document (derived scan)"
+    },
+    {
+      "id": "scan_udhr_fr",
+      "file": "scan_udhr_fr.pdf",
+      "derived_from": "un_udhr_fr",
+      "rasterize_pages": 2,
+      "ocr_lang": "fr,en",
+      "kind": ["scan", "french", "derived_scan"],
+      "expected_engine": "marker",
+      "source": "Pages 1–2 of un_udhr_fr.pdf rasterized to images (150 dpi)",
+      "license": "United Nations document (derived scan)"
+    },
+    {
+      "id": "scan_udhr_es",
+      "file": "scan_udhr_es.pdf",
+      "derived_from": "un_udhr_es",
+      "rasterize_pages": 2,
+      "ocr_lang": "es,en",
+      "kind": ["scan", "spanish", "derived_scan"],
+      "expected_engine": "marker",
+      "source": "Pages 1–2 of un_udhr_es.pdf rasterized to images (150 dpi)",
+      "license": "United Nations document (derived scan)"
+    }
+  ]
+}

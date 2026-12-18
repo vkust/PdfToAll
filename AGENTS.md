@@ -13,9 +13,9 @@ PdfToAll. Читай целиком перед первой правкой: зд
 `packaging/version.py` (единый источник версии), `packaging/collect_licenses.py` (лицензии внутри пакетов),
 `benchmarks/` (корпус, раннер, `docs/benchmark.md`); добавлено извлечение растровых изображений (native и
 docling → DOCX/PPTX); API-sidecar `pdftoall-api.exe` встроен в Tauri-установщик и запускается/останавливается
-приложением; добавлены публичный корпус PDF (`benchmarks/public_corpus.json`, загрузчик, `docs/public_benchmark.md`)
-и детектор колонок по вертикальным разрывам; версия 0.1.10. Как устроено окружение на той машине — в разделе
-«Окружение на Windows-машине».
+приложением; добавлены публичный корпус PDF (`benchmarks/public_corpus.json`, загрузчик, `docs/public_benchmark.md`),
+OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `docs/ocr_benchmark.md`) и детектор колонок по
+вертикальным разрывам; версия 0.1.11. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
 
@@ -23,9 +23,10 @@ docling → DOCX/PPTX); API-sidecar `pdftoall-api.exe` встроен в Tauri-�
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.10`; релиз v0.1.10 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+Текущая версия `0.1.11`; релиз v0.1.10 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
 windows `.zip` (~46,9 МБ), `PdfToAll_0.1.10_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.10_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.9 остаются в истории.
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.9 остаются в истории. Версия 0.1.11 (OCR-бенчмарк сканов
+en/ru/fr/es) готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -67,6 +68,12 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `derived_from`-сканы (pypdfium2 + reportlab); `run_public_benchmark.py` (по умолчанию первые 4 страницы на
   документ, `--max-pages 0` — все; `detect()`/`auto` — по полному файлу; `--engines native,libreoffice` — мост LO)
   пишет `docs/public_benchmark.md` и `benchmarks/public_results.json`.
+- `benchmarks/ocr_corpus.json` — мультиязычный OCR-корпус: исходные UDHR PDF (en/ru/fr/es) + производные сканы
+  первых 2 страниц (`scan_udhr_{en,ru,fr,es}.pdf`, 150 dpi); у сканов поле `ocr_lang` (`en`, `ru,en`, `fr,en`,
+  `es,en`), которое `run_public_benchmark.py` экспортирует в `PDFTOALL_OCR_LANG` на время парса документа.
+  Тот же `fetch_public_corpus.py --manifest benchmarks/ocr_corpus.json` (общий каталог `benchmarks/public_corpus/`),
+  прогон с `--ids scan_... --max-pages 2 --no-warmup --title ...` пишет `docs/ocr_benchmark.md` и
+  `benchmarks/ocr_results.json`; в markdown при ≥4 OCR-документах добавляется сводка средних F1/order.
 - `packaging/version.py` — каноническая версия в `src/pdftoall/__init__.py` (`__version__`); `pyproject.toml`
   читает её динамически, `tauri.conf.json` без `version` (Tauri берёт из `Cargo.toml`), manpage без версии;
   `--write` синхронизирует `Cargo.toml`, `--check --tag X` проверяет всё (используется в release workflow).
@@ -85,8 +92,8 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 78 тестов: 77 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~13 с; тесты открывают полученные
-  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 77 passed,
+- 80 тестов: 79 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~15 с; тесты открывают полученные
+  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 79 passed,
   1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). Регрессионные тесты исправлений —
   `tests/test_render_quality.py`, `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX,
   управляющие символы, TTF-кириллица, списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека,
@@ -98,7 +105,8 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   API/CLI заданий — `tests/test_jobs.py` (прогресс, отмена, ошибка, zip, очистка), `tests/test_cli_batch.py`
   (пакет файлов/каталог, коллизии имён, continue-on-error, `--progress`, Ctrl+C, `serve`), новые тесты
   `tests/test_api.py` (cleanup temp после `/convert`, вызов вне event loop, `/jobs` flow и cancel);
-  публичный корпус — `tests/test_public_benchmark.py` (манифест и smoke прогона с `--max-pages 1`).
+  публичный корпус — `tests/test_public_benchmark.py` (манифесты public/ocr, smoke прогона с `--max-pages 1`,
+  подмена `PDFTOALL_OCR_LANG` по `ocr_lang`).
   Изображения — `tests/test_render_quality.py::test_image_extracted_and_placed` (PNG, bbox, DOCX inline_shape,
   PPTX picture, XLSX index) и `test_image_only_scan_keeps_image_and_scanned_flag`; docling picture — fake-тест
   в `tests/test_engines.py` + реальная проверка на image PDF (1 картинка 301×161 PNG)
@@ -181,6 +189,13 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   docling: 258.3 с (avg 36.9), 89 569 символов, 2 таблицы (только IRS W-9), 7 картинок, OCR скана 0.889 /
   0.881 (74.7 с на 2 стр.). Прогрев: native 0.7 с, docling 34.3 с, marker 9.6 с. Отчёт — `docs/public_benchmark.md`,
   `benchmarks/public_results.json`.
+- OCR-бенчмарк 0.1.10/0.1.11 (`benchmarks/ocr_corpus.json`, 4 производных скана UDHR en/ru/fr/es, 2 стр. каждый,
+  `--no-warmup`, продукты 0.1.10 = 0.1.11): native — 0 символов, 8 картинок, 2.3 с; marker — 24.3 с (avg 6.1),
+  14 931 символ, avg OCR F1 0.997 / order 0.997 (en 1.000, ru 0.989, fr 1.000, es 1.000); docling — 287.2 с
+  (avg 71.8), 14 561 символ, avg F1 0.954 / order 0.943 (en 0.999/0.995, ru 0.889/0.881, fr 0.953/0.925,
+  es 0.973/0.971); авто-роутинг 4/4 marker. С `PDFTOALL_OCR_LANG=fr,en` docling на французском даёт F1 0.953
+  против 0.796 на дефолтных `ru,en` (теряет диакритику). Отчёт — `docs/ocr_benchmark.md`,
+  `benchmarks/ocr_results.json`.
 - Релиз v0.1.10 (тег `v0.1.10`, коммит `734d5f7`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.10` прошёл; 77 тестов passed, 1 skipped.
@@ -188,13 +203,15 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 ## Что НЕ проверено (главный техдолг)
 
 1. **Публичный корпус проверен на 7 реальных PDF (движки — первые 4 стр. на документ, `detect()` — полный файл),
-   но сравнение с LibreOffice/Stirling на нём не запускалось (локально нет LibreOffice/`unoconvert`/Stirling), и
-   нет публичного OCR-корпуса сканов разных языков (один производный русский скан UDHR).** Известные ограничения:
+   OCR — на 4 производных сканах UDHR (en/ru/fr/es, 2 стр. каждый), но сравнение с LibreOffice/Stirling на публичном
+   корпусе не запускалось (локально нет LibreOffice/`unoconvert`/Stirling), а реальные «грязные» сканы (перекос, шум,
+   рукописный текст) не проверялись.** Известные ограничения:
    docling на тестовом PDF вернул `level=1` для всех `section_header`; marker на первой таблице тестового PDF
    склеил шапку (`Q1 Q2`, пустая колонка, 6 колонок вместо 5); на синтетическом two-column marker теряет мелкие
    заголовки (text F1 0.964), на three-column order 0.660 (docling 1.000); на публичных 4-страничных срезах docling
-   нашёл только 2 таблицы (IRS W-9) против marker 6 и native 10, а на производном русском скане OCR docling
-   0.889 F1 за 74.7 с против marker 0.989 за 5.5 с; docling+EasyOCR путает пару букв/разделителей.
+   нашёл только 2 таблицы (IRS W-9) против marker 6 и native 10, а на производных сканах OCR marker даёт
+   avg F1 0.997 за 24 с на 4 языка против docling 0.954 за 287 с (русский 0.889 против 0.989); docling+EasyOCR
+   путает пару букв/разделителей; на французском без `PDFTOALL_OCR_LANG=fr,en` docling теряет диакритику (0.796).
    Эвристика `_detect_column_count` (occupancy-профиль) проверена на синтетике (2/3 колонки, полноширинный
    заголовок поверх колонок) и публичном корпусе (single/two-column arXiv, форма IRS, UN UDHR, скан) — 4+ колонки,
    боковые врезки/сложные формы могут не определяться; форма IRS W-9 с двумя вертикальными полосами трактуется
@@ -360,6 +377,11 @@ API marker, проверенное в версии 2.2.1:
 - **docling OCR:** родной RapidOCR — китайско-английский (`lang=['ch']`), кириллицу не читает; `EasyOcrOptions(
   lang=["ru","en"])` даёт заметно лучший русский текст, поэтому EasyOCR в extra `docling`; модели (~94 МБ) качаются
   в `~/.EasyOCR` при первом OCR-запуске. RapidOCR-фолбэк требует `lang=["cyrillic"], backend="torch"`.
+- **OCR-языки docling/EasyOCR:** дефолт `PDFTOALL_OCR_LANG=ru,en`; для французского/испанского нужны `fr,en`/`es,en`
+  (модель `latin_g2.pth` ~15 МБ скачивается в `~/.EasyOCR/model` при первом запуске), иначе docling теряет
+  диакритику (fr F1 0.796 против 0.953). `run_public_benchmark.py` экспортирует `ocr_lang` из манифеста на время
+  парса документа; marker (Surya/Indra) читает en/ru/fr/es без настройки языка. `benchmarks/ocr_corpus.json` и
+  `benchmarks/public_corpus.json` используют общий каталог `benchmarks/public_corpus/` (в `.gitignore`).
 - **Пайплайн docling с EasyOCR работает и на цифровых PDF** (~38 с на 3 страницы против ~27 с по умолчанию);
   всё равно включать OCR по умолчанию (`do_ocr=True`) полезно для смешанных документов.
 - **`resolve_engine("auto")`** использует `detect()`: простой цифровой PDF — `native` без загрузки моделей;
@@ -459,7 +481,7 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 78 тестов: 77 проходят, 1 skip без unoconvert; ~13 с
+python -m pytest -q            # 80 тестов: 79 проходят, 1 skip без unoconvert; ~15 с
 python -m ruff check src tests packaging benchmarks
 python packaging/version.py --check  # единый источник версии
 
@@ -573,8 +595,12 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
    `_detect_column_count` переписан с разрывов в строках на occupancy-профиль (100 бинов, порог 25% пика) — реальные
    двухколоночные arXiv с рисунками определяются, 7/7 `auto`; тесты `two_column_spanning_pdf`,
    `tests/test_public_benchmark.py`. Версия 0.1.10 опубликована тегом `v0.1.10`, release workflow зелёный.
-11. После исходного плана (см. README roadmap): сравнение с LibreOffice/Stirling на публичном корпусе,
-   OCR-качество на корпусе сканов разных языков, векторная графика, подпись сборок, macOS dmg, arm64.
+11. **[сделано]** OCR-качество на сканах разных языков: `benchmarks/ocr_corpus.json` (UDHR en/ru/fr/es + производные
+    сканы 2 стр., `ocr_lang` на документ → `PDFTOALL_OCR_LANG`), `docs/ocr_benchmark.md`, `benchmarks/ocr_results.json`,
+    тесты манифеста и подмены языка; marker avg F1 0.997 за 24 с, docling 0.954 за 287 с (fr без языка 0.796).
+    Версия 0.1.11 — опубликовать тегом `v0.1.11`.
+12. После исходного плана (см. README roadmap): сравнение с LibreOffice/Stirling на публичном корпусе,
+    реальные «грязные» сканы, векторная графика, подпись сборок, macOS dmg, arm64.
 
 ## Как передать мне работу обратно
 

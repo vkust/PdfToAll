@@ -1,0 +1,296 @@
+{
+  "generated_at": "2026-12-18T05:49:54+00:00",
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "versions": {
+      "pdftoall": "0.1.10",
+      "docling": "2.159.1",
+      "marker-pdf": "2.2.1",
+      "easyocr": "1.7.2"
+    },
+    "engines_available": {
+      "native": true,
+      "docling": true,
+      "marker": true
+    }
+  },
+  "warmup_seconds": {},
+  "manifest": "benchmarks/ocr_corpus.json",
+  "description": "Multilingual OCR corpus: UN UDHR digital sources plus derived image-only scans (2 pages each) for en/ru/fr/es.",
+  "engines": [
+    "native",
+    "docling",
+    "marker"
+  ],
+  "ids": [
+    "scan_udhr_en",
+    "scan_udhr_ru",
+    "scan_udhr_fr",
+    "scan_udhr_es"
+  ],
+  "max_pages": 2,
+  "truncated": {
+    "scan_udhr_en": false,
+    "scan_udhr_ru": false,
+    "scan_udhr_fr": false,
+    "scan_udhr_es": false
+  },
+  "documents": [
+    {
+      "id": "scan_udhr_en",
+      "file": "scan_udhr_en.pdf",
+      "derived_from": "un_udhr_en",
+      "rasterize_pages": 2,
+      "ocr_lang": "en",
+      "kind": [
+        "scan",
+        "english",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Pages 1–2 of un_udhr_en.pdf rasterized to images (150 dpi)",
+      "license": "United Nations document (derived scan)"
+    },
+    {
+      "id": "scan_udhr_ru",
+      "file": "scan_udhr_ru.pdf",
+      "derived_from": "un_udhr_ru",
+      "rasterize_pages": 2,
+      "ocr_lang": "ru,en",
+      "kind": [
+        "scan",
+        "russian",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Pages 1–2 of un_udhr_ru.pdf rasterized to images (150 dpi)",
+      "license": "United Nations document (derived scan)"
+    },
+    {
+      "id": "scan_udhr_fr",
+      "file": "scan_udhr_fr.pdf",
+      "derived_from": "un_udhr_fr",
+      "rasterize_pages": 2,
+      "ocr_lang": "fr,en",
+      "kind": [
+        "scan",
+        "french",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Pages 1–2 of un_udhr_fr.pdf rasterized to images (150 dpi)",
+      "license": "United Nations document (derived scan)"
+    },
+    {
+      "id": "scan_udhr_es",
+      "file": "scan_udhr_es.pdf",
+      "derived_from": "un_udhr_es",
+      "rasterize_pages": 2,
+      "ocr_lang": "es,en",
+      "kind": [
+        "scan",
+        "spanish",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Pages 1–2 of un_udhr_es.pdf rasterized to images (150 dpi)",
+      "license": "United Nations document (derived scan)"
+    }
+  ],
+  "auto_routing": {
+    "matched": 4,
+    "total": 4,
+    "items": {
+      "scan_udhr_en": {
+        "pages_full": 2,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      },
+      "scan_udhr_ru": {
+        "pages_full": 2,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      },
+      "scan_udhr_fr": {
+        "pages_full": 2,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      },
+      "scan_udhr_es": {
+        "pages_full": 2,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      }
+    }
+  },
+  "summary": {
+    "native": {
+      "documents_ok": 4,
+      "documents_total": 4,
+      "total_seconds": 2.326,
+      "avg_seconds": 0.582,
+      "total_chars": 0,
+      "total_tables": 0,
+      "total_images": 8
+    },
+    "docling": {
+      "documents_ok": 4,
+      "documents_total": 4,
+      "total_seconds": 287.191,
+      "avg_seconds": 71.798,
+      "total_chars": 14561,
+      "total_tables": 0,
+      "total_images": 0
+    },
+    "marker": {
+      "documents_ok": 4,
+      "documents_total": 4,
+      "total_seconds": 24.319,
+      "avg_seconds": 6.08,
+      "total_chars": 14931,
+      "total_tables": 0,
+      "total_images": 0
+    }
+  },
+  "results": {
+    "native": {
+      "scan_udhr_en": {
+        "seconds": 0.531,
+        "chars": 0,
+        "tables": 0,
+        "pages": 2,
+        "images": 2,
+        "scanned": true,
+        "ocr_text_f1": 0.0,
+        "ocr_order": 0.0
+      },
+      "scan_udhr_ru": {
+        "seconds": 0.657,
+        "chars": 0,
+        "tables": 0,
+        "pages": 2,
+        "images": 2,
+        "scanned": true,
+        "ocr_text_f1": 0.0,
+        "ocr_order": 0.0
+      },
+      "scan_udhr_fr": {
+        "seconds": 0.551,
+        "chars": 0,
+        "tables": 0,
+        "pages": 2,
+        "images": 2,
+        "scanned": true,
+        "ocr_text_f1": 0.0,
+        "ocr_order": 0.0
+      },
+      "scan_udhr_es": {
+        "seconds": 0.587,
+        "chars": 0,
+        "tables": 0,
+        "pages": 2,
+        "images": 2,
+        "scanned": true,
+        "ocr_text_f1": 0.0,
+        "ocr_order": 0.0
+      }
+    },
+    "docling": {
+      "scan_udhr_en": {
+        "seconds": 84.336,
+        "chars": 3049,
+        "tables": 0,
+        "pages": 2,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 0.999,
+        "ocr_order": 0.9949
+      },
+      "scan_udhr_ru": {
+        "seconds": 72.416,
+        "chars": 5130,
+        "tables": 0,
+        "pages": 2,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 0.8895,
+        "ocr_order": 0.8809
+      },
+      "scan_udhr_fr": {
+        "seconds": 70.466,
+        "chars": 3259,
+        "tables": 0,
+        "pages": 2,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 0.9533,
+        "ocr_order": 0.9251
+      },
+      "scan_udhr_es": {
+        "seconds": 59.973,
+        "chars": 3123,
+        "tables": 0,
+        "pages": 2,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 0.9725,
+        "ocr_order": 0.9706
+      }
+    },
+    "marker": {
+      "scan_udhr_en": {
+        "seconds": 10.43,
+        "chars": 3050,
+        "tables": 0,
+        "pages": 2,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 1.0,
+        "ocr_order": 1.0
+      },
+      "scan_udhr_ru": {
+        "seconds": 5.394,
+        "chars": 5214,
+        "tables": 0,
+        "pages": 2,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 0.9888,
+        "ocr_order": 0.9888
+      },
+      "scan_udhr_fr": {
+        "seconds": 4.236,
+        "chars": 3433,
+        "tables": 0,
+        "pages": 2,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 1.0,
+        "ocr_order": 1.0
+      },
+      "scan_udhr_es": {
+        "seconds": 4.259,
+        "chars": 3234,
+        "tables": 0,
+        "pages": 2,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 1.0,
+        "ocr_order": 1.0
+      }
+    }
+  }
+}

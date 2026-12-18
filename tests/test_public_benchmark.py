@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -43,6 +44,67 @@ def test_public_corpus_manifest_is_pinned_and_diverse():
             assert int(doc.get("rasterize_pages", 0)) >= 1
     assert engines == {"native", "docling", "marker"}
     assert {"digital", "scan", "russian", "two_column"} <= kinds
+
+
+def test_ocr_corpus_manifest_covers_multiple_languages():
+    fetch = _load_benchmark_module("fetch_public_corpus")
+    documents = fetch.load_manifest(BENCHMARKS / "ocr_corpus.json")
+    ids = {doc["id"] for doc in documents}
+    scans = [doc for doc in documents if "derived_from" in doc]
+    assert len(scans) == 4
+    languages = {kind for scan in scans for kind in scan["kind"] if kind in {"english", "russian", "french", "spanish"}}
+    assert languages == {"english", "russian", "french", "spanish"}
+    for scan in scans:
+        assert scan["expected_engine"] == "marker"
+        assert scan["derived_from"] in ids
+        assert scan.get("ocr_lang")
+        assert int(scan["rasterize_pages"]) == 2
+
+
+def test_public_benchmark_applies_per_document_ocr_lang(sample_pdf, tmp_path, monkeypatch):
+    runner = _load_benchmark_module("run_public_benchmark")
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    shutil.copy(sample_pdf, corpus / "sample.pdf")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "documents": [
+                    {
+                        "id": "sample",
+                        "file": "sample.pdf",
+                        "ocr_lang": "fr,en",
+                        "kind": ["scan"],
+                        "expected_engine": "native",
+                        "source": "test",
+                        "license": "test",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    seen: list[str | None] = []
+
+    def fake_run(src, engine, temp_dir=None):
+        seen.append(os.environ.get("PDFTOALL_OCR_LANG"))
+        return {
+            "seconds": 0.01,
+            "chars": 10,
+            "tables": 0,
+            "pages": 1,
+            "images": 0,
+            "scanned": False,
+            "text": "hello",
+        }
+
+    monkeypatch.setattr(runner, "_run_engine", fake_run)
+    monkeypatch.delenv("PDFTOALL_OCR_LANG", raising=False)
+    data = runner.run(manifest, corpus, ["native"], warmup=False, max_pages=0)
+    assert seen == ["fr,en"]
+    assert "PDFTOALL_OCR_LANG" not in os.environ
+    assert data["manifest"] == "manifest.json"
 
 
 def test_public_benchmark_runner_reports_engine_and_auto(sample_pdf, tmp_path):

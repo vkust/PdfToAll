@@ -12,7 +12,7 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.10 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
+**Status:** v0.1.11 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
 PPTX geometry, lists, headers/footers and broken-PDF errors are fixed. Neural adapters (docling, marker) now
 preserve geometry, headings, lists and tables; docling uses EasyOCR for Russian/English, and `--engine auto`
 routes via `detect()`. The CLI supports batch mode (files/directories) and `pdftoall serve` (the local API is included in Windows/Linux
@@ -39,18 +39,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.10_amd64.deb
+sudo dpkg -i pdftoall_0.1.11_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.10-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.11-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.10-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.11-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.10-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.10_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.10_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
+Windows: unzip `pdftoall-0.1.11-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.11_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.11_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
 started by the app when port 8765 is free; an external API (`pdftoall serve --port 8765` or
 `uvicorn pdftoall.api:app --port 8765`) is also supported.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
@@ -153,6 +153,9 @@ Requirements (Rust, WebView2, running API) are in `desktop/README.md`.
   `python benchmarks/fetch_public_corpus.py` downloads and verifies SHA-256, then
   `python benchmarks/run_public_benchmark.py` builds the native/docling/marker and auto-routing report.
   Add `--engines native,libreoffice` for the LibreOffice comparison (requires `unoconvert`).
+- `docs/ocr_benchmark.md` — OCR quality on derived UDHR scans in four languages (en/ru/fr/es):
+  `benchmarks/ocr_corpus.json`, per-document OCR language (`ocr_lang` → `PDFTOALL_OCR_LANG` for docling),
+  native/docling/marker comparison by text F1 and word order.
 
 ## Disk footprint
 
@@ -179,7 +182,7 @@ docling bundled, **~150 MB** for the native-only build.
 - [x] extended auto-routing rules based on the public corpus (vertical-gutter column detector)
 - [ ] comparison with LibreOffice/Stirling on the public corpus (needs LibreOffice/`unoconvert` and Stirling)
 - [x] API sidecar inside the Tauri installer (the app starts `pdftoall-api.exe serve` and stops it on exit)
-- [ ] OCR quality across languages and scan types
+- [x] OCR quality across languages and scan types (en/ru/fr/es, `docs/ocr_benchmark.md`)
 - [ ] signed builds (Authenticode/GPG), macOS dmg, arm64
 
 ## License

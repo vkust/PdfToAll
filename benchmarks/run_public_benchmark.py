@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
 # ruff: noqa: RUF001  (Russian report strings intentionally contain Cyrillic)
-"""Engine benchmark on real-world public PDFs from benchmarks/public_corpus.json.
+"""Engine benchmark on public PDFs from a corpus manifest (public_corpus/ocr_corpus).
 
 Unlike run_benchmark.py (synthetic corpus with ground truth), public documents
 have no word-level reference except derived scans generated from a downloadable
 digital source; those get OCR text F1/order against the source pages. For every
 document we measure pages/chars/tables/images/time, record `detect()` and
-`resolve_engine("auto")`, and optionally compare the LibreOffice bridge.
+`resolve_engine("auto")`, and optionally compare the LibreOffice bridge. A
+document's `ocr_lang` (e.g. "fr,en") is exported as PDFTOALL_OCR_LANG for the
+duration of its parse so docling EasyOCR uses the right language models.
 
     python benchmarks/fetch_public_corpus.py
     python benchmarks/run_public_benchmark.py
     python benchmarks/run_public_benchmark.py --engines native,libreoffice
+    python benchmarks/fetch_public_corpus.py --manifest benchmarks/ocr_corpus.json
+    python benchmarks/run_public_benchmark.py --manifest benchmarks/ocr_corpus.json \
+        --ids scan_udhr_en,scan_udhr_ru,scan_udhr_fr,scan_udhr_es \
+        --max-pages 2 --no-warmup --title "Бенчмарк OCR на публичном корпусе сканов" \
+        --markdown docs/ocr_benchmark.md --json benchmarks/ocr_results.json
 """
 
 from __future__ import annotations
@@ -18,6 +25,7 @@ from __future__ import annotations
 import argparse
 import importlib.metadata as md
 import json
+import os
 import platform
 import sys
 import tempfile
@@ -54,6 +62,11 @@ def _version(distribution: str) -> str | None:
 def _load_manifest(path: Path) -> list[dict]:
     data = json.loads(path.read_text(encoding="utf-8"))
     return data["documents"]
+
+
+def _manifest_description(path: Path) -> str:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return str(data.get("description", ""))
 
 
 def _limit_pages(source: Path, target: Path, max_pages: int) -> bool:
@@ -136,6 +149,10 @@ def run(
     documents = [doc for doc in all_documents if not ids or doc["id"] in ids]
     if not documents:
         raise ValueError("no documents selected")
+    try:
+        manifest_display = str(manifest_path.resolve().relative_to(ROOT)).replace("\\", "/")
+    except ValueError:
+        manifest_display = manifest_path.name
     for doc in documents:
         path = corpus_dir / doc["file"]
         if not path.exists():
@@ -213,6 +230,10 @@ def run(
                 path = bench_sources[doc["id"]]
                 item: dict = {}
                 print(f"[{engine}] {doc['id']} ...", file=sys.stderr, flush=True)
+                ocr_lang = doc.get("ocr_lang")
+                previous_lang = os.environ.get("PDFTOALL_OCR_LANG")
+                if ocr_lang:
+                    os.environ["PDFTOALL_OCR_LANG"] = str(ocr_lang)
                 try:
                     measured = _run_engine(path, engine, temp_dir)
                     text = measured.pop("text", None)
@@ -230,6 +251,12 @@ def run(
                 except Exception as exc:
                     item = {"seconds": None, "error": f"{type(exc).__name__}: {exc}"}
                     print(f"[{engine}] {doc['id']} ERROR {item['error']}", file=sys.stderr, flush=True)
+                finally:
+                    if ocr_lang:
+                        if previous_lang is None:
+                            os.environ.pop("PDFTOALL_OCR_LANG", None)
+                        else:
+                            os.environ["PDFTOALL_OCR_LANG"] = previous_lang
                 per_doc[doc["id"]] = item
             results[engine] = per_doc
 
@@ -263,6 +290,10 @@ def run(
             "engines_available": available,
         },
         "warmup_seconds": warmup_seconds,
+        "manifest": manifest_display,
+        "description": _manifest_description(manifest_path),
+        "engines": engines,
+        "ids": ids or [],
         "max_pages": max_pages,
         "truncated": truncated,
         "documents": documents,
@@ -276,17 +307,28 @@ def run(
     }
 
 
-def to_markdown(data: dict) -> str:
+def to_markdown(data: dict, title: str = "Бенчмарк на публичном корпусе PDF") -> str:
+    manifest = data.get("manifest", "benchmarks/public_corpus.json")
+    if manifest == "benchmarks/public_corpus.json":
+        corpus_line = (
+            "Корпус: `benchmarks/public_corpus.json` — реальные публичные PDF разных макетов (статьи arXiv, "
+            "форма IRS, документы ООН на английском и русском, производный скан). Сами PDF не коммитятся; "
+            "URL, размеры и SHA-256 зафиксированы в манифесте, скачивание — `python benchmarks/fetch_public_corpus.py`."
+        )
+    else:
+        description = data.get("description") or "реальные публичные PDF"
+        corpus_line = (
+            f"Корпус: `{manifest}` — {description} Сами PDF не коммитятся; URL, размеры и SHA-256 "
+            f"зафиксированы в манифесте, скачивание — `python benchmarks/fetch_public_corpus.py --manifest {manifest}`."
+        )
     lines = [
-        "# Бенчмарк на публичном корпусе PDF",
+        f"# {title}",
         "",
         f"Сгенерировано: {data['generated_at']} на `{data['machine']['platform']}`, "
         f"Python {data['machine']['python']}. Версии: "
         + ", ".join(f"{key} {value}" for key, value in data["machine"]["versions"].items() if value),
         "",
-        "Корпус: `benchmarks/public_corpus.json` — реальные публичные PDF разных макетов (статьи arXiv, "
-        "форма IRS, документы ООН на английском и русском, производный скан). Сами PDF не коммитятся; "
-        "URL, размеры и SHA-256 зафиксированы в манифесте, скачивание — `python benchmarks/fetch_public_corpus.py`.",
+        corpus_line,
         "",
         "## Документы",
         "",
@@ -335,6 +377,29 @@ def to_markdown(data: dict) -> str:
             f"{engine} — {seconds:.1f} с" for engine, seconds in data["warmup_seconds"].items()
         ) + "."]
 
+    ocr_rows: list[tuple[str, int, float, float]] = []
+    for engine, per_doc in data["results"].items():
+        values = [item for item in per_doc.values() if "ocr_text_f1" in item]
+        if values:
+            ocr_rows.append(
+                (
+                    engine,
+                    len(values),
+                    sum(item["ocr_text_f1"] for item in values) / len(values),
+                    sum(item["ocr_order"] for item in values) / len(values),
+                )
+            )
+    if len(ocr_rows) and sum(row[1] for row in ocr_rows) >= 4:
+        lines += [
+            "",
+            "## Качество OCR на производных сканах",
+            "",
+            "| Движок | Сканов | Avg OCR text F1 | Avg OCR order |",
+            "|---|---|---|---|",
+        ]
+        for engine, count, f1, order in ocr_rows:
+            lines.append(f"| {engine} | {count} | {f1:.3f} | {order:.3f} |")
+
     if data.get("max_pages"):
         clipped = [doc_id for doc_id, flag in data.get("truncated", {}).items() if flag]
         note = (
@@ -381,8 +446,22 @@ def to_markdown(data: dict) -> str:
         "## Как воспроизвести",
         "",
         "```bash",
-        "python benchmarks/fetch_public_corpus.py",
-        "python benchmarks/run_public_benchmark.py --markdown docs/public_benchmark.md --json benchmarks/public_results.json",
+        (
+            "python benchmarks/fetch_public_corpus.py"
+            + ("" if manifest == "benchmarks/public_corpus.json" else f" --manifest {manifest}")
+        ),
+        (
+            "python benchmarks/run_public_benchmark.py --markdown docs/public_benchmark.md "
+            "--json benchmarks/public_results.json"
+            if manifest == "benchmarks/public_corpus.json"
+            else "python benchmarks/run_public_benchmark.py "
+            + " ".join(
+                [f"--manifest {manifest}"]
+                + ([f"--ids {','.join(data['ids'])}"] if data.get("ids") else [])
+                + ([f"--engines {','.join(data['engines'])}"] if data.get("engines") else [])
+                + ([f"--max-pages {data['max_pages']}"] if data.get("max_pages") else [])
+            )
+        ),
         "# при наличии LibreOffice/unoconvert:",
         "python benchmarks/run_public_benchmark.py --engines native,docling,marker,libreoffice",
         "```",
@@ -399,6 +478,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ids", default="", help="comma-separated document ids to run")
     parser.add_argument("--max-pages", type=int, default=4, help="page limit per document (0 = all pages)")
     parser.add_argument("--no-warmup", action="store_true")
+    parser.add_argument("--title", default="Бенчмарк на публичном корпусе PDF")
     parser.add_argument("--markdown", default=str(ROOT / "docs" / "public_benchmark.md"))
     parser.add_argument("--json", default=str(ROOT / "benchmarks" / "public_results.json"))
     args = parser.parse_args(argv)
@@ -412,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
         max_pages=args.max_pages,
         ids=ids,
     )
-    markdown = to_markdown(data)
+    markdown = to_markdown(data, title=args.title)
     Path(args.markdown).parent.mkdir(parents=True, exist_ok=True)
     Path(args.markdown).write_text(markdown, encoding="utf-8")
     Path(args.json).parent.mkdir(parents=True, exist_ok=True)
