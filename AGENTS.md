@@ -21,7 +21,8 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 `soffice --headless --infilter` fallback в мосте, реальные публичные сканы Wikimedia Commons
 (`benchmarks/real_scan_corpus.json`, `docs/real_scan_benchmark.md`), «камерные» сканы с перспективой/тенями
 (`benchmarks/camera_corpus.json`, `docs/camera_scan_benchmark.md`) и рукописный Gettysburg Address с эталонной
-транскрипцией (`benchmarks/handwriting_corpus.json`, `docs/handwriting_benchmark.md`); версия 0.1.18.
+транскрипцией (`benchmarks/handwriting_corpus.json`, `docs/handwriting_benchmark.md`); добавлен загружаемый
+OCR engine pack (docling + marker + модели, установка из десктоп-приложения); версия 0.1.19.
 Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
@@ -30,9 +31,10 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.18`; релиз v0.1.18 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+Текущая версия `0.1.19`; релиз v0.1.18 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
 windows `.zip` (~46,9 МБ), `PdfToAll_0.1.18_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.18_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.17 остаются в истории.
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.17 остаются в истории. Версия 0.1.19 (OCR engine pack
+docling+marker, установка из приложения) готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -129,18 +131,30 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `desktop/src-tauri/binaries/pdftoall-api-<triple>.exe`; Tauri `bundle.externalBin` кладёт его рядом с
   приложением; Rust при старте поднимает `pdftoall-api.exe serve --host 127.0.0.1 --port 8765`, если порт
   свободен, и на `RunEvent::Exit` убивает дерево процессов (`taskkill /PID <pid> /T /F`).
+- **OCR engine pack:** `packaging/build_engine_pack.py` собирает `dist/engine-pack/pdftoall-engines-1.0.0-windows-x64.zip`
+  (embeddable Python 3.12.10 + runtime `site-packages` из dev venv + `src/pdftoall` + HF/EasyOCR кэши моделей +
+  `VERSION`/`engine-pack.json`/лицензии; ~1.2 ГБ). Rust `main.rs`: `engine_root()` (`%LOCALAPPDATA%\PdfToAll\engines`
+  или `PDFTOALL_ENGINE_PACK_DIR`), `start_backend()` при наличии `<root>\pack\python\python.exe` запускает
+  `python.exe -m pdftoall serve` с `HF_HOME=<pack>\models\huggingface`, `EASYOCR_MODULE_PATH=<pack>\models\easyocr`,
+  `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` (иначе fallback на native sidecar); команды `engine_pack_status` и
+  `install_engine_pack` (curl.exe скачивает ZIP, tar.exe распаковывает во временный `.installing`, атомарная замена
+  `pack`, `restart_backend`, события `engine-pack-progress`); URL — константа `ENGINE_PACK_URL` (v0.1.19 release asset),
+  переопределяется `PDFTOALL_ENGINE_PACK_URL`. Фронтенд: блок «OCR-движки (engine pack)» с кнопкой установки,
+  `auto` по умолчанию (если в localStorage не сохранено иное), недоступные движки отключаются по `/health`,
+  `native` на скане предупреждает о картинках; при `stage=done` обновляет статус пакета.
 
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 91 тест: 90 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
+- 93 теста: 92 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
   открывают полученные файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и
-  Python 3.12.10 — 90 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
+  Python 3.12.10 — 92 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
   `PDFTOALL_SOFFICE=<extracted>\program\soffice.com` `test_libreoffice_fallback` проходит реально (LibreOffice
   26.8.3), а mock-тест проверяет команду `--headless --infilter=writer_pdf_import --convert-to docx` и
   `PDFTOALL_SOFFICE`; mock-тест `stirling` проверяет multipart-поля `fileInput`/`outputFormat=docx`;
   манифесты real/camera/handwriting проверяются отдельными тестами, генерация деградированного скана включает
-  perspective/shadow, `_build_image_pdf` режет широкий JPEG на 2 страницы. Регрессионные тесты исправлений —
+  perspective/shadow, `_build_image_pdf` режет широкий JPEG на 2 страницы; `tests/test_engine_pack.py`
+  проверяет, что сборщик не исключает `pluggy`/`docling`/`torch` и игнорирует `__pycache__`. Регрессионные тесты исправлений —
   `tests/test_render_quality.py`, `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX,
   управляющие символы, TTF-кириллица, списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека,
   API 422), `python -m pdftoall`, CORS для Tauri origin'ов (и запрет чужого Origin), `pdftoall serve` через
@@ -181,6 +195,25 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   на `/api/v1/convert/pdf/word`. Публичный корпус (`--engines native,stirling`, 4 стр., без прогрева):
   `stirling` 7/7 OK, 6.74 с total (avg 0.96 с), 85 121 символ, 4 таблицы, 0 картинок; скан UDHR — 0 символов (OCR нет).
   После прогона Java-процесс остановлен. Отчёт — `docs/stirling_benchmark.md`, `benchmarks/stirling_results.json`.
+- Engine pack 1.0.0 (собран `packaging/build_engine_pack.py` из dev venv): embeddable Python 3.12.10
+  (SHA-256 `4acbed6d…`), 352 top-level entries site-packages (torch CPU, docling, marker, easyocr, transformers,
+  surya, cv2, scipy и т.д.), HF кэш (`docling-layout-heron`, `docling-models`, `datalab-to--indra-ocr`) и EasyOCR
+  (`craft_mlt_25k`, `cyrillic_g2`, `english_g2`, `latin_g2`), лицензии; финальный ZIP
+  `pdftoall-engines-1.0.0-windows-x64.zip` — 1 259 722 692 Б (~1201.4 MiB), SHA-256
+  `3c117d6f2c8bdd7e7bd6d881eb3f0707925404cf668a118a54d108c06ebcd44c`, 37 680 файлов, внутри
+  `pdftoall.__version__ = "0.1.19"` и `pluggy`. Автономная проверка `engine-pack-work\pack\python\python.exe`:
+  `available_engines()` → `{native:true, docling:true, marker:true}`; `marker` на `scan_udhr_ru.pdf` → DOCX
+  39 488 Б, 5 215 символов; `docling` на `un_udhr_ru.pdf` → DOCX 39 508 Б за 52.4 с (офлайн `HF_HUB_OFFLINE=1`,
+  `TRANSFORMERS_OFFLINE=1`). Первый прогон docling упал `No module named 'pluggy'` — `pluggy` нужен docling
+  (исправлено в сборщике). Упаковка: PowerShell `.NET ZipFile::CreateFromDirectory(..., Fastest)` (~154 с) —
+  быстрее `tar.exe -a` (~3–13 мин) и Python `zipfile` (~13 мин).
+- Tauri debug app с engine pack: при пустом `PDFTOALL_ENGINE_PACK_DIR` и `PDFTOALL_ENGINE_PACK_URL=file://...zip`
+  `window.__TAURI__.core.invoke('engine_pack_status')` → installed=false; `invoke('install_engine_pack')` скачал
+  curl.exe, распаковал tar.exe, перезапустил backend, вернул installed=true v1.0.0; `/health` →
+  `{version:0.1.18, engines:{native:true,docling:true,marker:true}}` (пакет тогда был собран из 0.1.18),
+  UI-статус «Установлены движки OCR», кнопка скрыта, опции docling/marker включены; `/convert` скана
+  `engine=marker` → DOCX 39 488 Б, 5 215 символов за 16.9 с; закрытие окна освободило 8765. Проверено также
+  автоподхватывание готового `pack` при старте через `PDFTOALL_ENGINE_PACK_DIR`.
 - Адаптеры docling 2.159.1 и marker-pdf 2.2.1 прогнаны на реальных PDF (тестовый, две колонки, кириллица, скан без
   текстового слоя) до и после исправления — результаты в разделе «Движки: что показал запуск». Новые адаптеры
   проверены end-to-end: marker даёт геометрию/списки/таблицы, docling — перевёрнутые bbox, списки и таблицы;
@@ -351,11 +384,14 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 4. **Десктоп-оболочка проверена локально, но не установщиком на чистой машине.** NSIS и MSI собраны (локально
    GNU и в CI job `desktop` на MSVC); NSIS v0.1.15 установлен/запущен/удалён на текущей машине без admin (см. выше),
    MSI на чистой системе/с admin не ставился. API-sidecar входит в установщик и автоматически стартует (проверено
-   и на debug-exe, и на установленном NSIS); sidecar несёт только `native`-движок (docling/marker в установщик не
-   входят); при аварийном завершении приложения процесс sidecar может остаться; успешное сохранение через нативный
-   диалог `save_file` не автоматизировано; drag&drop HTML5 в реальном WebView2 не проверялся (работает
-   `input type=file` и программный drop в Edge). Ограничения превью: PDF до 60 страниц, PPTX — текст первых
-   40 слайдов; очень большие файлы через base64 IPC лучше перевести на потоковый IPC.
+   и на debug-exe, и на установленном NSIS); Lite-sidecar несёт только `native`; **OCR engine pack** в установщик
+   не входит — скачивается из GitHub Release кнопкой в приложении (~1.2 ГБ), ставится в `%LOCALAPPDATA%\PdfToAll\engines\pack`
+   и проверен на debug-exe с локальным `file://` URL, но не на чистом установщике/с реального GitHub asset;
+   лицензии весов docling/marker (OpenRAIL-M и др.) требуют отдельной проверки перед перепаковкой; при аварийном
+   завершении процесса sidecar/engine pack может остаться; успешное сохранение через нативный диалог `save_file` не
+   автоматизировано; drag&drop HTML5 в реальном WebView2 не проверялся (работает `input type=file` и программный
+   drop в Edge). Ограничения превью: PDF до 60 страниц, PPTX — текст первых 40 слайдов; очень большие файлы
+   через base64 IPC лучше перевести на потоковый IPC.
 5. **Подпись и зарубежные платформы не сделаны.** Authenticode/GPG-ключей нет; macOS dmg и arm64-сборки на
    Windows-машине не проверить (нужны macOS/arm64 runner и подпись); MSI/NSIS не подписаны.
 6. **Извлечение изображений и векторной графики проверено на синтетике и публичных PDF (native; docling — только
@@ -484,6 +520,17 @@ API marker, проверенное в версии 2.2.1:
   health `/api/v1/info/status`; конвертация PDF→Word: `POST /api/v1/convert/pdf/word` multipart с `fileInput` и
   обязательным `outputFormat=docx` (без него HTTP 400); результат — DOCX (может содержать таблицы, картинок/OCR
   в этом режиме нет). `run_public_benchmark.py` шлёт запрос вручную через `urllib` на `STIRLING_URL`.
+- **OCR engine pack:** `packaging/build_engine_pack.py` (запускать из dev venv с `.[api,docling,marker]` и
+  скачанными моделями; embeddable Python 3.12.10 SHA-256 `4acbed6d…`; на Windows ZIP через PowerShell
+  `.NET ZipFile::CreateFromDirectory(..., Fastest)` (~154 с); fallback `tar.exe -a -cf` / Python `zipfile`).
+  `pluggy` — runtime-зависимость docling, не исключать как dev-пакет
+  (`tests/test_engine_pack.py`). Pack запускается `pack\python\python.exe -m pdftoall serve` с
+  `HF_HOME=pack\models\huggingface`, `EASYOCR_MODULE_PATH=pack\models\easyocr`, `HF_HUB_OFFLINE=1`,
+  `TRANSFORMERS_OFFLINE=1`; marker/docling работают офлайн. Rust install: `curl.exe` + `tar.exe` (встроены в
+  Windows 10/11), staging `.installing`, атомарная замена `pack`, `restart_backend`; `ENGINE_PACK_URL` —
+  константа на asset v0.1.19 (переопределяется `PDFTOALL_ENGINE_PACK_URL`). Без пакета установщик остаётся
+  ~48 МБ; при `native` на скане DOCX будет из картинок, при `auto` — ошибка `no OCR engine is installed`; после
+  установки пакета `auto` выбирает docling/marker.
 - **Сломанный PDF-импорт LibreOffice не падает, а пишет валидный .docx на 5 КБ** с текстом
   `"This PDF file is encrypted and can't be opened."` Поэтому есть `validate_libreoffice_output()`.
   Апостроф в XML приходит как `&apos;` — маркер ищется по префиксу `encrypted and can`.
@@ -638,7 +685,7 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 91 тест: 90 проходят, 1 skip без LibreOffice/soffice; ~14 с
+python -m pytest -q            # 93 теста: 92 проходят, 1 skip без LibreOffice/soffice; ~14 с
 python -m ruff check src tests packaging benchmarks
 python packaging/version.py --check  # единый источник версии
 
@@ -703,7 +750,11 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   для бенчмарка `STIRLING_URL=http://127.0.0.1:8080`.
 - Инсталляторы v0.1.15 для проверки лежат в `%TEMP%\opencode`: `PdfToAll_0.1.15_x64-setup.exe` (NSIS),
   `PdfToAll_0.1.15_x64_en-US.msi`, распакованный `pdftoall-msi-extract`; после проверки NSIS удалён из
-  `%LOCALAPPDATA%\PdfToAll`, Java-процесс Stirling остановлен.
+  `%LOCALAPPDATA%\PdfToAll`, Java-процесс Stirling остановлен. Каталоги `lo-extract` и `stirling` позже удалены
+  для экономии места (при необходимости пересобрать/скачать заново).
+- OCR engine pack для v0.1.19 собирается `packaging/build_engine_pack.py --version 1.0.0` (по умолчанию
+  `dist/engine-pack/pdftoall-engines-1.0.0-windows-x64.zip`) из dev venv; `engine-pack` не коммитится
+  (`dist/`, `build/` в `.gitignore`) и прикладывается к GitHub release v0.1.19 (`gh release upload`).
 - Сборку Python-exe запускайте из чистой venv `pdftoall-build` и с выводом вне папки репозитория:
   `powershell -File packaging\build-windows.ps1 -Version 0.1.4 -OutputRoot "$env:TEMP\pdftoall-build"`
   (на GitHub Actions используется `pwsh`; локально скрипт проверен и в Windows PowerShell 5.1). Смоук-тест —
@@ -803,7 +854,14 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     `docs/handwriting_benchmark.md`, `benchmarks/handwriting_results.json`, тесты манифеста и image-PDF; marker
     F1 0.763/order 0.756 (1 572 символа, 8.1 с), docling 0.006 (148 символов, 96.9 с), native 0/3 картинки.
     Версия 0.1.18 опубликована тегом `v0.1.18`, release workflow зелёный.
-19. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+19. **[сделано]** OCR engine pack (Lite + загружаемый пакет): `packaging/build_engine_pack.py` (embeddable
+    Python 3.12.10 + site-packages + `src/pdftoall` + HF/EasyOCR модели + лицензии → ZIP ~1.2 ГБ),
+    Rust `engine_pack_status`/`install_engine_pack`/`start_backend` (engine pack в `%LOCALAPPDATA%\PdfToAll\engines\pack`
+    или `PDFTOALL_ENGINE_PACK_DIR`; curl.exe/tar.exe, события прогресса, перезапуск API), UI-блок установки,
+    `auto` по умолчанию, отключение недоступных движков и предупреждение для `native` на скане, тесты сборщика;
+    проверено на debug-exe с локальным `file://` ZIP и реальным OCR через API. Версия 0.1.19 — опубликовать
+    тегом `v0.1.19` и приложить `pdftoall-engines-1.0.0-windows-x64.zip` к релизу.
+20. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине.
 
 ## Как передать мне работу обратно

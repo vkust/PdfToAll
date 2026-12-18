@@ -12,10 +12,10 @@ const MIME = {
   zip: 'application/zip',
 };
 const ENGINE_HINTS = {
-  native: 'native работает без моделей и сети — оптимален для цифровых PDF.',
-  auto: 'auto запускает detect(): цифровой PDF → native, скан → docling/marker.',
-  docling: 'docling нужен для колонок, сложных таблиц и OCR (тяжёлые модели, первый запуск дольше).',
-  marker: 'marker — максимальная точность на сканах; требует установленного pdftoall[marker].',
+  native: 'native работает без OCR: цифровой текст — редактируемые абзацы и таблицы; скан/страницы-картинки станут картинками.',
+  auto: 'auto запускает detect(): цифровой PDF → native, скан → docling/marker (нужен установленный engine pack).',
+  docling: 'docling нужен для колонок, сложных таблиц и OCR; входит в engine pack.',
+  marker: 'marker — максимальная точность на сканах; входит в engine pack.',
 };
 
 const state = {
@@ -31,6 +31,9 @@ const state = {
   healthTimer: null,
   healthChecking: false,
   apiOnline: false,
+  engines: { native: true },
+  enginePack: null,
+  enginePackInstalling: false,
   dragDepth: 0,
   idSeq: 0,
 };
@@ -38,7 +41,7 @@ const state = {
 const stored = readSettings();
 const apiInput = $('api-url');
 apiInput.value = stored.apiUrl || 'http://127.0.0.1:8765';
-$('engine-select').value = stored.engine || 'native';
+$('engine-select').value = stored.engine || 'auto';
 for (const fmt of FORMATS) {
   const box = $(`fmt-${fmt}`);
   if (box && typeof stored.formats?.[fmt] === 'boolean') box.checked = stored.formats[fmt];
@@ -70,7 +73,113 @@ function selectedFormats() {
 }
 
 function updateEngineHint() {
-  $('engine-hint').textContent = ENGINE_HINTS[$('engine-select').value] || '';
+  const engine = $('engine-select').value;
+  let hint = ENGINE_HINTS[engine] || '';
+  if ((engine === 'docling' || engine === 'marker') && !state.engines?.[engine]) {
+    hint += ' Сейчас движок недоступен — установите engine pack.';
+  } else if (engine === 'auto' && !state.engines?.docling && !state.engines?.marker) {
+    hint += ' Пока установлен только native.';
+  }
+  $('engine-hint').textContent = hint;
+}
+
+function updateEngineAvailability(engines) {
+  state.engines = { native: true, ...(engines || {}) };
+  const select = $('engine-select');
+  for (const option of select.options) {
+    if (option.value === 'native' || option.value === 'auto') {
+      option.disabled = false;
+    } else {
+      option.disabled = !state.engines[option.value];
+    }
+  }
+  if (!['native', 'auto'].includes(select.value) && !state.engines[select.value]) {
+    select.value = 'auto';
+    saveSettings();
+  }
+  updateEngineHint();
+}
+
+function updateEnginePackStatus(status) {
+  state.enginePack = status;
+  const statusEl = $('engine-pack-status');
+  const button = $('engine-pack-install');
+  if (!status) {
+    statusEl.textContent = 'Проверяем пакет движков…';
+    button.hidden = true;
+    return;
+  }
+  if (status.installed) {
+    statusEl.textContent = `Установлены движки OCR (engine pack v${status.version || status.expected_version}).`;
+    button.hidden = true;
+    button.disabled = false;
+  } else {
+    statusEl.textContent = 'Сейчас доступен только native (без OCR). Сканы без текстового слоя превратятся в картинки.';
+    button.hidden = false;
+    button.disabled = state.enginePackInstalling;
+    button.textContent = 'Установить движки OCR (docling + marker)';
+  }
+}
+
+async function initEnginePack() {
+  const statusEl = $('engine-pack-status');
+  const tauri = window.__TAURI__;
+  if (!tauri?.core?.invoke) {
+    statusEl.textContent = 'Пакет OCR-движков устанавливается в десктоп-приложении.';
+    return;
+  }
+  try {
+    if (tauri.event?.listen) {
+      await tauri.event.listen('engine-pack-progress', (event) => {
+        const payload = event.payload || {};
+        if (payload.stage === 'download') {
+          const mb = payload.bytes ? (payload.bytes / 1024 / 1024).toFixed(1) : '0';
+          statusEl.textContent = `Скачиваем движки OCR… ${mb} МБ`;
+        } else if (payload.stage === 'extract') {
+          statusEl.textContent = 'Распаковываем движки OCR…';
+        } else if (payload.stage === 'install') {
+          statusEl.textContent = 'Устанавливаем движки OCR…';
+        } else if (payload.stage === 'restart') {
+          statusEl.textContent = 'Перезапускаем локальный API…';
+        } else if (payload.stage === 'done') {
+          tauri.core.invoke('engine_pack_status').then(updateEnginePackStatus).catch(() => {});
+        }
+      });
+    }
+    const status = await tauri.core.invoke('engine_pack_status');
+    updateEnginePackStatus(status);
+  } catch (error) {
+    statusEl.textContent = `Не удалось проверить пакет движков: ${String(error)}`;
+  }
+}
+
+async function installEnginePack() {
+  const tauri = window.__TAURI__;
+  if (!tauri?.core?.invoke || state.enginePackInstalling) return;
+  state.enginePackInstalling = true;
+  const button = $('engine-pack-install');
+  const statusEl = $('engine-pack-status');
+  button.disabled = true;
+  button.textContent = 'Установка…';
+  try {
+    const status = await tauri.core.invoke('install_engine_pack');
+    updateEnginePackStatus(status);
+    toast('Движки OCR установлены, API перезапускается', 'ok');
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      await checkHealth(true);
+      if (state.apiOnline && (state.engines?.docling || state.engines?.marker)) break;
+    }
+    updateEnginePackStatus(status);
+  } catch (error) {
+    statusEl.textContent = `Ошибка установки движков OCR: ${String(error)}`;
+    toast(`Не удалось установить движки OCR: ${String(error)}`, 'error');
+    button.disabled = false;
+    button.textContent = 'Повторить установку OCR-движков';
+  } finally {
+    state.enginePackInstalling = false;
+  }
 }
 
 function baseName(name) {
@@ -132,6 +241,7 @@ async function checkHealth(silent = false) {
     const engines = Object.entries(data.engines || {}).filter(([, ok]) => ok).map(([name]) => name).join(', ');
     $('api-status-text').textContent = `API на связи · ${data.version || ''}`;
     $('api-status').title = `Доступные движки: ${engines || 'native'}`;
+    updateEngineAvailability(data.engines || {});
     $('api-hint').textContent = 'Локальный сервис отвечает; документы обрабатываются на этом компьютере.';
     if (!silent) toast('Локальный API доступен', 'ok');
     return true;
@@ -939,6 +1049,7 @@ apiInput.addEventListener('keydown', (event) => {
     checkHealth(false);
   }
 });
+$('engine-pack-install').addEventListener('click', installEnginePack);
 $('engine-select').addEventListener('change', () => {
   updateEngineHint();
   saveSettings();
@@ -982,5 +1093,6 @@ window.addEventListener('beforeunload', () => {
 /* ------------------------------------------------------------------ boot */
 
 renderAll();
+initEnginePack();
 checkHealth(true);
 scheduleHealth();
