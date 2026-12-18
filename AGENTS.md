@@ -30,10 +30,9 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.18`; релиз v0.1.17 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.17_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.17_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.16 остаются в истории. Версия 0.1.18 (рукописный Gettysburg Address
-с эталонной транскрипцией) готовится к публикации.
+Текущая версия `0.1.18`; релиз v0.1.18 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.18_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.18_x64_en-US.msi`
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.17 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -320,6 +319,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.17 (тег `v0.1.17`, коммит `5e7f4c4`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.17` прошёл; 88 тестов passed, 1 skipped.
+- Релиз v0.1.18 (тег `v0.1.18`, коммит `97dd0c4`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.18` прошёл; 90 тестов passed, 1 skipped.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -800,7 +802,7 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     `benchmarks/gettysburg_address.txt`, поддержка `reference_text_file` в `run_public_benchmark.py`,
     `docs/handwriting_benchmark.md`, `benchmarks/handwriting_results.json`, тесты манифеста и image-PDF; marker
     F1 0.763/order 0.756 (1 572 символа, 8.1 с), docling 0.006 (148 символов, 96.9 с), native 0/3 картинки.
-    Версия 0.1.18 — опубликовать тегом `v0.1.18`.
+    Версия 0.1.18 опубликована тегом `v0.1.18`, release workflow зелёный.
 19. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине.
 
