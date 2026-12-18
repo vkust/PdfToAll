@@ -31,11 +31,11 @@ OCR engine pack (docling + marker + модели, установка из дес
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.20`; релиз v0.1.19 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.19_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.19_x64_en-US.msi`
-(~49,7 МБ), `SHA256SUMS.txt` и `pdftoall-engines-1.0.0-windows-x64.zip` (~1,26 ГБ, OCR engine pack); релизы
-v0.1.0–v0.1.18 остаются в истории. Версия 0.1.20 (кнопка удаления OCR-движков и очистка движков при NSIS-uninstall)
-готовится к публикации.
+Текущая версия `0.1.20`; релиз v0.1.20 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.20_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.20_x64_en-US.msi`
+(~49,8 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.19 остаются в истории. OCR engine pack v1.0.0 приложен к
+релизу v0.1.19 (`pdftoall-engines-1.0.0-windows-x64.zip`, ~1,26 ГБ), приложение 0.1.20 качает его оттуда по
+константе `ENGINE_PACK_URL`.
 
 ## Как устроено (и почему именно так)
 
@@ -380,6 +380,10 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.19` прошёл; 92 теста passed, 1 skipped. Дополнительно
   `gh release upload v0.1.19` приложил `pdftoall-engines-1.0.0-windows-x64.zip` (1 259 722 692 Б, SHA-256
   `3c117d6f…`) и `.sha256`; URL `releases/download/v0.1.19/pdftoall-engines-1.0.0-windows-x64.zip` отвечает 206.
+- Релиз v0.1.20 (тег `v0.1.20`, коммит `a741135`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,8 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.20` прошёл; 92 теста passed, 1 skipped. CI NSIS-сборка с
+  `installer-hooks.nsh` прошла.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -894,7 +898,8 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
 20. **[сделано]** Удаление OCR engine pack: кнопка «Удалить движки OCR» в UI → Rust `remove_engine_pack`
     (stop backend → удалить `<root>\pack`/zip/staging → restart native sidecar), NSIS pre-uninstall hook
     `installer-hooks.nsh` (`RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`, `bundle.windows.nsis.installerHooks`),
-    проверено на debug-app (CDP) и debug NSIS install/uninstall. Версия 0.1.20 — опубликовать тегом `v0.1.20`.
+    проверено на debug-app (CDP) и debug NSIS install/uninstall. Версия 0.1.20 опубликована тегом `v0.1.20`,
+    release workflow зелёный.
 21. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине.
 
