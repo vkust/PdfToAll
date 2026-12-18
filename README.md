@@ -12,7 +12,7 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.11 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
+**Статус:** v0.1.12 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
 списки, колонтитулы и ошибки на битых PDF. Адаптеры нейродвижков (docling, marker) сохраняют геометрию, заголовки,
 списки и таблицы; docling использует EasyOCR для русского/английского, есть `--engine auto` по `detect()`.
 CLI умеет пакетный режим (файлы/каталоги) и команду `pdftoall serve` (локальный API входит в Windows/Linux
@@ -39,18 +39,18 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.11_amd64.deb
+sudo dpkg -i pdftoall_0.1.12_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.11-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.12-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.11-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.12-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.11-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
+Windows: распаковать `pdftoall-0.1.12-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
 (внутри `pdftoall.exe serve` для локального API и `THIRD_PARTY_LICENSES.txt`). Десктоп-оболочка: установщики
-`PdfToAll_0.1.11_x64-setup.exe` (NSIS) и `PdfToAll_0.1.11_x64_en-US.msi` — самодостаточные: API-sidecar
+`PdfToAll_0.1.12_x64-setup.exe` (NSIS) и `PdfToAll_0.1.12_x64_en-US.msi` — самодостаточные: API-sidecar
 (`pdftoall-api.exe`) входит в установщик и поднимается приложением, если порт 8765 свободен; внешний API
 (`pdftoall serve --port 8765` или `uvicorn pdftoall.api:app --port 8765`) тоже поддерживается.
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
@@ -68,8 +68,9 @@ docling/marker ставятся отдельно и в пакет не вход�
 | PPTX | Один слайд на страницу PDF, **геометрия сохранена** (блоки держат относительные позиции), нативные редактируемые таблицы |
 | XLSX | Отдельный лист на каждую найденную таблицу, оформленная шапка, числа остаются числами, плюс лист-индекс |
 
-Растровые изображения извлекаются в native и docling и вставляются в DOCX/PPTX (в XLSX — отметка в индексе).
-Чего пока нет: векторная графика, подбор шрифтов, попиксельно точная вёрстка; marker отдаёт только текст.
+Растровые изображения извлекаются в native и docling, а native дополнительно рендерит кластеры векторной графики
+(графики, диаграммы) в PNG; всё вставляется в DOCX/PPTX (в XLSX — отметка в индексе).
+Чего пока нет: подбор шрифтов, попиксельно точная вёрстка; marker отдаёт только текст.
 Если нужен результат «выглядит ровно как PDF» — есть экспериментальный мост в LibreOffice (`--libreoffice`):
 он меняет редактируемость на точность и зависит от сборки LibreOffice, см. `docs/libreoffice.md`.
 
@@ -178,6 +179,7 @@ npm run build     # NSIS + MSI в desktop/src-tauri/target/release/bundle/
 - [x] бенчмарк качества и скорости на воспроизводимом корпусе (`benchmarks/corpus`, `docs/benchmark.md`)
 - [x] десктоп-оболочка Tauri 2 (drag&drop, пакетный режим, предпросмотр, NSIS/MSI)
 - [x] извлечение и размещение растровых изображений (native/docling → DOCX/PPTX)
+- [x] векторная графика: native рендерит кластеры векторных объектов (графики/диаграммы) в PNG → DOCX/PPTX
 - [x] публичный корпус PDF (`benchmarks/public_corpus.json`, загрузчик, `docs/public_benchmark.md`)
 - [x] расширение правил авто-роутинга по публичному корпусу (детектор колонок по вертикальным разрывам)
 - [ ] сравнение с LibreOffice/Stirling на публичном корпусе (нужны LibreOffice/`unoconvert` и Stirling)

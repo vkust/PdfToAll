@@ -321,6 +321,141 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
     return blocks
 
 
+VECTOR_PAD = 24.0
+VECTOR_MIN_OBJECTS = 5
+VECTOR_MIN_WIDTH = 24.0
+VECTOR_MIN_HEIGHT = 12.0
+
+
+def _extract_vector_graphics(
+    page,
+    table_boxes: list[tuple[float, float, float, float]],
+    image_boxes: list[tuple[float, float, float, float]],
+) -> tuple[list[Block], list[tuple[float, float, float, float]]]:
+    """Render clusters of vector paths (charts, diagrams) to PNG image blocks.
+
+    Form borders and table frames are excluded: objects inside detected tables
+    are skipped, line-only clusters (no rect/curve) and text-heavy rectangular
+    frames with few shapes are rejected. Text whose centre falls inside a kept
+    graphic is removed later so chart labels are not duplicated in the output.
+    """
+    width, height = float(page.width), float(page.height)
+    if width <= 0 or height <= 0:
+        return [], []
+    shapes: list[tuple[float, float, float, float, str]] = []
+    try:
+        groups = (
+            ("line", page.lines or []),
+            ("rect", page.rects or []),
+            ("curve", page.curves or []),
+        )
+    except Exception:
+        return [], []
+    for kind, items in groups:
+        for item in items:
+            try:
+                x0 = max(0.0, float(item["x0"]))
+                top = max(0.0, float(item["top"]))
+                x1 = min(width, float(item["x1"]))
+                bottom = min(height, float(item["bottom"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if x1 < x0 or bottom < top:
+                continue
+            box_w, box_h = x1 - x0, bottom - top
+            if box_w <= 0 and box_h <= 0:
+                continue
+            # Page backgrounds and full-width/height rules are furniture, not graphics.
+            if box_w >= 0.85 * width and box_h >= 0.85 * height:
+                continue
+            if (box_w >= 0.75 * width and box_h <= 3.0) or (box_h >= 0.75 * height and box_w <= 3.0):
+                continue
+            cx, cy = (x0 + x1) / 2, (top + bottom) / 2
+            if any(bx0 - 2 <= cx <= bx1 + 2 and by0 - 2 <= cy <= by1 + 2 for bx0, by0, bx1, by1 in table_boxes):
+                continue
+            if any(bx0 - 1 <= cx <= bx1 + 1 and by0 - 1 <= cy <= by1 + 1 for bx0, by0, bx1, by1 in image_boxes):
+                continue
+            shapes.append((x0, top, x1, bottom, kind))
+
+    clusters: list[tuple[float, float, float, float, int, dict[str, int]]] = []
+    for x0, top, x1, bottom, kind in shapes:
+        merged = [x0, top, x1, bottom]
+        kinds = {"line": 0, "rect": 0, "curve": 0}
+        kinds[kind] += 1
+        count = 1
+        changed = True
+        while changed:
+            changed = False
+            rest = []
+            for cx0, ctop, cx1, cbottom, ccount, ckinds in clusters:
+                if not (
+                    merged[2] + VECTOR_PAD < cx0
+                    or cx1 + VECTOR_PAD < merged[0]
+                    or merged[3] + VECTOR_PAD < ctop
+                    or cbottom + VECTOR_PAD < merged[1]
+                ):
+                    merged = [
+                        min(merged[0], cx0),
+                        min(merged[1], ctop),
+                        max(merged[2], cx1),
+                        max(merged[3], cbottom),
+                    ]
+                    count += ccount
+                    for key in kinds:
+                        kinds[key] += ckinds[key]
+                    changed = True
+                else:
+                    rest.append((cx0, ctop, cx1, cbottom, ccount, ckinds))
+            clusters = rest
+        clusters.append((merged[0], merged[1], merged[2], merged[3], count, kinds))
+
+    chars = page.chars or []
+    blocks: list[Block] = []
+    boxes: list[tuple[float, float, float, float]] = []
+    for x0, top, x1, bottom, count, kinds in clusters:
+        box_w, box_h = x1 - x0, bottom - top
+        if count < VECTOR_MIN_OBJECTS or box_w < VECTOR_MIN_WIDTH or box_h < VECTOR_MIN_HEIGHT:
+            continue
+        if box_w >= 0.9 * width and box_h >= 0.6 * height:
+            continue
+        if kinds["rect"] + kinds["curve"] == 0:
+            continue
+        text_chars = sum(
+            1
+            for ch in chars
+            if str(ch.get("text", "")).strip()
+            and x0 <= (ch["x0"] + ch["x1"]) / 2 <= x1
+            and top <= (ch["top"] + ch["bottom"]) / 2 <= bottom
+        )
+        if text_chars >= 80 and (kinds["rect"] + kinds["curve"]) < 4 and count < 12:
+            continue
+        pad = 2.0
+        cx0, ctop = max(0.0, x0 - pad), max(0.0, top - pad)
+        cx1, cbottom = min(width, x1 + pad), min(height, bottom + pad)
+        if cx1 - cx0 < 8.0 or cbottom - ctop < 8.0:
+            continue
+        try:
+            rendered = page.crop((cx0, ctop, cx1, cbottom)).to_image(resolution=150)
+            pil_image = rendered.original
+            buffer = io.BytesIO()
+            pil_image.save(buffer, format="PNG", optimize=True)
+            data = buffer.getvalue()
+        except Exception as exc:
+            logging.getLogger(__name__).debug("vector graphic extraction failed: %s", exc)
+            continue
+        if not data:
+            continue
+        boxes.append((cx0, ctop, cx1, cbottom))
+        blocks.append(
+            Block(
+                kind="image",
+                bbox=(cx0, ctop, cx1, cbottom),
+                image=ImageAsset(data=data, ext="png", width=int(pil_image.width), height=int(pil_image.height)),
+            )
+        )
+    return blocks, boxes
+
+
 def parse_pdf(path: str, engine: str = "native") -> Document:
     """Parse a born-digital PDF into the unified model."""
     raw_pages: list[tuple[int, float, float, list[_Line], list[Table], list[Block]]] = []
@@ -351,8 +486,21 @@ def parse_pdf(path: str, engine: str = "native") -> Document:
                     c for c in words
                     if not any(_inside((c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2, b) for b in table_boxes)
                 ]
+            images = _extract_images(page, text_chars)
+            vector_blocks, vector_boxes = _extract_vector_graphics(
+                page,
+                table_boxes,
+                [block.bbox for block in images],
+            )
+            if vector_boxes:
+                words = [
+                    c for c in words
+                    if not any(_inside((c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2, b) for b in vector_boxes)
+                ]
 
-            raw_pages.append((pno, float(page.width), float(page.height), _lines_from_chars(words), tables, _extract_images(page, text_chars)))
+            raw_pages.append(
+                (pno, float(page.width), float(page.height), _lines_from_chars(words), tables, images + vector_blocks)
+            )
 
     cleaned_lines = _strip_furniture([r[3] for r in raw_pages], [r[2] for r in raw_pages])
 

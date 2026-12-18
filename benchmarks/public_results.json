@@ -1,10 +1,10 @@
 {
-  "generated_at": "2026-12-18T05:18:20+00:00",
+  "generated_at": "2026-12-18T06:18:56+00:00",
   "machine": {
     "platform": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10",
     "versions": {
-      "pdftoall": "0.1.10",
+      "pdftoall": "0.1.12",
       "docling": "2.159.1",
       "marker-pdf": "2.2.1",
       "easyocr": "1.7.2"
@@ -16,10 +16,18 @@
     }
   },
   "warmup_seconds": {
-    "native": 0.682,
-    "docling": 34.273,
-    "marker": 9.571
+    "native": 0.668,
+    "docling": 76.795,
+    "marker": 11.763
   },
+  "manifest": "benchmarks/public_corpus.json",
+  "description": "",
+  "engines": [
+    "native",
+    "docling",
+    "marker"
+  ],
+  "ids": [],
   "max_pages": 4,
   "truncated": {
     "arxiv_attention": true,
@@ -207,17 +215,17 @@
     "native": {
       "documents_ok": 7,
       "documents_total": 7,
-      "total_seconds": 8.287,
-      "avg_seconds": 1.184,
-      "total_chars": 87007,
+      "total_seconds": 8.274,
+      "avg_seconds": 1.182,
+      "total_chars": 85499,
       "total_tables": 10,
-      "total_images": 19
+      "total_images": 22
     },
     "docling": {
       "documents_ok": 7,
       "documents_total": 7,
-      "total_seconds": 258.252,
-      "avg_seconds": 36.893,
+      "total_seconds": 255.569,
+      "avg_seconds": 36.51,
       "total_chars": 89569,
       "total_tables": 2,
       "total_images": 7
@@ -225,8 +233,8 @@
     "marker": {
       "documents_ok": 7,
       "documents_total": 7,
-      "total_seconds": 66.237,
-      "avg_seconds": 9.462,
+      "total_seconds": 67.636,
+      "avg_seconds": 9.662,
       "total_chars": 92444,
       "total_tables": 6,
       "total_images": 0
@@ -235,7 +243,7 @@
   "results": {
     "native": {
       "arxiv_attention": {
-        "seconds": 1.058,
+        "seconds": 1.03,
         "chars": 11406,
         "tables": 0,
         "pages": 4,
@@ -243,23 +251,23 @@
         "scanned": false
       },
       "arxiv_resnet": {
-        "seconds": 1.41,
-        "chars": 19548,
+        "seconds": 1.571,
+        "chars": 18247,
         "tables": 1,
         "pages": 4,
-        "images": 0,
+        "images": 2,
         "scanned": false
       },
       "arxiv_bert": {
-        "seconds": 2.219,
-        "chars": 17049,
+        "seconds": 2.34,
+        "chars": 16842,
         "tables": 5,
         "pages": 4,
-        "images": 14,
+        "images": 15,
         "scanned": false
       },
       "irs_w9": {
-        "seconds": 2.16,
+        "seconds": 1.927,
         "chars": 28508,
         "tables": 4,
         "pages": 4,
@@ -267,7 +275,7 @@
         "scanned": false
       },
       "un_udhr_ru": {
-        "seconds": 0.455,
+        "seconds": 0.452,
         "chars": 5218,
         "tables": 0,
         "pages": 2,
@@ -275,7 +283,7 @@
         "scanned": false
       },
       "un_udhr_en": {
-        "seconds": 0.28,
+        "seconds": 0.261,
         "chars": 5278,
         "tables": 0,
         "pages": 4,
@@ -283,7 +291,7 @@
         "scanned": false
       },
       "scan_udhr_ru": {
-        "seconds": 0.705,
+        "seconds": 0.693,
         "chars": 0,
         "tables": 0,
         "pages": 2,
@@ -295,7 +303,7 @@
     },
     "docling": {
       "arxiv_attention": {
-        "seconds": 27.913,
+        "seconds": 27.448,
         "chars": 11234,
         "tables": 0,
         "pages": 4,
@@ -303,7 +311,7 @@
         "scanned": false
       },
       "arxiv_resnet": {
-        "seconds": 35.024,
+        "seconds": 35.757,
         "chars": 17829,
         "tables": 0,
         "pages": 4,
@@ -311,7 +319,7 @@
         "scanned": false
       },
       "arxiv_bert": {
-        "seconds": 23.67,
+        "seconds": 23.344,
         "chars": 16413,
         "tables": 0,
         "pages": 4,
@@ -319,7 +327,7 @@
         "scanned": false
       },
       "irs_w9": {
-        "seconds": 70.93,
+        "seconds": 71.328,
         "chars": 28473,
         "tables": 2,
         "pages": 4,
@@ -327,7 +335,7 @@
         "scanned": false
       },
       "un_udhr_ru": {
-        "seconds": 11.039,
+        "seconds": 10.916,
         "chars": 5212,
         "tables": 0,
         "pages": 2,
@@ -335,7 +343,7 @@
         "scanned": false
       },
       "un_udhr_en": {
-        "seconds": 14.931,
+        "seconds": 14.958,
         "chars": 5278,
         "tables": 0,
         "pages": 4,
@@ -343,7 +351,7 @@
         "scanned": false
       },
       "scan_udhr_ru": {
-        "seconds": 74.745,
+        "seconds": 71.818,
         "chars": 5130,
         "tables": 0,
         "pages": 2,
@@ -355,7 +363,7 @@
     },
     "marker": {
       "arxiv_attention": {
-        "seconds": 16.727,
+        "seconds": 15.558,
         "chars": 11892,
         "tables": 2,
         "pages": 4,
@@ -363,7 +371,7 @@
         "scanned": false
       },
       "arxiv_resnet": {
-        "seconds": 14.272,
+        "seconds": 14.153,
         "chars": 19810,
         "tables": 1,
         "pages": 4,
@@ -371,7 +379,7 @@
         "scanned": false
       },
       "arxiv_bert": {
-        "seconds": 11.346,
+        "seconds": 11.89,
         "chars": 16814,
         "tables": 1,
         "pages": 4,
@@ -379,7 +387,7 @@
         "scanned": false
       },
       "irs_w9": {
-        "seconds": 7.402,
+        "seconds": 8.897,
         "chars": 28222,
         "tables": 2,
         "pages": 4,
@@ -387,7 +395,7 @@
         "scanned": false
       },
       "un_udhr_ru": {
-        "seconds": 6.417,
+        "seconds": 6.629,
         "chars": 5214,
         "tables": 0,
         "pages": 2,
@@ -395,7 +403,7 @@
         "scanned": false
       },
       "un_udhr_en": {
-        "seconds": 4.543,
+        "seconds": 4.682,
         "chars": 5278,
         "tables": 0,
         "pages": 4,
@@ -403,7 +411,7 @@
         "scanned": false
       },
       "scan_udhr_ru": {
-        "seconds": 5.53,
+        "seconds": 5.827,
         "chars": 5214,
         "tables": 0,
         "pages": 2,

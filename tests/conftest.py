@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -300,6 +301,56 @@ def two_column_spanning_pdf(tmp_path_factory) -> str:
     return build_two_column_spanning_pdf(
         str(tmp_path_factory.mktemp("two-col-spanning") / "two-column-spanning.pdf")
     )
+
+
+def build_vector_chart_pdf(path: str) -> str:
+    """A vector bar/line chart drawn with PDF paths plus normal body text."""
+    c = canvas.Canvas(path, pagesize=A4)
+    c.setFillColor(colors.black)
+    c.setFont("Helvetica-Bold", 16)
+    c.drawString(90, 800, "Quarterly Sales Chart")
+    c.setFont("Helvetica", 9)
+    c.drawString(130, 705, "Q1")
+    c.drawString(200, 705, "Q2")
+    c.drawString(270, 705, "Q3")
+    c.drawString(340, 705, "Q4")
+    c.drawString(410, 705, "Q5")
+    c.setLineWidth(1.2)
+    c.line(100, 500, 100, 730)
+    c.line(100, 500, 500, 500)
+    values = [42, 58, 51, 76, 88]
+    points = []
+    for index, value in enumerate(values):
+        x = 130 + index * 70
+        height = value * 1.8
+        c.setFillColor(colors.HexColor("#2563eb"))
+        c.rect(x, 505, 40, height, fill=1, stroke=0)
+        c.setFillColor(colors.black)
+        c.drawString(x + 8, 510 + height + 4, str(value))
+        points.append((x + 20, 520 + height))
+    c.setStrokeColor(colors.HexColor("#dc2626"))
+    c.setLineWidth(2)
+    for (x0, y0), (x1, y1) in pairwise(points):
+        c.line(x0, y0, x1, y1)
+    c.setFillColor(colors.black)
+    c.setFont("Helvetica", 10)
+    paragraphs = [
+        "Sales grew steadily in every quarter as the new regional team expanded coverage.",
+        "The final quarter finished ahead of plan while operating costs stayed within budget.",
+    ]
+    y = 420
+    for paragraph in paragraphs:
+        for line in simpleSplit(paragraph, "Helvetica", 10, 400):
+            c.drawString(90, y, line)
+            y -= 14
+        y -= 8
+    c.save()
+    return path
+
+
+@pytest.fixture(scope="session")
+def vector_chart_pdf(tmp_path_factory) -> str:
+    return build_vector_chart_pdf(str(tmp_path_factory.mktemp("vector-chart") / "vector-chart.pdf"))
 
 
 def build_three_column_pdf(path: str) -> str:

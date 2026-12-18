@@ -218,6 +218,40 @@ def test_image_extracted_and_placed(image_pdf, tmp_path):
     assert any(value.startswith("image ") for value in index_values)
 
 
+def test_vector_chart_extracted_and_placed(vector_chart_pdf, tmp_path):
+    doc = parse(vector_chart_pdf)
+    images = [block for page in doc.pages for block in page.blocks if block.kind == "image"]
+    assert len(images) == 1
+    block = images[0]
+    assert block.image is not None
+    assert block.image.data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert block.image.width >= 600 and block.image.height >= 350
+    # chart labels are inside the rendered image and must not duplicate as text
+    assert "Q1" not in doc.pages[0].text
+    assert "Quarterly Sales Chart" in doc.pages[0].text
+    assert "Sales grew steadily" in doc.pages[0].text
+
+    out = convert(vector_chart_pdf, str(tmp_path), ("docx", "pptx", "xlsx"))
+    assert len(Docx(out["docx"]).inline_shapes) == 1
+    prs = Presentation(out["pptx"])
+    pictures = [
+        shape
+        for slide in prs.slides
+        for shape in slide.shapes
+        if shape.shape_type == MSO_SHAPE_TYPE.PICTURE
+    ]
+    assert len(pictures) == 1
+    wb = load_workbook(out["xlsx"])
+    index_values = [str(cell.value) for row in wb["Index"].iter_rows() for cell in row if cell.value is not None]
+    assert any(value.startswith("image ") for value in index_values)
+
+
+def test_table_borders_are_not_vector_images(sample_pdf):
+    doc = parse(sample_pdf)
+    images = [block for page in doc.pages for block in page.blocks if block.kind == "image"]
+    assert images == []
+
+
 def test_image_only_scan_keeps_image_and_scanned_flag(image_only_pdf, tmp_path):
     doc = parse(image_only_pdf)
     assert doc.scanned is True
