@@ -233,6 +233,10 @@ def run(
     reference_cache: dict[str, str] = {}
 
     def reference_text(doc: dict) -> str | None:
+        if doc.get("reference_text_file"):
+            return (manifest_path.parent / doc["reference_text_file"]).read_text(encoding="utf-8")
+        if doc.get("reference_text"):
+            return str(doc["reference_text"])
         source_id = doc.get("derived_from")
         if not source_id:
             return None

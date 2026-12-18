@@ -1,0 +1,134 @@
+{
+  "generated_at": "2026-12-18T09:02:45+00:00",
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "versions": {
+      "pdftoall": "0.1.18",
+      "docling": "2.159.1",
+      "marker-pdf": "2.2.1",
+      "easyocr": "1.7.2"
+    },
+    "engines_available": {
+      "native": true,
+      "docling": true,
+      "marker": true
+    }
+  },
+  "warmup_seconds": {},
+  "manifest": "benchmarks/handwriting_corpus.json",
+  "description": "Рукописный public-domain документ Wikimedia Commons: Gettysburg Address (Bliss copy, 3 страницы) с эталонной транскрипцией.",
+  "engines": [
+    "native",
+    "docling",
+    "marker"
+  ],
+  "ids": [],
+  "max_pages": 4,
+  "truncated": {
+    "gettysburg_bliss": false
+  },
+  "documents": [
+    {
+      "id": "gettysburg_bliss",
+      "file": "gettysburg_bliss.pdf",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/9/9b/Gettysburg_Address_Bliss_copy.jpg",
+      "image_file": "gettysburg_bliss.jpg",
+      "image_sha256": "167e7b797f2bc4e8c97feb10d1c1a59e9c3253982ecd750170b662f612986976",
+      "image_bytes": 1358487,
+      "image_parts": 3,
+      "ocr_lang": "en",
+      "kind": [
+        "scan",
+        "handwriting",
+        "english",
+        "real_scan"
+      ],
+      "expected_engine": "marker",
+      "reference_text_file": "gettysburg_address.txt",
+      "source": "Abraham Lincoln, Gettysburg Address (Bliss copy), 1863 (Wikimedia Commons)",
+      "license": "Public domain (Wikimedia Commons)"
+    }
+  ],
+  "auto_routing": {
+    "matched": 1,
+    "total": 1,
+    "items": {
+      "gettysburg_bliss": {
+        "pages_full": 3,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      }
+    }
+  },
+  "summary": {
+    "native": {
+      "documents_ok": 1,
+      "documents_total": 1,
+      "total_seconds": 7.257,
+      "avg_seconds": 7.257,
+      "total_chars": 0,
+      "total_tables": 0,
+      "total_images": 3
+    },
+    "docling": {
+      "documents_ok": 1,
+      "documents_total": 1,
+      "total_seconds": 96.934,
+      "avg_seconds": 96.934,
+      "total_chars": 148,
+      "total_tables": 0,
+      "total_images": 1
+    },
+    "marker": {
+      "documents_ok": 1,
+      "documents_total": 1,
+      "total_seconds": 8.067,
+      "avg_seconds": 8.067,
+      "total_chars": 1572,
+      "total_tables": 0,
+      "total_images": 0
+    }
+  },
+  "results": {
+    "native": {
+      "gettysburg_bliss": {
+        "seconds": 7.257,
+        "chars": 0,
+        "tables": 0,
+        "pages": 3,
+        "images": 3,
+        "scanned": true,
+        "ocr_text_f1": 0.0,
+        "ocr_order": 0.0
+      }
+    },
+    "docling": {
+      "gettysburg_bliss": {
+        "seconds": 96.934,
+        "chars": 148,
+        "tables": 0,
+        "pages": 3,
+        "images": 1,
+        "scanned": false,
+        "ocr_text_f1": 0.0062,
+        "ocr_order": 0.0062
+      }
+    },
+    "marker": {
+      "gettysburg_bliss": {
+        "seconds": 8.067,
+        "chars": 1572,
+        "tables": 0,
+        "pages": 3,
+        "images": 0,
+        "scanned": false,
+        "ocr_text_f1": 0.7626,
+        "ocr_order": 0.7556
+      }
+    }
+  }
+}

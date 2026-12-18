@@ -131,6 +131,32 @@ def _rasterize_pages(
     pdf.close()
 
 
+def _build_image_pdf(image_path: Path, target: Path, parts: int = 1) -> None:
+    """Create a multi-page scan PDF by splitting a wide image into N columns."""
+    from PIL import Image
+    from reportlab.pdfgen import canvas
+
+    source = Image.open(image_path).convert("RGB")
+    width, height = source.size
+    parts = max(1, int(parts))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    c = canvas.Canvas(str(target))
+    c.setTitle(target.stem)
+    with tempfile.TemporaryDirectory() as tmp:
+        for index in range(parts):
+            left = round(width * index / parts)
+            right = round(width * (index + 1) / parts)
+            page_image = source.crop((left, 0, right, height))
+            page_w = 612.0
+            page_h = page_w * page_image.height / max(1, page_image.width)
+            c.setPageSize((page_w, page_h))
+            jpg = Path(tmp) / f"page-{index}.jpg"
+            page_image.save(jpg, format="JPEG", quality=92, optimize=True)
+            c.drawImage(str(jpg), 0, 0, width=page_w, height=page_h, preserveAspectRatio=False)
+            c.showPage()
+    c.save()
+
+
 def fetch(manifest_path: Path, out_dir: Path, force: bool = False) -> list[Path]:
     documents = load_manifest(manifest_path)
     by_id = {doc["id"]: doc for doc in documents}
@@ -156,6 +182,21 @@ def fetch(manifest_path: Path, out_dir: Path, force: bool = False) -> list[Path]
             expected_size = doc.get("bytes")
             if expected_size and target.stat().st_size != expected_size:
                 print(f"warning  {doc['id']}: size {target.stat().st_size} != manifest {expected_size}")
+            fetched.append(target)
+        elif "image_url" in doc:
+            image_target = out_dir / doc.get("image_file", f"{doc['file']}.jpg")
+            expected_img_hash = doc.get("image_sha256", "").lower()
+            if force or not image_target.exists():
+                print(f"download {doc['id']} image <- {doc['image_url']}")
+                download(doc["image_url"], image_target)
+            actual_hash = sha256_file(image_target)
+            if expected_img_hash and actual_hash != expected_img_hash:
+                raise ValueError(f"{image_target}: image SHA-256 mismatch (got {actual_hash})")
+            if force or not target.exists():
+                _build_image_pdf(image_target, target, int(doc.get("image_parts", 1)))
+                print(f"generate {doc['file']} <- {image_target.name} ({target.stat().st_size} bytes)")
+            else:
+                print(f"ok       {doc['file']} ({target.stat().st_size} bytes, image-derived)")
             fetched.append(target)
         elif "derived_from" in doc:
             source_doc = by_id.get(doc["derived_from"])

@@ -180,6 +180,41 @@ def test_camera_corpus_manifest_has_perspective_and_shadow():
         assert float(doc["degrade"]["shadow"]) > 0
 
 
+def test_handwriting_corpus_manifest_and_reference():
+    fetch = _load_benchmark_module("fetch_public_corpus")
+    documents = fetch.load_manifest(BENCHMARKS / "handwriting_corpus.json")
+    assert len(documents) == 1
+    doc = documents[0]
+    assert doc["expected_engine"] == "marker"
+    assert doc["ocr_lang"] == "en"
+    assert "handwriting" in doc["kind"] and "scan" in doc["kind"]
+    assert int(doc["image_parts"]) == 3
+    assert doc["image_url"].startswith("https://")
+    assert len(doc["image_sha256"]) == 64
+    reference = (BENCHMARKS / doc["reference_text_file"]).read_text(encoding="utf-8")
+    assert "Four score and seven years ago" in reference
+    assert "November 19, 1863" in reference
+
+
+def test_build_image_pdf_splits_wide_image(tmp_path):
+    from PIL import Image
+
+    from pdftoall.convert import parse
+
+    fetch = _load_benchmark_module("fetch_public_corpus")
+    image_path = tmp_path / "wide.jpg"
+    Image.new("RGB", (600, 300), "white").save(image_path, format="JPEG")
+    target = tmp_path / "wide.pdf"
+    fetch._build_image_pdf(image_path, target, 2)
+    assert target.stat().st_size > 500
+    doc = parse(str(target), engine="native")
+    assert doc.page_count == 2
+    assert doc.scanned is True
+    assert doc.char_count == 0
+    images = [block for page in doc.pages for block in page.blocks if block.kind == "image"]
+    assert len(images) == 2
+
+
 def test_public_benchmark_applies_per_document_ocr_lang(sample_pdf, tmp_path, monkeypatch):
     runner = _load_benchmark_module("run_public_benchmark")
     corpus = tmp_path / "corpus"

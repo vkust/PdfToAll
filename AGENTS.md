@@ -19,8 +19,9 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 сканы 4 языков (`benchmarks/dirty_corpus.json`, `docs/dirty_scan_benchmark.md`), сравнение с LibreOffice и Stirling-PDF
 на публичном корпусе (`docs/libreoffice_benchmark.md`, `docs/stirling_benchmark.md`), прямой
 `soffice --headless --infilter` fallback в мосте, реальные публичные сканы Wikimedia Commons
-(`benchmarks/real_scan_corpus.json`, `docs/real_scan_benchmark.md`) и «камерные» сканы с перспективой/тенями
-(`benchmarks/camera_corpus.json`, `docs/camera_scan_benchmark.md`); версия 0.1.17.
+(`benchmarks/real_scan_corpus.json`, `docs/real_scan_benchmark.md`), «камерные» сканы с перспективой/тенями
+(`benchmarks/camera_corpus.json`, `docs/camera_scan_benchmark.md`) и рукописный Gettysburg Address с эталонной
+транскрипцией (`benchmarks/handwriting_corpus.json`, `docs/handwriting_benchmark.md`); версия 0.1.18.
 Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
@@ -29,9 +30,10 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.17`; релиз v0.1.17 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+Текущая версия `0.1.18`; релиз v0.1.17 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
 windows `.zip` (~46,9 МБ), `PdfToAll_0.1.17_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.17_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.16 остаются в истории.
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.16 остаются в истории. Версия 0.1.18 (рукописный Gettysburg Address
+с эталонной транскрипцией) готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -109,6 +111,11 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `Image.linear_gradient` + multiply, `shadow_angle`), плюс dpi/skew/blur/noise/jpeg; прогон
   `--ids camera_... --max-pages 1 --no-warmup` пишет `docs/camera_scan_benchmark.md` и
   `benchmarks/camera_scan_results.json`.
+- `benchmarks/handwriting_corpus.json` — рукописный Gettysburg Address (Bliss copy, Wikimedia Commons JPEG
+  3827×1588, public domain): `fetch_public_corpus.py` скачивает JPEG (`image_url`/`image_sha256`/`image_file`) и
+  `_build_image_pdf()` режет широкое изображение на 3 страницы PDF (`image_parts: 3`, reportlab, страницы 612pt);
+  `reference_text_file: gettysburg_address.txt` читает `run_public_benchmark.py` как эталон для OCR F1/order;
+  отчёты — `docs/handwriting_benchmark.md`, `benchmarks/handwriting_results.json`.
 - `packaging/version.py` — каноническая версия в `src/pdftoall/__init__.py` (`__version__`); `pyproject.toml`
   читает её динамически, `tauri.conf.json` без `version` (Tauri берёт из `Cargo.toml`), manpage без версии;
   `--write` синхронизирует `Cargo.toml`, `--check --tag X` проверяет всё (используется в release workflow).
@@ -127,14 +134,14 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 89 тестов: 88 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
+- 91 тест: 90 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
   открывают полученные файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и
-  Python 3.12.10 — 88 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
+  Python 3.12.10 — 90 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
   `PDFTOALL_SOFFICE=<extracted>\program\soffice.com` `test_libreoffice_fallback` проходит реально (LibreOffice
   26.8.3), а mock-тест проверяет команду `--headless --infilter=writer_pdf_import --convert-to docx` и
   `PDFTOALL_SOFFICE`; mock-тест `stirling` проверяет multipart-поля `fileInput`/`outputFormat=docx`;
-  манифесты real/camera scan проверяются отдельными тестами, генерация деградированного скана включает
-  perspective/shadow. Регрессионные тесты исправлений —
+  манифесты real/camera/handwriting проверяются отдельными тестами, генерация деградированного скана включает
+  perspective/shadow, `_build_image_pdf` режет широкий JPEG на 2 страницы. Регрессионные тесты исправлений —
   `tests/test_render_quality.py`, `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX,
   управляющие символы, TTF-кириллица, списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека,
   API 422), `python -m pdftoall`, CORS для Tauri origin'ов (и запрет чужого Origin), `pdftoall serve` через
@@ -306,6 +313,10 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.16 (тег `v0.1.16`, коммит `06cf3d7`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.16` прошёл; 87 тестов passed, 1 skipped.
+- Бенчмарк 0.1.18 (рукописный Gettysburg Address Bliss copy, 3 стр. JPEG→PDF, эталон — `gettysburg_address.txt`):
+  native — 7.3 с, 0 символов, 3 картинки; marker — 8.1 с, 1 572 символа, OCR text F1 0.763 / order 0.756;
+  docling — 96.9 с, 148 символов, F1 0.006 / order 0.006 (почти не читает курсив); auto 1/1 marker. Отчёт —
+  `docs/handwriting_benchmark.md`, `benchmarks/handwriting_results.json`.
 - Релиз v0.1.17 (тег `v0.1.17`, коммит `5e7f4c4`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.17` прошёл; 88 тестов passed, 1 skipped.
@@ -318,8 +329,8 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
    (LibreOffice 7/7 DOCX, но без таблиц/картинок и без OCR в layout-режиме; Stirling 7/7 DOCX, 4 таблицы, без OCR),
    реальные публичные сканы Wikimedia Commons (2 письма, 5 стр.) проверены по объёму/времени/символам (marker
    5 953, docling 3 626, native 54), но без эталонной транскрипции; «камерные» сканы с перспективой/тенями
-   проверены с эталоном (marker avg F1 0.991 против docling 0.705, ru 0.135); рукописный текст с эталонной
-   транскрипцией не проверялся.** Известные ограничения:
+   проверены с эталоном (marker avg F1 0.991 против docling 0.705, ru 0.135); рукописный Gettysburg Address
+   проверен с эталонной транскрипцией (marker F1 0.763, docling 0.006, native 0).** Известные ограничения:
    docling на тестовом PDF вернул `level=1` для всех `section_header`; marker на первой таблице тестового PDF
    склеил шапку (`Q1 Q2`, пустая колонка, 6 колонок вместо 5); на синтетическом two-column marker теряет мелкие
    заголовки (text F1 0.964), на three-column order 0.660 (docling 1.000); на публичных 4-страничных срезах docling
@@ -625,7 +636,7 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 89 тестов: 88 проходят, 1 skip без LibreOffice/soffice; ~14 с
+python -m pytest -q            # 91 тест: 90 проходят, 1 skip без LibreOffice/soffice; ~14 с
 python -m ruff check src tests packaging benchmarks
 python packaging/version.py --check  # единый источник версии
 
@@ -784,8 +795,14 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     `degrade` расширен `perspective`/`shadow`/`shadow_angle`, `docs/camera_scan_benchmark.md`,
     `benchmarks/camera_scan_results.json`, тесты манифеста и генерации; marker avg F1 0.991, docling 0.705
     (ru 0.135), native 0; auto 4/4 marker. Версия 0.1.17 опубликована тегом `v0.1.17`, release workflow зелёный.
-18. После исходного плана (см. README roadmap): рукописный текст с эталонной транскрипцией, подпись сборок,
-    macOS dmg, arm64, чистая установка установщиков.
+18. **[сделано]** Рукописный текст с эталонной транскрипцией: `benchmarks/handwriting_corpus.json` (Gettysburg
+    Address Bliss copy, Wikimedia Commons JPEG 3827×1588 → 3-страничный PDF через `_build_image_pdf`),
+    `benchmarks/gettysburg_address.txt`, поддержка `reference_text_file` в `run_public_benchmark.py`,
+    `docs/handwriting_benchmark.md`, `benchmarks/handwriting_results.json`, тесты манифеста и image-PDF; marker
+    F1 0.763/order 0.756 (1 572 символа, 8.1 с), docling 0.006 (148 символов, 96.9 с), native 0/3 картинки.
+    Версия 0.1.18 — опубликовать тегом `v0.1.18`.
+19. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+    MSI с admin/на чистой машине.
 
 ## Как передать мне работу обратно
 

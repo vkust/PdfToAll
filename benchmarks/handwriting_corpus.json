@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "description": "Рукописный public-domain документ Wikimedia Commons: Gettysburg Address (Bliss copy, 3 страницы) с эталонной транскрипцией.",
+  "documents": [
+    {
+      "id": "gettysburg_bliss",
+      "file": "gettysburg_bliss.pdf",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/9/9b/Gettysburg_Address_Bliss_copy.jpg",
+      "image_file": "gettysburg_bliss.jpg",
+      "image_sha256": "167e7b797f2bc4e8c97feb10d1c1a59e9c3253982ecd750170b662f612986976",
+      "image_bytes": 1358487,
+      "image_parts": 3,
+      "ocr_lang": "en",
+      "kind": ["scan", "handwriting", "english", "real_scan"],
+      "expected_engine": "marker",
+      "reference_text_file": "gettysburg_address.txt",
+      "source": "Abraham Lincoln, Gettysburg Address (Bliss copy), 1863 (Wikimedia Commons)",
+      "license": "Public domain (Wikimedia Commons)"
+    }
+  ]
+}
