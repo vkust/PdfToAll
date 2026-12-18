@@ -23,10 +23,9 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.11`; релиз v0.1.10 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.10_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.10_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.9 остаются в истории. Версия 0.1.11 (OCR-бенчмарк сканов
-en/ru/fr/es) готовится к публикации.
+Текущая версия `0.1.11`; релиз v0.1.11 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.11_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.11_x64_en-US.msi`
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.10 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -199,6 +198,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.10 (тег `v0.1.10`, коммит `734d5f7`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.10` прошёл; 77 тестов passed, 1 skipped.
+- Релиз v0.1.11 (тег `v0.1.11`, коммит `eb009d4`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.11` прошёл; 79 тестов passed, 1 skipped.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -598,7 +600,7 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
 11. **[сделано]** OCR-качество на сканах разных языков: `benchmarks/ocr_corpus.json` (UDHR en/ru/fr/es + производные
     сканы 2 стр., `ocr_lang` на документ → `PDFTOALL_OCR_LANG`), `docs/ocr_benchmark.md`, `benchmarks/ocr_results.json`,
     тесты манифеста и подмены языка; marker avg F1 0.997 за 24 с, docling 0.954 за 287 с (fr без языка 0.796).
-    Версия 0.1.11 — опубликовать тегом `v0.1.11`.
+    Версия 0.1.11 опубликована тегом `v0.1.11`, release workflow зелёный.
 12. После исходного плана (см. README roadmap): сравнение с LibreOffice/Stirling на публичном корпусе,
     реальные «грязные» сканы, векторная графика, подпись сборок, macOS dmg, arm64.
 
