@@ -16,7 +16,8 @@ docling → DOCX/PPTX); API-sidecar `pdftoall-api.exe` встроен в Tauri-�
 приложением; добавлены публичный корпус PDF (`benchmarks/public_corpus.json`, загрузчик, `docs/public_benchmark.md`),
 OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `docs/ocr_benchmark.md`), детектор колонок по
 вертикальным разрывам, извлечение векторной графики в native (кластеры путей → PNG в DOCX/PPTX) и деградированные
-сканы 4 языков (`benchmarks/dirty_corpus.json`, `docs/dirty_scan_benchmark.md`); версия 0.1.13.
+сканы 4 языков (`benchmarks/dirty_corpus.json`, `docs/dirty_scan_benchmark.md`), сравнение с LibreOffice на публичном
+корпусе (`docs/libreoffice_benchmark.md`) и прямой `soffice --headless --infilter` fallback в мосте; версия 0.1.14.
 Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 ## Что это за проект
@@ -25,9 +26,10 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.13`; релиз v0.1.13 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+Текущая версия `0.1.14`; релиз v0.1.13 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
 windows `.zip` (~46,9 МБ), `PdfToAll_0.1.13_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.13_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.12 остаются в истории.
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.12 остаются в истории. Версия 0.1.14 (LibreOffice CLI fallback
+и сравнение на публичном корпусе) готовится к публикации.
 
 ## Как устроено (и почему именно так)
 
@@ -48,7 +50,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   полноcтраничное изображение при наличии текстового слоя (≥40 символов) пропускается, чтобы не дублировать
   скан и текст. Маркеры списков в ZapfDingbats приходят как буквы `l`/`n`/`u` — их склеивает `_merge_markers`;
   `_match_list_marker` понимает нумерованные списки; `_strip_furniture` убирает колонтитулы.
-- `convert.py` — фасад + путь через LibreOffice (`unoconvert`, не `soffice --convert-to`, см. ниже);
+- `convert.py` — фасад + путь через LibreOffice: `unoconvert --input-filter` (если установлен), иначе прямой
+  `soffice --headless --infilter=... --convert-to ...` с временным профилем (`soffice_path()`: env
+  `PDFTOALL_SOFFICE`, PATH или стандартные пути Windows; `--convert-to ext:filter` по-прежнему нельзя);
   `convert(progress=..., cancel=...)` сообщает стадии и проверяет отмену (`ConversionCancelled`).
 - `api.py` — FastAPI на 127.0.0.1: синхронный `/convert` (в threadpool, temp чистится BackgroundTasks),
   `/jobs` (пакетная загрузка, прогресс, отмена, zip-результат) и `/detect`.
@@ -84,6 +88,10 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   (`Image.effect_noise` + `ImageChops.add`) и сохраняет JPEG; прогон с `--ids dirty_... --max-pages 1` пишет
   `docs/dirty_scan_benchmark.md` и `benchmarks/dirty_results.json`; в `tests/test_public_benchmark.py` есть
   проверка манифеста и генерации скана из sample PDF.
+- `docs/libreoffice_benchmark.md` + `benchmarks/libreoffice_results.json` — сравнение `native,libreoffice` на
+  публичном корпусе (4-страничные срезы): `run_public_benchmark.py --engines native,libreoffice`; для LO-движка
+  текст DOCX читается из `word/document.xml` с пропуском `mc:Fallback` (иначе LibreOffice дублирует текст в
+  AlternateContent), чтобы считать символы/OCR F1.
 - `packaging/version.py` — каноническая версия в `src/pdftoall/__init__.py` (`__version__`); `pyproject.toml`
   читает её динамически, `tauri.conf.json` без `version` (Tauri берёт из `Cargo.toml`), manpage без версии;
   `--write` синхронизирует `Cargo.toml`, `--check --tag X` проверяет всё (используется в release workflow).
@@ -102,9 +110,12 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 ## Что проверено запуском
 
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 84 теста: 83 проходят + 1 skip (`test_libreoffice_fallback` без `unoconvert`), ~13 с; тесты открывают полученные
-  файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и Python 3.12.10 — 83 passed,
-  1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). Регрессионные тесты исправлений —
+- 86 тестов: 85 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
+  открывают полученные файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и
+  Python 3.12.10 — 85 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
+  `PDFTOALL_SOFFICE=<extracted>\program\soffice.com` `test_libreoffice_fallback` проходит реально (LibreOffice
+  26.8.3), а mock-тест проверяет команду `--headless --infilter=writer_pdf_import --convert-to docx` и
+  `PDFTOALL_SOFFICE`. Регрессионные тесты исправлений —
   `tests/test_render_quality.py`, `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX,
   управляющие символы, TTF-кириллица, списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека,
   API 422), `python -m pdftoall`, CORS для Tauri origin'ов (и запрет чужого Origin), `pdftoall serve` через
@@ -127,7 +138,11 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Windows: `.exe` собран локально (PyInstaller 6.22.3, 71,8 МБ в 717 файлах) и запущен на Windows 11 Pro.
   `--version`, `info`, `engines`, `convert` работают; все три файла открываются библиотеками с ожидаемым
   содержимым (2 таблицы, стили `Heading 1`/`Heading 2`, числа в XLSX). Настоящими Word/PowerPoint/Excel не открывали
-- LibreOffice-мост: зелёный в CI (`ubuntu-latest`, LO 24.2), локально в минимальном контейнере — нет
+- LibreOffice-мост: зелёный в CI (`ubuntu-latest`, LO 24.2 через `unoconvert`); локально Windows 11:
+  LibreOffice 26.8.3 (распакованный MSI в `%TEMP%\opencode\lo-extract`) через `PDFTOALL_SOFFICE=...\program\soffice.com`,
+  прямой CLI `--headless --infilter=writer_pdf_import --convert-to docx` проходит, `test_libreoffice_fallback` и
+  публичный бенчмарк `--engines native,libreoffice` — 7/7 документов OK (170 с total, avg 24.3 с; 86 087 символов;
+  таблицы/картинки в layout-режиме не сохраняются как объекты DOCX, скан без OCR = 0 символов).
 - Адаптеры docling 2.159.1 и marker-pdf 2.2.1 прогнаны на реальных PDF (тестовый, две колонки, кириллица, скан без
   текстового слоя) до и после исправления — результаты в разделе «Движки: что показал запуск». Новые адаптеры
   проверены end-to-end: marker даёт геометрию/списки/таблицы, docling — перевёрнутые bbox, списки и таблицы;
@@ -229,6 +244,10 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   (avg ≈0.992, order ≈0.992); docling — 181.8 с (avg 45.4), 4 988 символов, en 0.877, ru 0.227, fr **0.000**
   (9 символов), es 0.981 (avg 0.521); auto 4/4 marker. Отчёт — `docs/dirty_scan_benchmark.md`,
   `benchmarks/dirty_results.json`.
+- Бенчмарк 0.1.14 (LibreOffice, публичный корпус, 4-страничные срезы, без прогрева): `native` — 8.9 с, 85 499
+  символов, 10 таблиц, 22 картинки; `libreoffice` — 7/7 DOCX, 170.0 с (avg 24.3 с), 86 087 символов, 0 таблиц и
+  0 картинок (layout-режим кладёт всё в текстовые рамки), скан UDHR даёт 0 символов (OCR нет). Отчёт —
+  `docs/libreoffice_benchmark.md`, `benchmarks/libreoffice_results.json`.
 - Релиз v0.1.13 (тег `v0.1.13`, коммит `15fe1d5`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.13` прошёл; 83 теста passed, 1 skipped.
@@ -237,9 +256,10 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 
 1. **Публичный корпус проверен на 7 реальных PDF (движки — первые 4 стр. на документ, `detect()` — полный файл),
    OCR — на 4 производных чистых сканах UDHR (en/ru/fr/es, 2 стр.) и 4 синтетически деградированных сканах
-   (наклон/размытие/шум/JPEG, 1 стр.), но сравнение с LibreOffice/Stirling на публичном корпусе не запускалось
-   (локально нет LibreOffice/`unoconvert`/Stirling), а настоящие сканы с камеры/рукописью/сложными артефактами
-   не проверялись.** Известные ограничения:
+   (наклон/размытие/шум/JPEG, 1 стр.), сравнение с LibreOffice на публичном корпусе выполнено (7/7 DOCX, но
+   layout-режим не даёт таблиц/картинок и не делает OCR), а сравнение со Stirling-PDF не запускалось (нет Java
+   и Stirling-PDF), настоящие сканы с камеры/рукописью/сложными артефактами тоже не проверялись.** Известные
+   ограничения:
    docling на тестовом PDF вернул `level=1` для всех `section_header`; marker на первой таблице тестового PDF
    склеил шапку (`Q1 Q2`, пустая колонка, 6 колонок вместо 5); на синтетическом two-column marker теряет мелкие
    заголовки (text F1 0.964), на three-column order 0.660 (docling 1.000); на публичных 4-страничных срезах docling
@@ -383,8 +403,8 @@ API marker, проверенное в версии 2.2.1:
 
 - **`soffice --convert-to docx:writer_pdf_import` не работает.** `--convert-to` ожидает фильтр
   *экспорта*: получишь `Error: no export filter` или импорт как Draw и падение на сохранении.
-  Правильно — `unoconvert --input-filter writer_pdf_import|impress_pdf_import` (пакет `unoserver`
-  + `python3-uno`). Подробности: `docs/libreoffice.md`.
+  Рабочий путь: `unoconvert --input-filter writer_pdf_import|impress_pdf_import` (пакет `unoserver` + `python3-uno`),
+  а при его отсутствии — прямой `soffice.com --headless --norestore -env:UserInstallation=... --infilter=writer_pdf_import --convert-to docx --outdir ...` (проверено на LibreOffice 26.8.3 Windows; `soffice_path()` берёт `PDFTOALL_SOFFICE`, PATH или стандартные пути Windows, временный профиль создаётся/чистится в `convert_with_libreoffice`). Подробности: `docs/libreoffice.md`.
 - **Сломанный PDF-импорт LibreOffice не падает, а пишет валидный .docx на 5 КБ** с текстом
   `"This PDF file is encrypted and can't be opened."` Поэтому есть `validate_libreoffice_output()`.
   Апостроф в XML приходит как `&apos;` — маркер ищется по префиксу `encrypted and can`.
@@ -537,7 +557,7 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 84 теста: 83 проходят, 1 skip без unoconvert; ~13 с
+python -m pytest -q            # 86 тестов: 85 проходят, 1 skip без LibreOffice/soffice; ~14 с
 python -m ruff check src tests packaging benchmarks
 python packaging/version.py --check  # единый источник версии
 
@@ -589,8 +609,13 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   (release ~1,2 ГБ, debug ~2,7 ГБ); после релиза 0.1.5 каталоги удалить/пересоздать. Команды из `desktop/`:
   `PATH=~/.cargo/bin;<mingw64>\bin;...`, `tauri.cmd build --bundles nsis,msi` → установщики в
   `...\release\bundle\{nsis,msi}\`. Для быстрой проверки: `tauri.cmd build --debug --no-bundle`.
-- Rust для Tauri: MSVC Build Tools/Visual Studio на машине нет; GNU-тулчейн + WinLibs работает. LibreOffice и
-  unoserver не установлены: путь `--libreoffice` на этой машине не проверить.
+- Rust для Tauri: MSVC Build Tools/Visual Studio на машине нет; GNU-тулчейн + WinLibs работает.
+- LibreOffice 26.8.3 для проверки моста: MSI `LibreOffice_26.8.3_Win_x86-64.msi` (SHA-256
+  `0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94`) скачан параллельно с зеркал
+  (halifax/fau/dogado/osuosl) и распакован без admin через `msiexec /a ... TARGETDIR=%TEMP%\opencode\lo-extract`
+  (~1,6 ГБ; в репозиторий не входит). Запуск моста локально:
+  `PDFTOALL_SOFFICE=%TEMP%\opencode\lo-extract\program\soffice.com`; обычный установщик в `Program Files`
+  подхватится автоматически. `unoconvert`/unoserver на этой машине не ставились — проверен прямой CLI fallback.
 - Сборку Python-exe запускайте из чистой venv `pdftoall-build` и с выводом вне папки репозитория:
   `powershell -File packaging\build-windows.ps1 -Version 0.1.4 -OutputRoot "$env:TEMP\pdftoall-build"`
   (на GitHub Actions используется `pwsh`; локально скрипт проверен и в Windows PowerShell 5.1). Смоук-тест —
@@ -664,8 +689,14 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     1 стр.), поле `degrade` в `fetch_public_corpus.py`, `docs/dirty_scan_benchmark.md`, `benchmarks/dirty_results.json`,
     тесты манифеста и генерации; marker avg F1 0.992, docling 0.521 (fr 0.000, ru 0.227). Версия 0.1.13
     опубликована тегом `v0.1.13`, release workflow зелёный.
-14. После исходного плана (см. README roadmap): сравнение с LibreOffice/Stirling на публичном корпусе,
-    настоящие сканы с камеры/рукописью, подпись сборок, macOS dmg, arm64, установка установщиков на чистой машине.
+14. **[сделано]** Сравнение с LibreOffice на публичном корпусе + прямой CLI fallback: `soffice_path()` в
+    `engines.py` (`PDFTOALL_SOFFICE`/PATH/Program Files), `convert_with_libreoffice()` использует `unoconvert`
+    или `soffice --headless --infilter=... --convert-to ...` с временным профилем; `_docx_metrics` в
+    `run_public_benchmark.py` читает `word/document.xml` без `mc:Fallback`; `docs/libreoffice_benchmark.md`,
+    `benchmarks/libreoffice_results.json`; тесты mock-команды и реальный запуск на LibreOffice 26.8.3 (7/7 OK,
+    170 с, 0 таблиц/картинок в layout-режиме). Версия 0.1.14 — опубликовать тегом `v0.1.14`.
+15. После исходного плана (см. README roadmap): сравнение со Stirling-PDF (нужны Java/Stirling), настоящие сканы
+    с камеры/рукописью, подпись сборок, macOS dmg, arm64, установка установщиков на чистой машине.
 
 ## Как передать мне работу обратно
 

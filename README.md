@@ -12,7 +12,7 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.13 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
+**Статус:** v0.1.14 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
 списки, колонтитулы и ошибки на битых PDF. Адаптеры нейродвижков (docling, marker) сохраняют геометрию, заголовки,
 списки и таблицы; docling использует EasyOCR для русского/английского, есть `--engine auto` по `detect()`.
 CLI умеет пакетный режим (файлы/каталоги) и команду `pdftoall serve` (локальный API входит в Windows/Linux
@@ -39,18 +39,18 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.13_amd64.deb
+sudo dpkg -i pdftoall_0.1.14_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.13-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.14-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.13-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.14-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.13-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
+Windows: распаковать `pdftoall-0.1.14-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
 (внутри `pdftoall.exe serve` для локального API и `THIRD_PARTY_LICENSES.txt`). Десктоп-оболочка: установщики
-`PdfToAll_0.1.13_x64-setup.exe` (NSIS) и `PdfToAll_0.1.13_x64_en-US.msi` — самодостаточные: API-sidecar
+`PdfToAll_0.1.14_x64-setup.exe` (NSIS) и `PdfToAll_0.1.14_x64_en-US.msi` — самодостаточные: API-sidecar
 (`pdftoall-api.exe`) входит в установщик и поднимается приложением, если порт 8765 свободен; внешний API
 (`pdftoall serve --port 8765` или `uvicorn pdftoall.api:app --port 8765`) тоже поддерживается.
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
@@ -107,7 +107,7 @@ src/pdftoall/
 | docling | `.[docling]` | MIT | многоколоночный текст, сложные таблицы, нужен OCR (EasyOCR, языки по умолчанию `ru,en`, переопределяются `PDFTOALL_OCR_LANG`) |
 | marker | `.[marker]` | Apache-2.0 код / OpenRAIL-M веса | плохие сканы, максимальная точность; работает на CPU |
 | `--engine auto` | — | — | `detect()` выбирает native для цифрового PDF и docling/marker для скана |
-| LibreOffice | apt + unoserver | MPL-2.0 | **экспериментально** (проверяется отдельным job'ом в CI): сохранение вёрстки, `--libreoffice` — см. `docs/libreoffice.md` |
+| LibreOffice | LibreOffice (`soffice`) и/или apt + unoserver | MPL-2.0 | **экспериментально** (проверяется отдельным job'ом в CI): сохранение вёрстки, `--libreoffice` — см. `docs/libreoffice.md` |
 
 Сознательно **не** используется: PyMuPDF (AGPL-3.0) — см. `docs/licensing.md`, прежде чем его добавлять.
 
@@ -159,6 +159,8 @@ npm run build     # NSIS + MSI в desktop/src-tauri/target/release/bundle/
   сравнение native/docling/marker по text F1 и порядку слов.
 - `docs/dirty_scan_benchmark.md` — OCR на деградированных сканах UDHR (наклон, размытие, шум, JPEG-артефакты):
   `benchmarks/dirty_corpus.json` и параметр `degrade` в `fetch_public_corpus.py`, сравнение тех же движков.
+- `docs/libreoffice_benchmark.md` — сравнение native и LibreOffice на публичном корпусе:
+  `benchmarks/libreoffice_results.json`; мост использует `unoconvert` или прямой `soffice --headless --infilter`.
 
 ## Место на диске
 
@@ -184,7 +186,8 @@ npm run build     # NSIS + MSI в desktop/src-tauri/target/release/bundle/
 - [x] векторная графика: native рендерит кластеры векторных объектов (графики/диаграммы) в PNG → DOCX/PPTX
 - [x] публичный корпус PDF (`benchmarks/public_corpus.json`, загрузчик, `docs/public_benchmark.md`)
 - [x] расширение правил авто-роутинга по публичному корпусу (детектор колонок по вертикальным разрывам)
-- [ ] сравнение с LibreOffice/Stirling на публичном корпусе (нужны LibreOffice/`unoconvert` и Stirling)
+- [x] сравнение с LibreOffice на публичном корпусе (`docs/libreoffice_benchmark.md`, прямой `soffice --infilter` fallback)
+- [ ] сравнение со Stirling-PDF на публичном корпусе (нужны Java и Stirling-PDF)
 - [x] API-sidecar внутри установщика Tauri (приложение само поднимает `pdftoall-api.exe serve` и гасит его при выходе)
 - [x] OCR-качество на корпусе сканов разных языков (en/ru/fr/es, `docs/ocr_benchmark.md`)
 - [x] «грязные» сканы: наклон/шум/JPEG en/ru/fr/es (`docs/dirty_scan_benchmark.md`)

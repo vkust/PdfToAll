@@ -4,8 +4,10 @@
 редактируемости (текст приезжает текстовыми рамками, а не абзацами).
 
 Статус проверки: на GitHub Actions (`ubuntu-latest`, LibreOffice 24.2) job `libreoffice` зелёный —
-конвертация PDF → DOCX через `unoconvert` проходит и валидация результата её принимает. На нашем
-минимальном контейнере (те же пакеты, но собранный образ) PDF-импорт возвращает документ-ошибку —
+конвертация PDF → DOCX через `unoconvert` проходит и валидация результата её принимает. Локально на Windows 11
+проверено с LibreOffice 26.8.3 (распакованный MSI): прямой `soffice.com --headless --infilter=writer_pdf_import
+--convert-to docx` создаёт валидный DOCX; отчёт сравнения — `docs/libreoffice_benchmark.md`.
+На нашем минимальном контейнере (те же пакеты, но собранный образ) PDF-импорт возвращает документ-ошибку —
 поэтому job помечен `continue-on-error`, а результат всегда проверяется перед выдачей.
 
 ## Механика: фильтр импорта, а не экспорта
@@ -26,12 +28,32 @@ unoconvert --input-filter impress_pdf_import --convert-to pptx  in.pdf out.pptx 
 запущенным `unoserver` по UNO-сокету (по умолчанию 127.0.0.1:2003). `pdftoall` поднимает сервер сам,
 если порт закрыт, и гасит его после конвертации.
 
+Если `unoconvert` нет, мост использует прямой CLI LibreOffice:
+
+```bash
+soffice --headless --norestore \
+  -env:UserInstallation=file:///tmp/lo-profile \
+  --infilter=writer_pdf_import --convert-to docx --outdir out in.pdf
+# на Windows вместо soffice — soffice.com (консольный вывод)
+```
+
+Проверено на LibreOffice 26.8.3 (распакованный MSI, Windows 11): запуск
+`soffice.com --headless --infilter=writer_pdf_import --convert-to docx --outdir ...` создаёт валидный
+DOCX, который проходит `validate_libreoffice_output()`. `convert_with_libreoffice()` выбирает `unoconvert`, если он найден, иначе
+`soffice_path()`: переменная `PDFTOALL_SOFFICE`, `PATH` или стандартные пути установки; на каждый вызов
+создаётся отдельный временный профиль `-env:UserInstallation`. `--convert-to docx:writer_pdf_import`
+по-прежнему не использовать — правильный фильтр импорта задаёт `--infilter`.
+
 Установка:
 
 ```bash
 sudo apt install libreoffice-writer-nogui libreoffice-impress-nogui libreoffice-draw-nogui python3-uno
 python3 -m pip install unoserver        # ставится в системный python, где есть модуль uno
 ```
+
+Windows: обычный установщик LibreOffice кладёт `soffice.com` в `Program Files\LibreOffice\program`
+(подхватывается автоматически); для распакованного MSI или нестандартного пути задайте
+`PDFTOALL_SOFFICE=C:\path\to\program\soffice.com`. `unoconvert` на Windows не обязателен.
 
 ## Ловушка, на которую мы наступили
 

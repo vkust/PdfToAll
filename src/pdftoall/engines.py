@@ -527,6 +527,36 @@ ENGINES: dict[str, EngineInfo] = {
 
 
 def unoconvert_path() -> str | None:
-    """unoconvert (from unoserver) is the only reliable way to force a PDF *import*
-    filter; plain `soffice --convert-to` cannot express input filters."""
+    """unoconvert (from unoserver) drives UNO with an explicit PDF import filter."""
     return shutil.which("unoconvert")
+
+
+def soffice_path() -> str | None:
+    """Locate LibreOffice CLI (soffice.com is preferred on Windows for captured I/O)."""
+    candidates: list[str] = []
+    explicit = os.environ.get("PDFTOALL_SOFFICE", "").strip()
+    if explicit:
+        candidates.append(explicit)
+    names = ("soffice.com", "soffice") if os.name == "nt" else ("soffice",)
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            candidates.append(found)
+    if os.name == "nt":
+        for base in (
+            os.environ.get("PROGRAMFILES"),
+            os.environ.get("PROGRAMFILES(X86)"),
+            os.environ.get("LOCALAPPDATA"),
+        ):
+            if base:
+                candidates.append(os.path.join(base, "LibreOffice", "program", "soffice.com"))
+                candidates.append(os.path.join(base, "Programs", "LibreOffice", "program", "soffice.com"))
+    for candidate in candidates:
+        if not candidate or not os.path.isfile(candidate):
+            continue
+        if os.name == "nt" and candidate.lower().endswith(".exe"):
+            com = candidate[:-4] + ".com"
+            if os.path.isfile(com):
+                return com
+        return candidate
+    return None

@@ -88,15 +88,32 @@ def _limit_pages(source: Path, target: Path, max_pages: int) -> bool:
         pdf.close()
 
 
-def _docx_metrics(path: str) -> tuple[int, int]:
+def _docx_metrics(path: str) -> tuple[int, int, str]:
+    import xml.etree.ElementTree as ET
+    import zipfile
+
     from docx import Document as DocxDocument
 
-    doc = DocxDocument(path)
-    parts = [paragraph.text for paragraph in doc.paragraphs if paragraph.text]
-    for table in doc.tables:
-        for row in table.rows:
-            parts.append("\t".join(cell.text for cell in row.cells))
-    return len("\n".join(parts)), len(doc.tables)
+    try:
+        with zipfile.ZipFile(path) as archive:
+            root = ET.fromstring(archive.read("word/document.xml"))
+        ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        fallback = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
+        parts: list[str] = []
+
+        def walk(node, in_fallback: bool = False) -> None:
+            inside = in_fallback or node.tag == fallback
+            if not inside and node.tag == ns + "t":
+                parts.append(node.text or "")
+            for child in node:
+                walk(child, inside)
+
+        walk(root)
+        return len("".join(parts)), len(DocxDocument(path).tables), "".join(parts)
+    except Exception:
+        doc = DocxDocument(path)
+        text = "\n".join(paragraph.text for paragraph in doc.paragraphs)
+        return len(text), len(doc.tables), text
 
 
 def _run_engine(src: Path, engine: str, temp_dir: Path | None = None) -> dict:
@@ -109,7 +126,7 @@ def _run_engine(src: Path, engine: str, temp_dir: Path | None = None) -> dict:
         path = convert_with_libreoffice(str(src), "docx", str(out_dir))
         validate_libreoffice_output(path)
         elapsed = time.perf_counter() - t0
-        chars, tables = _docx_metrics(path)
+        chars, tables, text = _docx_metrics(path)
         return {
             "seconds": round(elapsed, 3),
             "chars": chars,
@@ -117,7 +134,7 @@ def _run_engine(src: Path, engine: str, temp_dir: Path | None = None) -> dict:
             "pages": None,
             "images": None,
             "scanned": None,
-            "text": None,
+            "text": text,
         }
     t0 = time.perf_counter()
     parsed = parse(str(src), engine=engine)

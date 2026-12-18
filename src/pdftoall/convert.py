@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import os
 import re
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -13,7 +14,7 @@ import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
-from .engines import EngineError, get_engine, resolve_engine, unoconvert_path
+from .engines import EngineError, get_engine, resolve_engine, soffice_path, unoconvert_path
 from .model import Document, clean_document
 from .render.docx import render_docx
 from .render.pptx import render_pptx
@@ -221,7 +222,9 @@ def convert_with_libreoffice(src: str, fmt: str, out_dir: str | None = None) -> 
 
     Experimental: quality is 'what LibreOffice makes of the page' — visual
     fidelity at the cost of editability. Requires `unoconvert` (pip install
-    unoserver) plus a LibreOffice build whose PDF import actually works.
+    unoserver) or a LibreOffice CLI (`soffice`/`soffice.com`; auto-detected,
+    or set PDFTOALL_SOFFICE). Both need a LibreOffice build whose PDF import
+    filter actually works.
     """
     fmt = fmt.lower().strip(".")
     if fmt not in UNO_INPUT_FILTERS:
@@ -230,10 +233,12 @@ def convert_with_libreoffice(src: str, fmt: str, out_dir: str | None = None) -> 
             "use the native engine for XLSX"
         )
     conv = unoconvert_path()
-    if not conv:
+    soffice = None if conv else soffice_path()
+    if not conv and not soffice:
         raise EngineError(
-            "unoconvert not found. Install: apt install libreoffice libuno-python3 (python3-uno) "
-            "&& python3 -m pip install unoserver"
+            "LibreOffice bridge not found: install LibreOffice (soffice) and/or unoconvert "
+            "(apt install libreoffice unoconvert python3-uno && pip install unoserver), "
+            "or set PDFTOALL_SOFFICE to soffice.com/soffice"
         )
 
     out_dir = out_dir or os.path.dirname(os.path.abspath(src))
@@ -242,22 +247,44 @@ def convert_with_libreoffice(src: str, fmt: str, out_dir: str | None = None) -> 
     if os.path.exists(target):
         os.remove(target)
 
-    started = ensure_unoserver()
-    try:
-        cmd = [
-            conv,
-            "--input-filter", UNO_INPUT_FILTERS[fmt],
-            "--convert-to", fmt,
-            os.path.abspath(src),
-            target,
-        ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
-    finally:
-        if started is not None:
-            started.terminate()
+    if conv:
+        started = ensure_unoserver()
+        try:
+            cmd = [
+                conv,
+                "--input-filter", UNO_INPUT_FILTERS[fmt],
+                "--convert-to", fmt,
+                os.path.abspath(src),
+                target,
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
+        finally:
+            if started is not None:
+                started.terminate()
+    else:
+        # Direct CLI path (verified with LibreOffice 26.8 on Windows):
+        # --infilter forces the PDF *import* filter while --convert-to names
+        # the export target, unlike `--convert-to ext:import_filter`.
+        profile = tempfile.mkdtemp(prefix="pdftoall-lo-profile-")
+        try:
+            cmd = [
+                soffice,
+                "--headless",
+                "--nologo",
+                "--nodefault",
+                "--norestore",
+                f"-env:UserInstallation={Path(profile).as_uri()}",
+                f"--infilter={UNO_INPUT_FILTERS[fmt]}",
+                "--convert-to", fmt,
+                "--outdir", out_dir,
+                os.path.abspath(src),
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
+        finally:
+            shutil.rmtree(profile, ignore_errors=True)
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip()
-        raise EngineError(f"unoconvert failed: {detail[:400]}")
+        raise EngineError(f"LibreOffice conversion failed: {detail[:400]}")
     validate_libreoffice_output(target)
     return target
 

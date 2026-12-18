@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 from docx import Document as Docx
@@ -11,7 +12,7 @@ from pptx import Presentation
 
 from pdftoall import convert, detect, parse
 from pdftoall.cli import main
-from pdftoall.engines import EngineError, available_engines, unoconvert_path
+from pdftoall.engines import EngineError, available_engines, soffice_path, unoconvert_path
 
 
 def test_parse_model(sample_pdf):
@@ -88,7 +89,10 @@ def test_unsupported_target(sample_pdf, out_dir):
         convert(sample_pdf, out_dir, ("pdf",))
 
 
-@pytest.mark.skipif(unoconvert_path() is None, reason="unoconvert (unoserver) not installed")
+@pytest.mark.skipif(
+    unoconvert_path() is None and soffice_path() is None,
+    reason="LibreOffice (soffice/unoconvert) not installed",
+)
 def test_libreoffice_fallback(sample_pdf, out_dir):
     """Needs a LibreOffice whose PDF import filter works (see docs/libreoffice.md).
 
@@ -111,8 +115,49 @@ def test_libreoffice_missing_is_explicit(monkeypatch, sample_pdf, out_dir):
 
     conv_mod = importlib.import_module("pdftoall.convert")
     monkeypatch.setattr(conv_mod, "unoconvert_path", lambda: None)
-    with pytest.raises(EngineError, match="unoconvert not found"):
+    monkeypatch.setattr(conv_mod, "soffice_path", lambda: None)
+    with pytest.raises(EngineError, match="LibreOffice bridge not found"):
         conv_mod.convert_with_libreoffice(sample_pdf, "docx", out_dir)
+
+
+def test_soffice_path_env_override(monkeypatch, tmp_path):
+    fake = tmp_path / "soffice.com"
+    fake.write_text("placeholder", encoding="utf-8")
+    monkeypatch.setenv("PDFTOALL_SOFFICE", str(fake))
+    assert soffice_path() == str(fake)
+
+
+def test_libreoffice_soffice_cli_fallback(monkeypatch, tmp_path, sample_pdf):
+    import importlib
+    import subprocess
+
+    conv_mod = importlib.import_module("pdftoall.convert")
+    fake_soffice = tmp_path / "soffice.com"
+    fake_soffice.write_text("placeholder", encoding="utf-8")
+    monkeypatch.setattr(conv_mod, "unoconvert_path", lambda: None)
+    monkeypatch.setattr(conv_mod, "soffice_path", lambda: str(fake_soffice))
+    seen: dict = {}
+
+    def fake_run(cmd, **kwargs):
+        seen["cmd"] = cmd
+        outdir = cmd[cmd.index("--outdir") + 1]
+        target = tmp_path / f"{Path(sample_pdf).stem}.docx"
+        target.write_bytes(b"x" * 300)
+        assert outdir == str(tmp_path)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(conv_mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(conv_mod, "validate_libreoffice_output", lambda path: None)
+    out = conv_mod.convert_with_libreoffice(sample_pdf, "docx", str(tmp_path))
+    assert out == str(tmp_path / f"{Path(sample_pdf).stem}.docx")
+    cmd = seen["cmd"]
+    assert "--headless" in cmd
+    assert "--infilter=writer_pdf_import" in cmd
+    assert cmd[cmd.index("--convert-to") + 1] == "docx"
+    assert any(arg.startswith("-env:UserInstallation=file:") for arg in cmd)
+    monkeypatch.setattr(conv_mod, "validate_libreoffice_output", lambda path: None)
+    with pytest.raises(ValueError, match="LibreOffice path supports"):
+        conv_mod.convert_with_libreoffice(sample_pdf, "xlsx", str(tmp_path))
 
 
 def test_libreoffice_marker_survives_xml_escaping(tmp_path):
