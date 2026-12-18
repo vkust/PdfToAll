@@ -25,10 +25,9 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.13`; релиз v0.1.12 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.12_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.12_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.11 остаются в истории. Версия 0.1.13 (деградированные сканы
-en/ru/fr/es) готовится к публикации.
+Текущая версия `0.1.13`; релиз v0.1.13 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.13_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.13_x64_en-US.msi`
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.12 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -230,6 +229,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   (avg ≈0.992, order ≈0.992); docling — 181.8 с (avg 45.4), 4 988 символов, en 0.877, ru 0.227, fr **0.000**
   (9 символов), es 0.981 (avg 0.521); auto 4/4 marker. Отчёт — `docs/dirty_scan_benchmark.md`,
   `benchmarks/dirty_results.json`.
+- Релиз v0.1.13 (тег `v0.1.13`, коммит `15fe1d5`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.13` прошёл; 83 теста passed, 1 skipped.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -659,9 +661,9 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     корпусе native извлекает фигуры BERT/ResNet (vector), W-9/UDHR без ложных срабатываний. Версия 0.1.12
     опубликована тегом `v0.1.12`, release workflow зелёный.
 13. **[сделано]** «Грязные» сканы UDHR en/ru/fr/es: `benchmarks/dirty_corpus.json` (наклон/размытие/шум/JPEG,
- 1 стр.), поле `degrade` в `fetch_public_corpus.py`, `docs/dirty_scan_benchmark.md`, `benchmarks/dirty_results.json`,
-    тесты манифеста и генерации; marker avg F1 0.992, docling 0.521 (fr 0.000, ru 0.227). Версия 0.1.13 —
-    опубликовать тегом `v0.1.13`.
+    1 стр.), поле `degrade` в `fetch_public_corpus.py`, `docs/dirty_scan_benchmark.md`, `benchmarks/dirty_results.json`,
+    тесты манифеста и генерации; marker avg F1 0.992, docling 0.521 (fr 0.000, ru 0.227). Версия 0.1.13
+    опубликована тегом `v0.1.13`, release workflow зелёный.
 14. После исходного плана (см. README roadmap): сравнение с LibreOffice/Stirling на публичном корпусе,
     настоящие сканы с камеры/рукописью, подпись сборок, macOS dmg, arm64, установка установщиков на чистой машине.
 
