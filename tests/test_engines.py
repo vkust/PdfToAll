@@ -228,10 +228,13 @@ def test_detect_multicolumn_and_auto_routes(two_column_pdf, sample_pdf, monkeypa
     from pdftoall.convert import detect
 
     info = detect(two_column_pdf)
+    assert info["columns"] == 2
     assert info["multi_column"] is True
     assert info["scanned"] is False
     assert info["recommended_engine"] == "docling"
-    assert detect(sample_pdf)["multi_column"] is False
+    sample_info = detect(sample_pdf)
+    assert sample_info["columns"] == 1
+    assert sample_info["multi_column"] is False
 
     monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": True, "marker": True})
     assert resolve_engine("auto", two_column_pdf) == "docling"
@@ -239,6 +242,15 @@ def test_detect_multicolumn_and_auto_routes(two_column_pdf, sample_pdf, monkeypa
     assert resolve_engine("auto", two_column_pdf) == "marker"
     monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": False, "marker": False})
     assert resolve_engine("auto", two_column_pdf) == "native"
+
+
+def test_detect_three_columns(three_column_pdf):
+    from pdftoall.convert import detect
+
+    info = detect(three_column_pdf)
+    assert info["columns"] == 3
+    assert info["multi_column"] is True
+    assert info["recommended_engine"] == "docling"
 
 
 def test_parse_auto_on_digital_pdf_uses_native(sample_pdf):

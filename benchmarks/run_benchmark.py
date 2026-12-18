@@ -209,7 +209,7 @@ def to_markdown(data: dict) -> str:
         f"Python {data['machine']['python']}. Версии: "
         + ", ".join(f"{k} {v}" for k, v in data["machine"]["versions"].items() if v),
         "",
-        "Корпус: `benchmarks/corpus/` (6 документов: цифровой отчёт, две колонки, таблицы, кириллица, "
+        "Корпус: `benchmarks/corpus/` (7 документов: цифровой отчёт, две колонки, три колонки, таблицы, кириллица, "
         "два image-only скана). Метрики: **text F1** — совпадение слов без учёта порядка; **order** — "
         "SequenceMatcher по последовательности слов (ловит перемешивание колонок); **table recall / cell acc** — "
         "доля найденных таблиц и точных ячеек по координатам. Время — `parse()`, после прогрева движка.",
@@ -236,9 +236,10 @@ def to_markdown(data: dict) -> str:
         "",
         "- **Цифровой PDF без колонок → `native`**: простой отчёт, таблицы и кириллица извлекаются за десятки "
         "миллисекунд; таблицы и текст совпадают с эталоном (на отчёте text F1 0.975 из-за переноса слов).",
-        "- **Цифровой PDF с двумя колонками (`multi_column=true`) → `docling`**: native смешивает колонки "
-        "(order 0.544), docling держит порядок 1.000; marker тоже читает колонки, но теряет мелкие заголовки "
-        "(text F1 0.964). Если docling не установлен — fallback marker, затем native.",
+        "- **Цифровой PDF с колонками (`columns=2` или `columns>=3`) → `docling`**: native смешивает колонки "
+        "(на two_column order 0.544, на three_column 0.468); docling держит порядок 1.000; marker на two_column "
+        "теряет мелкие заголовки (text F1 0.964), на three_column order 0.660. Если docling не установлен — "
+        "fallback marker, затем native.",
         "- **Скан (`scanned=true`) → `marker`**: оба скана прочитаны за ~3.2 с с text F1 1.000 и таблицами 1.000; "
         "docling медленнее (~20–24 с) и даёт 0.979–1.000; fallback docling, если marker недоступен; если нет "
         "ни одного OCR-движка — `EngineError` (не пустой файл).",

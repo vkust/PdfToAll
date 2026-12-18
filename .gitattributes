@@ -1,0 +1,9 @@
+# Binary artifacts: keep byte-exact (no CRLF conversion / whitespace checks).
+*.pdf binary
+*.docx binary
+*.pptx binary
+*.xlsx binary
+*.png binary
+*.ico binary
+*.exe binary
+*.msi binary

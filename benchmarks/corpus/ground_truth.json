@@ -116,6 +116,17 @@
       ]
     },
     {
+      "id": "three_column",
+      "file": "07_three_column.pdf",
+      "kind": [
+        "digital",
+        "english",
+        "three_column"
+      ],
+      "text": "North Desk\nField teams in the north recorded wind speed and rainfall every morning across twelve stations.\nLocal roads stayed open for the full survey period and all crews returned on schedule.\nCentral Desk\nRegional coordinators checked inventory levels in six warehouses and updated the weekly forecast.\nTwo deliveries were moved to the weekend because of a bridge inspection near the main route.\nCoast Desk\nCoastal shops reported steady demand for household goods and a small rise in online orders.\nManagers expect shipping costs to stabilise and plan to add pickup lockers next quarter.",
+      "tables": []
+    },
+    {
       "id": "cyrillic_digital",
       "file": "04_cyrillic_digital.pdf",
       "kind": [

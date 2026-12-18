@@ -174,6 +174,54 @@ def build_two_column(path: Path) -> dict:
     return {"id": "two_column", "file": path.name, "kind": ["digital", "english", "two_column"], "text": text, "tables": []}
 
 
+def build_three_column(path: Path) -> dict:
+    from reportlab.lib.utils import simpleSplit
+
+    columns = [
+        (
+            40,
+            "North Desk",
+            [
+                "Field teams in the north recorded wind speed and rainfall every morning across twelve stations.",
+                "Local roads stayed open for the full survey period and all crews returned on schedule.",
+            ],
+        ),
+        (
+            220,
+            "Central Desk",
+            [
+                "Regional coordinators checked inventory levels in six warehouses and updated the weekly forecast.",
+                "Two deliveries were moved to the weekend because of a bridge inspection near the main route.",
+            ],
+        ),
+        (
+            400,
+            "Coast Desk",
+            [
+                "Coastal shops reported steady demand for household goods and a small rise in online orders.",
+                "Managers expect shipping costs to stabilise and plan to add pickup lockers next quarter.",
+            ],
+        ),
+    ]
+    c = canvas.Canvas(str(path), pagesize=A4)
+    c.setTitle("Three Column Brief")
+    for x, heading, paragraphs in columns:
+        c.setFont("Helvetica-Bold", 10.5)
+        c.drawString(x, 790, heading)
+        c.setFont("Helvetica", 8.5)
+        y = 768
+        for paragraph in paragraphs:
+            for line in simpleSplit(paragraph, "Helvetica", 8.5, 150):
+                c.drawString(x, y, line)
+                y -= 11.5
+            y -= 6
+    c.save()
+    text_parts: list[str] = []
+    for _x, heading, paragraphs in columns:
+        text_parts.extend([heading, *paragraphs])
+    return {"id": "three_column", "file": path.name, "kind": ["digital", "english", "three_column"], "text": "\n".join(text_parts), "tables": []}
+
+
 def build_tables(path: Path) -> dict:
     styles = getSampleStyleSheet()
     body = ParagraphStyle("BodyT", parent=styles["BodyText"], fontSize=10, leading=14)
@@ -282,6 +330,7 @@ def main() -> None:
     docs.append(build_report(CORPUS / "01_digital_report.pdf"))
     docs.append(build_two_column(CORPUS / "02_two_column.pdf"))
     docs.append(build_tables(CORPUS / "03_tables.pdf"))
+    docs.append(build_three_column(CORPUS / "07_three_column.pdf"))
     cyr = build_cyrillic(CORPUS / "04_cyrillic_digital.pdf")
     docs.append(cyr)
     rasterize_scan(CORPUS / "04_cyrillic_digital.pdf", CORPUS / "05_scan_cyrillic.pdf")

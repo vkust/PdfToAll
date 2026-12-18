@@ -261,9 +261,56 @@ def image_pdf(tmp_path_factory) -> str:
     return build_image_pdf(str(tmp_path_factory.mktemp("image") / "figure.pdf"), with_text=True)
 
 
+def build_three_column_pdf(path: str) -> str:
+    columns = [
+        (
+            40,
+            "North Desk",
+            [
+                "Field teams in the north recorded wind speed and rainfall every morning across twelve stations.",
+                "Local roads stayed open for the full survey period and all crews returned on schedule.",
+            ],
+        ),
+        (
+            220,
+            "Central Desk",
+            [
+                "Regional coordinators checked inventory levels in six warehouses and updated the weekly forecast.",
+                "Two deliveries were moved to the weekend because of a bridge inspection near the main route.",
+            ],
+        ),
+        (
+            400,
+            "Coast Desk",
+            [
+                "Coastal shops reported steady demand for household goods and a small rise in online orders.",
+                "Managers expect shipping costs to stabilise and plan to add pickup lockers next quarter.",
+            ],
+        ),
+    ]
+    c = canvas.Canvas(path, pagesize=A4)
+    for x, heading, paragraphs in columns:
+        c.setFont("Helvetica-Bold", 10.5)
+        c.drawString(x, 790, heading)
+        c.setFont("Helvetica", 8.5)
+        y = 768
+        for paragraph in paragraphs:
+            for line in simpleSplit(paragraph, "Helvetica", 8.5, 150):
+                c.drawString(x, y, line)
+                y -= 11.5
+            y -= 6
+    c.save()
+    return path
+
+
 @pytest.fixture(scope="session")
 def image_only_pdf(tmp_path_factory) -> str:
     return build_image_pdf(str(tmp_path_factory.mktemp("image-only") / "scan-only.pdf"), with_text=False)
+
+
+@pytest.fixture(scope="session")
+def three_column_pdf(tmp_path_factory) -> str:
+    return build_three_column_pdf(str(tmp_path_factory.mktemp("three-col") / "three-column.pdf"))
 
 
 @pytest.fixture(scope="session")
