@@ -28,10 +28,9 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.16`; релиз v0.1.15 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.15_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.15_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.14 остаются в истории. Версия 0.1.16 (реальные публичные сканы
-Wikimedia Commons) готовится к публикации.
+Текущая версия `0.1.16`; релиз v0.1.16 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.16_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.16_x64_en-US.msi`
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.15 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -291,6 +290,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.15 (тег `v0.1.15`, коммит `7d62a9f`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.15` прошёл; 86 тестов passed, 1 skipped.
+- Релиз v0.1.16 (тег `v0.1.16`, коммит `06cf3d7`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.16` прошёл; 87 тестов passed, 1 skipped.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -757,7 +759,8 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
 16. **[сделано]** Реальные публичные сканы Wikimedia Commons: `benchmarks/real_scan_corpus.json` (письма Booker T.
     Washington и C. D. Jackson, 5 стр., public domain, SHA-256, `ocr_lang: en`), `docs/real_scan_benchmark.md`,
     `benchmarks/real_scan_results.json`, тест манифеста; marker 5 953 символа за 20 с, docling 3 626 за 237 с,
-    native 54 служебных символа и 5 картинок; auto 2/2 marker. Версия 0.1.16 — опубликовать тегом `v0.1.16`.
+    native 54 служебных символа и 5 картинок; auto 2/2 marker. Версия 0.1.16 опубликована тегом `v0.1.16`,
+    release workflow зелёный.
 17. После исходного плана (см. README roadmap): сканы с камеры/перспективой/тенями и эталонная транскрипция
     рукописного текста, подпись сборок, macOS dmg, arm64, чистая установка установщиков.
 
