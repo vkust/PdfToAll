@@ -32,11 +32,10 @@ OCR engine pack (docling + marker + модели, установка из дес
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.21`; релиз v0.1.20 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.20_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.20_x64_en-US.msi`
-(~49,8 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.19 остаются в истории. OCR engine pack v1.0.0 приложен к
-релизу v0.1.19 (`pdftoall-engines-1.0.0-windows-x64.zip`, ~1,26 ГБ). Версия 0.1.21 (точность DOCX + engine pack
-1.0.1) готовится к публикации.
+Текущая версия `0.1.21`; релиз v0.1.21 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.21_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.21_x64_en-US.msi`
+(~49,8 МБ), `SHA256SUMS.txt` и `pdftoall-engines-1.0.1-windows-x64.zip` (~1,26 ГБ, OCR engine pack 1.0.1);
+релизы v0.1.0–v0.1.20 остаются в истории. Engine pack v1.0.0 остаётся на релизе v0.1.19 для старых версий.
 
 ## Как устроено (и почему именно так)
 
@@ -218,6 +217,11 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   на `/api/v1/convert/pdf/word`. Публичный корпус (`--engines native,stirling`, 4 стр., без прогрева):
   `stirling` 7/7 OK, 6.74 с total (avg 0.96 с), 85 121 символ, 4 таблицы, 0 картинок; скан UDHR — 0 символов (OCR нет).
   После прогона Java-процесс остановлен. Отчёт — `docs/stirling_benchmark.md`, `benchmarks/stirling_results.json`.
+- Engine pack 1.0.1 (`pdftoall-engines-1.0.1-windows-x64.zip`, 1 259 725 413 Б, SHA-256
+  `44e9a613c7ce49ca3d332893a58635e4a1b2800e8ee7c4c0561ba5c37b1738ea`, 37 680 файлов): содержит
+  `pdftoall.__version__ = "0.1.21"`, улучшенный `render/docx.py`, `pluggy`; проверено `zipfile.testzip()`.
+  Сборка 1.0.1 заняла >600 с в фоне (копирование + PowerShell `.NET ZipFile::CreateFromDirectory(..., Fastest)`
+  ~257 с); при таймауте зип пересобран из готового `engine-pack-work101\pack` вручную.
 - Engine pack 1.0.0 (собран `packaging/build_engine_pack.py` из dev venv): embeddable Python 3.12.10
   (SHA-256 `4acbed6d…`), 352 top-level entries site-packages (torch CPU, docling, marker, easyocr, transformers,
   surya, cv2, scipy и т.д.), HF кэш (`docling-layout-heron`, `docling-models`, `datalab-to--indra-ocr`) и EasyOCR
@@ -402,6 +406,10 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,8 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.20` прошёл; 92 теста passed, 1 skipped. CI NSIS-сборка с
   `installer-hooks.nsh` прошла.
+- Релиз v0.1.21 (тег `v0.1.21`, коммит `06d6db3`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,8 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.21` прошёл; 94 теста passed, 1 skipped. `gh release upload v0.1.21`
+  приложил `pdftoall-engines-1.0.1-windows-x64.zip` (1 259 725 413 Б, SHA-256 `44e9a613…`) и `.sha256`; URL 206.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -810,9 +818,9 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `PdfToAll_0.1.15_x64_en-US.msi`, распакованный `pdftoall-msi-extract`; после проверки NSIS удалён из
   `%LOCALAPPDATA%\PdfToAll`, Java-процесс Stirling остановлен. Каталоги `lo-extract` и `stirling` позже удалены
   для экономии места (при необходимости пересобрать/скачать заново).
-- OCR engine pack `pdftoall-engines-1.0.0-windows-x64.zip` собран `packaging/build_engine_pack.py` и приложен
-  к GitHub release v0.1.19 (`.sha256` тоже); локальные `engine-pack-work*`/`engine-pack-out` удалены после
-  загрузки, при необходимости пересобираются из dev venv.
+- OCR engine pack v1.0.0 приложен к GitHub release v0.1.19, v1.0.1 — к v0.1.21 (обоим `.sha256` тоже);
+  локальные `engine-pack-work*`/`engine-pack-out*` удалены после загрузки, при необходимости пересобираются
+  из dev venv.
 - Сборку Python-exe запускайте из чистой venv `pdftoall-build` и с выводом вне папки репозитория:
   `powershell -File packaging\build-windows.ps1 -Version 0.1.4 -OutputRoot "$env:TEMP\pdftoall-build"`
   (на GitHub Actions используется `pwsh`; локально скрипт проверен и в Windows PowerShell 5.1). Смоук-тест —
@@ -928,8 +936,8 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     выравнивание/размеры картинок и таблиц по bbox, `Block.font_name` в `model.py`/`ingest.py`), тесты
     `test_docx_page_setup_fonts_alignment_and_sizes` и `test_docx_native_font_names_extracted`; в Rust
     `ENGINE_PACK_VERSION=1.0.1`, URL на `v0.1.21/pdftoall-engines-1.0.1-windows-x64.zip`, UI предлагает обновление
-    при несовпадении версий, установка поверх старого пакета останавливает backend до замены файлов. Версия 0.1.21 —
-    опубликовать тегом `v0.1.21` и приложить engine pack 1.0.1.
+    при несовпадении версий, установка поверх старого пакета останавливает backend до замены файлов. Версия 0.1.21
+    опубликована тегом `v0.1.21`, engine pack 1.0.1 приложен к релизу (1 259 725 413 Б), release workflow зелёный.
 22. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине.
 
