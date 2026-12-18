@@ -29,10 +29,9 @@ OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `doc
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.17`; релиз v0.1.16 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.16_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.16_x64_en-US.msi`
-(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.15 остаются в истории. Версия 0.1.17 («камерные» сканы
-с перспективой/тенями) готовится к публикации.
+Текущая версия `0.1.17`; релиз v0.1.17 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
+windows `.zip` (~46,9 МБ), `PdfToAll_0.1.17_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.17_x64_en-US.msi`
+(~49,7 МБ) и `SHA256SUMS.txt`; релизы v0.1.0–v0.1.16 остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -307,6 +306,9 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 - Релиз v0.1.16 (тег `v0.1.16`, коммит `06cf3d7`): release workflow зелёный (linux, windows, desktop, publish);
   ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
   `SHA256SUMS.txt`; `version.py --check --tag 0.1.16` прошёл; 87 тестов passed, 1 skipped.
+- Релиз v0.1.17 (тег `v0.1.17`, коммит `5e7f4c4`): release workflow зелёный (linux, windows, desktop, publish);
+  ассеты `.deb` 63,3 МБ, `.rpm` 63,4 МБ, `.tar.gz` 62,1 МБ, windows zip 46,9 МБ, NSIS 48,5 МБ, MSI 49,7 МБ,
+  `SHA256SUMS.txt`; `version.py --check --tag 0.1.17` прошёл; 88 тестов passed, 1 skipped.
 
 ## Что НЕ проверено (главный техдолг)
 
@@ -781,7 +783,7 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
 17. **[сделано]** «Камерные» сканы с перспективой/тенями: `benchmarks/camera_corpus.json` (UDHR en/ru/fr/es по 1 стр.),
     `degrade` расширен `perspective`/`shadow`/`shadow_angle`, `docs/camera_scan_benchmark.md`,
     `benchmarks/camera_scan_results.json`, тесты манифеста и генерации; marker avg F1 0.991, docling 0.705
-    (ru 0.135), native 0; auto 4/4 marker. Версия 0.1.17 — опубликовать тегом `v0.1.17`.
+    (ru 0.135), native 0; auto 4/4 marker. Версия 0.1.17 опубликована тегом `v0.1.17`, release workflow зелёный.
 18. После исходного плана (см. README roadmap): рукописный текст с эталонной транскрипцией, подпись сборок,
     macOS dmg, arm64, чистая установка установщиков.
 
