@@ -13,6 +13,7 @@ duration of its parse so docling EasyOCR uses the right language models.
     python benchmarks/fetch_public_corpus.py
     python benchmarks/run_public_benchmark.py
     python benchmarks/run_public_benchmark.py --engines native,libreoffice
+    STIRLING_URL=http://127.0.0.1:8080 python benchmarks/run_public_benchmark.py --engines native,stirling
     python benchmarks/fetch_public_corpus.py --manifest benchmarks/ocr_corpus.json
     python benchmarks/run_public_benchmark.py --manifest benchmarks/ocr_corpus.json \
         --ids scan_udhr_en,scan_udhr_ru,scan_udhr_fr,scan_udhr_es \
@@ -30,6 +31,8 @@ import platform
 import sys
 import tempfile
 import time
+import urllib.request
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -116,7 +119,57 @@ def _docx_metrics(path: str) -> tuple[int, int, str]:
         return len(text), len(doc.tables), text
 
 
+def _stirling_convert(src: Path, temp_dir: Path) -> dict:
+    base = os.environ.get("STIRLING_URL", "http://127.0.0.1:8080").rstrip("/")
+    url = f"{base}/api/v1/convert/pdf/word"
+    boundary = "----pdftoall" + uuid.uuid4().hex
+    payload = src.read_bytes()
+    body = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="fileInput"; filename="{src.name}"\r\n'
+        "Content-Type: application/pdf\r\n\r\n"
+    ).encode() + payload + (
+        f"\r\n--{boundary}\r\n"
+        'Content-Disposition: form-data; name="outputFormat"\r\n\r\n'
+        "docx"
+        f"\r\n--{boundary}--\r\n"
+    ).encode()
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Accept": "application/octet-stream",
+            "User-Agent": "PdfToAll-benchmark/0.1",
+        },
+        method="POST",
+    )
+    t0 = time.perf_counter()
+    with urllib.request.urlopen(request, timeout=240) as response:
+        result = response.read()
+    elapsed = time.perf_counter() - t0
+    if not result.startswith(b"PK"):
+        raise RuntimeError(f"Stirling returned non-DOCX response ({len(result)} bytes)")
+    out_dir = temp_dir / "stirling"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / f"{src.stem}.docx"
+    target.write_bytes(result)
+    chars, tables, text = _docx_metrics(str(target))
+    return {
+        "seconds": round(elapsed, 3),
+        "chars": chars,
+        "tables": tables,
+        "pages": None,
+        "images": None,
+        "scanned": None,
+        "text": text,
+    }
+
+
 def _run_engine(src: Path, engine: str, temp_dir: Path | None = None) -> dict:
+    if engine == "stirling":
+        assert temp_dir is not None
+        return _stirling_convert(src, temp_dir)
     if engine == "libreoffice":
         from pdftoall.convert import validate_libreoffice_output
 
@@ -198,7 +251,7 @@ def run(
         smallest = min(candidates, key=lambda doc: doc.get("bytes", 10**12))
         warmup_src = corpus_dir / smallest["file"]
         for engine in engines:
-            if engine == "libreoffice":
+            if engine in ("libreoffice", "stirling"):
                 continue
             t0 = time.perf_counter()
             try:
@@ -453,12 +506,11 @@ def to_markdown(data: dict, title: str = "Бенчмарк на публично
         "",
         "## Сравнение с LibreOffice / Stirling",
         "",
-        "- **LibreOffice:** путь доступен через `--engines native,libreoffice` (нужны LibreOffice с PDF-импортом "
-        "и `unoconvert` из `unoserver`). На текущей Windows-машине LibreOffice/`unoconvert` не установлены, "
-        "поэтому строка LibreOffice в этом отчёте не строилась; в CI job `libreoffice` мост проверяется отдельно.",
-        "- **Stirling-PDF:** автоматизированного CLI/API-прогона в репозитории нет; для ручного сравнения "
-        "используйте те же PDF из `benchmarks/public_corpus/` и сравнивайте DOCX/PPTX/XLSX, получаемые "
-        "веб-интерфейсом Stirling. Результат стоит добавить в отчёт после установки Stirling/Java.",
+        "- **LibreOffice:** доступен через `--engines native,libreoffice` (`unoconvert` или прямой "
+        "`soffice --headless --infilter`); отчёт сравнения — `docs/libreoffice_benchmark.md`.",
+        "- **Stirling-PDF:** доступен через `--engines native,stirling` при запущенном сервере "
+        "(`STIRLING_URL`, по умолчанию `http://127.0.0.1:8080`; `POST /api/v1/convert/pdf/word` с полями "
+        "`fileInput` и `outputFormat=docx`); отчёт сравнения — `docs/stirling_benchmark.md`.",
         "",
         "## Как воспроизвести",
         "",

@@ -61,8 +61,8 @@
 
 ## Сравнение с LibreOffice / Stirling
 
-- **LibreOffice:** путь доступен через `--engines native,libreoffice` (нужны LibreOffice с PDF-импортом и `unoconvert` из `unoserver`). На текущей Windows-машине LibreOffice/`unoconvert` не установлены, поэтому строка LibreOffice в этом отчёте не строилась; в CI job `libreoffice` мост проверяется отдельно.
-- **Stirling-PDF:** автоматизированного CLI/API-прогона в репозитории нет; для ручного сравнения используйте те же PDF из `benchmarks/public_corpus/` и сравнивайте DOCX/PPTX/XLSX, получаемые веб-интерфейсом Stirling. Результат стоит добавить в отчёт после установки Stirling/Java.
+- **LibreOffice:** доступен через --engines native,libreoffice (unoconvert или прямой soffice --headless --infilter); отчёт сравнения — docs/libreoffice_benchmark.md.
+- **Stirling-PDF:** доступен через --engines native,stirling при запущенном сервере (STIRLING_URL, по умолчанию http://127.0.0.1:8080; POST /api/v1/convert/pdf/word с полями ileInput и outputFormat=docx); отчёт сравнения — docs/stirling_benchmark.md.
 
 ## Как воспроизвести
 

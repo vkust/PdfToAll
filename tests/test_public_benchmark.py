@@ -99,6 +99,45 @@ def test_fetch_public_corpus_degrade_generates_scanned_pdf(sample_pdf, tmp_path)
     assert images[0].image is not None and images[0].image.width > 300
 
 
+def test_public_benchmark_stirling_engine(monkeypatch, sample_pdf, tmp_path):
+    from io import BytesIO
+
+    from docx import Document as DocxDocument
+
+    runner = _load_benchmark_module("run_public_benchmark")
+    doc = DocxDocument()
+    doc.add_paragraph("Stirling output text")
+    buffer = BytesIO()
+    doc.save(buffer)
+    docx_bytes = buffer.getvalue()
+    seen: dict = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return docx_bytes
+
+    def fake_urlopen(request, timeout=0):
+        seen["url"] = request.full_url
+        seen["headers"] = request.headers
+        seen["body"] = request.data
+        return FakeResponse()
+
+    monkeypatch.setattr(runner.urllib.request, "urlopen", fake_urlopen)
+    result = runner._run_engine(Path(sample_pdf), "stirling", tmp_path)
+    assert seen["url"].endswith("/api/v1/convert/pdf/word")
+    assert "multipart/form-data" in str(seen["headers"])
+    assert b"sample.pdf" in seen["body"]
+    assert b'name="outputFormat"' in seen["body"] and b"docx" in seen["body"]
+    assert result["chars"] >= len("Stirling output text")
+    assert result["tables"] == 0
+
+
 def test_public_benchmark_applies_per_document_ocr_lang(sample_pdf, tmp_path, monkeypatch):
     runner = _load_benchmark_module("run_public_benchmark")
     corpus = tmp_path / "corpus"
