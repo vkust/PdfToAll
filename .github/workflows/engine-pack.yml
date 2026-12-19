@@ -61,8 +61,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $ErrorActionPreference = 'Stop'
           $tag = "${{ inputs.tag }}"
           $v = "${{ inputs.version }}"
           $zip = "dist/engine-pack/pdftoall-engines-$v-windows-x64.zip"
-          gh release upload $tag $zip "$zip.sha256" --clobber --repo "${{ github.repository }}"
-          gh release view $tag --repo "${{ github.repository }}" --json assets --jq '.assets[] | [.name, .size] | @tsv'
+          $size = (Get-Item $zip).Length
+          if ($size -ge 2147483648) {
+            throw "engine pack ZIP is $size bytes; GitHub release assets must be below 2 GiB (2147483648)"
+          }
+          gh release upload $tag $zip --clobber --repo "${{ github.repository }}"
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed for $zip (exit $LASTEXITCODE)" }
+          gh release upload $tag "$zip.sha256" --clobber --repo "${{ github.repository }}"
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed for $zip.sha256 (exit $LASTEXITCODE)" }
+          $assets = gh release view $tag --repo "${{ github.repository }}" --json assets | ConvertFrom-Json
+          $asset = $assets.assets | Where-Object { $_.name -eq (Split-Path $zip -Leaf) }
+          if (-not $asset) { throw "uploaded asset not found on release $tag" }
+          if ($asset.size -ne $size) { throw "uploaded asset size $($asset.size) != local $size" }
+          $assets.assets | Select-Object name, size, state | Format-Table -AutoSize

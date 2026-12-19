@@ -14,6 +14,7 @@ model caches verbatim; this script downloads every model the pack needs:
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -69,6 +70,45 @@ def warm_engines() -> None:
             print(f"  {engine} scan: {doc.char_count} chars", flush=True)
 
 
+def _dir_stats(path: Path) -> tuple[int, float]:
+    files = [p for p in path.rglob("*") if p.is_file()]
+    return len(files), sum(p.stat().st_size for p in files) / 1024 / 1024
+
+
+def compact_hf_cache(hf_root: Path) -> None:
+    """Drop duplicated `blobs/` copies after HuggingFace populates snapshots.
+
+    On Windows runners without symlink support huggingface_hub may keep the
+    downloaded blob *and* copies inside `snapshots/`, tripling model weight
+    size (1.8 GB instead of ~0.6 GB) and pushing the engine ZIP above GitHub's
+    2 GiB release-asset limit. Materialize snapshots, then remove `blobs/`.
+    """
+    hub = hf_root / "hub"
+    if not hub.is_dir():
+        return
+    for model_dir in sorted(hub.glob("models--*")):
+        blobs = model_dir / "blobs"
+        snapshots = model_dir / "snapshots"
+        if not (blobs.is_dir() and snapshots.is_dir()):
+            continue
+        for entry in list(snapshots.rglob("*")):
+            if not entry.is_symlink():
+                continue
+            try:
+                target = entry.resolve()
+                tmp = entry.with_name(entry.name + ".tmp")
+                shutil.copy2(target, tmp)
+                entry.unlink()
+                tmp.replace(entry)
+            except OSError as exc:
+                print(f"  warning: cannot materialize {entry}: {exc}", flush=True)
+                break
+        if any(entry.is_symlink() for entry in snapshots.rglob("*")):
+            print(f"  keeping blobs for {model_dir.name}: symlinks remain", flush=True)
+            continue
+        shutil.rmtree(blobs, ignore_errors=True)
+
+
 def report_cache_sizes() -> None:
     home = Path.home()
     for label, path in (
@@ -79,9 +119,19 @@ def report_cache_sizes() -> None:
         if not path.is_dir():
             print(f"cache {label}: missing ({path})", flush=True)
             continue
-        files = [p for p in path.rglob("*") if p.is_file()]
-        size_mb = sum(p.stat().st_size for p in files) / 1024 / 1024
-        print(f"cache {label}: {len(files)} files, {size_mb:.1f} MB", flush=True)
+        count, size_mb = _dir_stats(path)
+        print(f"cache {label}: {count} files, {size_mb:.1f} MB", flush=True)
+    hub = home / ".cache" / "huggingface" / "hub"
+    if hub.is_dir():
+        for model_dir in sorted(hub.glob("models--*")):
+            count, size_mb = _dir_stats(model_dir)
+            blobs = model_dir / "blobs"
+            blob_count, blob_mb = _dir_stats(blobs) if blobs.is_dir() else (0, 0.0)
+            print(
+                f"  {model_dir.name}: {count} files, {size_mb:.1f} MB"
+                f" (blobs: {blob_count} files, {blob_mb:.1f} MB)",
+                flush=True,
+            )
 
 
 def main() -> int:
@@ -96,6 +146,7 @@ def main() -> int:
     os.environ.setdefault("DO_NOT_TRACK", "1")
     warm_engines()
     warm_easyocr()
+    compact_hf_cache(Path.home() / ".cache" / "huggingface")
     report_cache_sizes()
     return 0
 
