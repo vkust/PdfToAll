@@ -16,7 +16,8 @@
 - недоступные движки отключаются в списке, а при `native` на скане показывается предупреждение, что без OCR
   страницы станут картинками;
 - предпросмотр исходного PDF (pdf.js) и результата:
-  - DOCX — `docx-preview` (docxjs),
+  - DOCX — собственный layout-рендерер (`desktop/web/layout-preview.js`) для точной вёрстки (VML-текстовые поля,
+    плавающие таблицы, привязанные картинки), с откатом на `docx-preview` для потокового режима,
   - XLSX — SheetJS (`xlsx`),
   - PPTX — извлечение текста слайдов из OOXML;
 - сохранение файлов через нативный диалог Windows (Rust-команда `save_file`, `rfd`) и скачивание в браузерном режиме;
@@ -62,6 +63,38 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"   # venv с .[api,do
 ZIP содержит embeddable Python 3.12, пакеты `site-packages` (docling/marker/easyocr/torch и зависимости),
 модели HuggingFace/EasyOCR и лицензии. Приложение берёт URL из константы `ENGINE_PACK_URL` в
 `desktop/src-tauri/src/main.rs` (можно переопределить переменной `PDFTOALL_ENGINE_PACK_URL` при тестах).
+
+Надёжный способ собрать и приложить пакет к существующему релизу — workflow GitHub Actions **engine-pack**
+(`.github/workflows/engine-pack.yml`, ручной запуск): он создаёт чистую venv, прогревает кэши моделей
+(`packaging/warm_engine_pack_models.py`) и загружает ZIP + `.sha256` в Release. Локальная сборка занимает
+~8 минут, а загрузка 1,26 ГБ с медленного VPN может идти часами.
+
+## Если API недоступен на чистом ПК
+
+При первом запуске приложение несколько секунд показывает «Запускаем локальный API…» — sidecar
+распаковывается PyInstaller и может проверяться антивирусом. Если статус так и не стал «API на связи»:
+
+```powershell
+# 1. Файлы установки и процессы
+Get-ChildItem "$env:LOCALAPPDATA\PdfToAll" | Select-Object Name, Length
+Get-Process pdftoall-desktop, pdftoall-api -ErrorAction SilentlyContinue | Select-Object Id, ProcessName, Path
+
+# 2. Логи приложения и sidecar (v0.1.23+)
+Get-Content "$env:LOCALAPPDATA\PdfToAll\logs\api.log" -Tail 40 -ErrorAction SilentlyContinue
+Get-Content "$env:LOCALAPPDATA\PdfToAll\logs\api-server.log" -Tail 40 -ErrorAction SilentlyContinue
+
+# 3. Порт и ответ API
+Get-NetTCPConnection -LocalPort 8765 -ErrorAction SilentlyContinue |
+  Select-Object LocalAddress, LocalPort, State, OwningProcess
+try { Invoke-RestMethod http://127.0.0.1:8765/health -TimeoutSec 3 | ConvertTo-Json } catch { $_.Exception.Message }
+
+# 4. Ручной запуск sidecar (должен напечатать ошибку, если дело в нём)
+& "$env:LOCALAPPDATA\PdfToAll\pdftoall-api.exe" serve --host 127.0.0.1 --port 8765
+```
+
+Если порт 8765 занят другим процессом (`OwningProcess` не `pdftoall-*`), закройте его или запустите API
+вручную на другом порту и укажите адрес в поле «Адрес локального API». Если `pdftoall-api.exe` отсутствует
+или Defender его удалил, проверьте `Get-MpThreatDetection` и добавьте исключение для `%LOCALAPPDATA%\PdfToAll`.
 
 Готовые установщики:
 

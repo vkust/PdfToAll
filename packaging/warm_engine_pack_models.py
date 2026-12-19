@@ -47,10 +47,28 @@ def make_scan_pdf(path: Path) -> None:
 
 def warm_easyocr() -> None:
     import easyocr
+    from easyocr import config as ocr_config
+    from easyocr.utils import download_and_unzip
 
+    # Make sure every model needed for ru/en/fr/es offline is present, even if
+    # a combined-language Reader skips one of the recognizers on a fresh host.
+    model_dir = Path.home() / ".EasyOCR" / "model"
+    model_dir.mkdir(parents=True, exist_ok=True)
+    specs = [ocr_config.detection_models["craft"]] + [
+        ocr_config.recognition_models["gen2"][name]
+        for name in ("cyrillic_g2", "english_g2", "latin_g2")
+    ]
+    for spec in specs:
+        filename = spec["filename"]
+        if not (model_dir / filename).is_file():
+            print(f"downloading EasyOCR model {filename}...", flush=True)
+            download_and_unzip(spec["url"], filename, str(model_dir), True)
     for langs in (["ru", "en"], ["fr", "en"], ["es", "en"]):
         print(f"warming EasyOCR {langs}...", flush=True)
         easyocr.Reader(langs, gpu=False, download_enabled=True)
+    missing = [spec["filename"] for spec in specs if not (model_dir / spec["filename"]).is_file()]
+    if missing:
+        raise RuntimeError(f"EasyOCR model cache incomplete: missing {missing}")
 
 
 def warm_engines() -> None:
