@@ -14,6 +14,7 @@ model caches verbatim; this script downloads every model the pack needs:
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -84,6 +85,12 @@ def report_cache_sizes() -> None:
 
 
 def main() -> int:
+    # EasyOCR prints Unicode progress bars (block glyphs); cp1252 stdout on CI
+    # would crash with UnicodeEncodeError without this.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
     os.environ.setdefault("DO_NOT_TRACK", "1")
