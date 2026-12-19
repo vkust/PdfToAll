@@ -13,8 +13,12 @@ Native извлекает богатые строки (runs/цвет/курси�
 `Page.background`; docling/marker на цифровых PDF обогащаются шрифтами/строками из текстового слоя, marker
 получает растровые картинки из цифрового PDF; PPTX получил построчное позиционирование/цвета/стили таблиц,
 XLSX — заливки/шрифты/выравнивание ячеек. Десктоп-предпросмотр layout-DOCX — собственный офлайн-рендерер
-`desktop/web/layout-preview.js` (docx-preview остаётся fallback для flow). Версия 0.1.22. Как устроено окружение
-на той машине — в разделе «Окружение на Windows-машине».
+`desktop/web/layout-preview.js` (docx-preview остаётся fallback для flow). Версия 0.1.23: при первом запуске
+UI показывает «Запускаем локальный API…» (25 с grace), sidecar логирует запуск/вывод в
+`%LOCALAPPDATA%\PdfToAll\logs\api.log`/`api-server.log`, команда `backend_status` отдаёт диагностику;
+engine pack 1.0.2 собирается и загружается в релиз workflow `.github/workflows/engine-pack.yml`
+(`packaging/warm_engine_pack_models.py`), URL остаётся `v0.1.22/pdftoall-engines-1.0.2-windows-x64.zip`.
+Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
 
 До этого (18.12.2026): движки docling и marker проверены на реальных PDF; дефекты 1–11 исправлены; адаптеры
 docling/marker передают геометрию, уровни заголовков, списки и таблицы; добавлен `--engine auto`; API получил
@@ -30,11 +34,14 @@ Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-side
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.22`; релиз v0.1.22 готовится к публикации (layout-DOCX + engine pack 1.0.2). Релиз
-v0.1.21 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ), windows `.zip` (~46,9 МБ),
-`PdfToAll_0.1.21_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.21_x64_en-US.msi` (~49,8 МБ),
-`SHA256SUMS.txt` и `pdftoall-engines-1.0.1-windows-x64.zip` (~1,26 ГБ, OCR engine pack 1.0.1); релизы
-v0.1.0–v0.1.20 остаются в истории. Engine pack v1.0.0 остаётся на релизе v0.1.19 для старых версий.
+Текущая версия `0.1.23`; релиз v0.1.23 опубликован с `.deb` (63 381 996 Б), `.rpm` (63 475 072 Б),
+`.tar.gz` (62 189 257 Б), windows `.zip` (46 923 695 Б), `PdfToAll_0.1.23_x64-setup.exe` (48 576 697 Б),
+`PdfToAll_0.1.23_x64_en-US.msi` (49 811 456 Б) и `SHA256SUMS.txt`. Релиз v0.1.22 (`.deb` 63 381 508 Б,
+`.rpm` 63 474 652 Б, `.tar.gz` 62 185 263 Б, windows zip 46 922 106 Б, NSIS 48 584 247 Б, MSI 49 815 552 Б)
+содержит **OCR engine pack 1.0.2** (`pdftoall-engines-1.0.2-windows-x64.zip`, 1 811 986 529 Б, SHA-256
+`254c78a685c934cb54d38d5ab3c89dea7e699816b2592b9bd8c4fa08220e1e44`, собран GitHub Actions workflow
+`engine-pack.yml`). Релиз v0.1.21 — с engine pack 1.0.1; релизы v0.1.0–v0.1.20 остаются в истории. Engine pack
+v1.0.0 остаётся на релизе v0.1.19 для старых версий.
 
 ## Как устроено (и почему именно так)
 
@@ -189,18 +196,29 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `--write` синхронизирует `Cargo.toml`, `--check --tag X` проверяет всё (используется в release workflow).
 - `packaging/collect_licenses.py` — собирает тексты лицензий всех установленных runtime-распределений в
   `THIRD_PARTY_LICENSES.txt` (запускается в чистой build-venv; в пакеты также кладётся `LICENSE` проекта).
-- `desktop/` — Tauri 2: `src-tauri` (Rust-команды `save_file`, автозапуск/остановка API-sidecar, окно,
-  встраивание `web`), `web/` — статический офлайн-фронтенд без сборщика (`index.html`, `styles.css`, `app.js`,
-  вендорные pdf.js/docx-preview/JSZip/SheetJS/fflate + лицензии); `package.json` только с `@tauri-apps/cli`;
-  `README.md` с требованиями и сборкой. CORS в `api.py` разрешает `http://tauri.localhost`, `tauri://localhost`
-  и localhost/127.0.0.1.
+- `desktop/` — Tauri 2: `src-tauri` (Rust-команды `save_file`, `engine_pack_status`, `install_engine_pack`,
+  `remove_engine_pack`, `backend_status`, окно, встраивание `web`); `main.rs` запускает API-sidecar/engine-pack
+  python при старте (`start_backend() -> Result<Option<Child>, String>`, `BackendInner{child,error}`),
+  останавливает дерево процессов, пишет логи в `%LOCALAPPDATA%\PdfToAll\logs\api.log` и `api-server.log`
+  (`log_root`/`log_line`), отдаёт `backend_status` (`ok`, `sidecar`, `error` из spawn/try_wait, `log_path`);
+  `web/` — статический офлайн-фронтенд без сборщика (`index.html`, `styles.css`, `app.js`, `layout-preview.js`,
+  вендорные pdf.js/docx-preview/JSZip/SheetJS/fflate + лицензии); `app.js` при 25 с/15 с grace показывает
+  «Запускаем локальный API…»/«Перезапускаем локальный API…» и повторяет health каждые 0.5 с без offline-тоста,
+  после grace показывает ошибку/лог из `backend_status`. `package.json` только с `@tauri-apps/cli`; `README.md`
+  с требованиями, сборкой, workflow engine pack и диагностикой API. CORS в `api.py` разрешает
+  `http://tauri.localhost`, `https://tauri.localhost`, `tauri://localhost` и localhost/127.0.0.1.
 - `packaging/build-sidecar.ps1` — PyInstaller `--onefile` `pdftoall-api.exe` (API-зависимости `.[api]`) →
   `desktop/src-tauri/binaries/pdftoall-api-<triple>.exe`; Tauri `bundle.externalBin` кладёт его рядом с
   приложением; Rust при старте поднимает `pdftoall-api.exe serve --host 127.0.0.1 --port 8765`, если порт
   свободен, и на `RunEvent::Exit` убивает дерево процессов (`taskkill /PID <pid> /T /F`).
-- **OCR engine pack:** `packaging/build_engine_pack.py` собирает `dist/engine-pack/pdftoall-engines-1.0.0-windows-x64.zip`
+- **OCR engine pack:** `packaging/build_engine_pack.py` собирает `dist/engine-pack/pdftoall-engines-<ver>-windows-x64.zip`
   (embeddable Python 3.12.10 + runtime `site-packages` из dev venv + `src/pdftoall` + HF/EasyOCR кэши моделей +
-  `VERSION`/`engine-pack.json`/лицензии; ~1.2 ГБ). Rust `main.rs`: `engine_root()` (`%LOCALAPPDATA%\PdfToAll\engines`
+  `VERSION`/`engine-pack.json`/лицензии; ~1.2–1.8 ГБ). Предпочтительный способ сборки/публикации —
+  `.github/workflows/engine-pack.yml` (`workflow_dispatch`: `tag`, `version`): чистая `engine-pack-venv` с
+  `.[dev,api,docling,marker]` + `transformers<5.18`, `packaging/warm_engine_pack_models.py` (docling/marker на
+  sample + сгенерированном скане, явная загрузка всех 4 EasyOCR-моделей, удаление дублирующих HF `blobs/`),
+  затем `build_engine_pack.py` и `gh release upload` с проверкой `<2 ГиБ` (лимит GitHub на один asset),
+  `$LASTEXITCODE` и размера ассета. Rust `main.rs`: `engine_root()` (`%LOCALAPPDATA%\PdfToAll\engines`
   или `PDFTOALL_ENGINE_PACK_DIR`), `start_backend()` при наличии `<root>\pack\python\python.exe` запускает
   `python.exe -m pdftoall serve` с `HF_HOME=<pack>\models\huggingface`, `EASYOCR_MODULE_PATH=<pack>\models\easyocr`,
   `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` (иначе fallback на native sidecar); команды `engine_pack_status` и
@@ -218,6 +236,38 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 
 ## Что проверено запуском
 
+- **v0.1.22 релиз и engine pack 1.0.2 (проверено 19.12.2026):** release workflow GitHub Actions зелёный
+  (`https://github.com/vkust/PdfToAll/actions/runs/50485206663`), ассеты v0.1.22 опубликованы (`.deb`
+  63 381 508 Б, `.rpm` 63 474 652 Б, `.tar.gz` 62 185 263 Б, windows zip 46 922 106 Б, NSIS 48 584 247 Б,
+  MSI 49 815 552 Б). **Ошибка релиза:** локальная загрузка pack 1.0.2 (1 259 748 639 Б, SHA-256 `a81ba498…`,
+  собран локально из dev venv) с этой машины через VPN шла ~0,2–0,4 МБ/с; `gh release upload` провисел 2,5 ч и
+  был убит, zip не появился в релизе (только `.sha256`) → на чистых Windows `install_engine_pack` получал
+  HTTP 404 от `curl --fail` (exit 22). Исправлено: новый workflow `.github/workflows/engine-pack.yml` +
+  `packaging/warm_engine_pack_models.py` собирают pack на `windows-latest`; прогоны `50502879621` (упал на
+  cp1252 progress-bar EasyOCR), `50503282367` (zip 2,4 ГБ > лимита GitHub 2 ГиБ; `gh release upload` вернул
+  HTTP 422, но шаг считался успешным из-за последующего `gh release view`), `50503984522` (уменьшен HF-кэш,
+  zip 1 797 905 930 Б, загружен; выяснилось, что в EasyOCR-кэше не хватало одного из 4 файлов — 3 файла
+  108,5 МБ), финальный `50504890199` — success, zip `1 811 986 529 Б`, SHA-256
+  `254c78a685c934cb54d38d5ab3c89dea7e699816b2592b9bd8c4fa08220e1e44`, 36 414+ файлов, URL отдаёт 206.
+  В финальном workflow: `PYTHONIOENCODING=utf-8`, явная загрузка всех 4 моделей EasyOCR
+  (`craft_mlt_25k.pth`, `cyrillic_g2.pth`, `english_g2.pth`, `latin_g2.pth`), удаление дублирующих `blobs/`
+  HF-кэша (на Windows runner кэш раздувался до 1,8 ГБ вместо 0,6 ГБ), проверка размера <2 ГиБ,
+  `$LASTEXITCODE` после каждого `gh release upload` и сверка размера ассета в релизе.
+  **Проверено на этой машине:** установлен v0.1.22 NSIS; `install_engine_pack` через реальный URL скачал
+  1,81 ГБ и распаковал за 286,9 с → `/health` `{version:"0.1.22", engines:{native:true, docling:true,
+  marker:true}}`, в `engines\pack\models\easyocr\model` все 4 файла; `/convert` скана `scan_udhr_ru.pdf`:
+  `docling` DOCX 40 660 Б (14 textboxes, 5 069 символов, первый холодный запуск 175,2 с) и `marker` DOCX
+  40 637 Б (5 202 символа, 26,6 с) — оба exit 0; `uninstall.exe /S` удалил `%LOCALAPPDATA%\PdfToAll` вместе
+  с `engines` (hook). Локальные `engine-pack-work102`/`engine-pack-out-102` удалены.
+- **v0.1.23 (проверено 19.12.2026):** release workflow `50504951797` success: `.deb` 63 381 996 Б, `.rpm`
+  63 475 072 Б, `.tar.gz` 62 189 259 Б, windows zip 46 923 695 Б, NSIS 48 576 697 Б (SHA-256
+  `b4bbe6f1…`), MSI 49 811 456 Б. Установлен `PdfToAll_0.1.23_x64-setup.exe` (SHA-256 совпал с
+  SHA256SUMS.txt) на этой машине с очищенными `%LOCALAPPDATA%\PdfToAll`/`_MEI*`: при холодном старте
+  CDP показывал `Запускаем локальный API…` (`api-checking`) на 1,9–3,5 с, затем `API на связи · 0.1.23`
+  (`/health` 200), без ложного offline-тоста; созданы `%LOCALAPPDATA%\PdfToAll\logs\api.log` (start shell +
+  started native sidecar pid/path) и `api-server.log`; `/convert` sample PDF → DOCX 40 557 Б / PPTX 34 413 Б /
+  XLSX 7 278 Б (zip 72 400 Б); закрытие окна освободило 8765. v0.1.23 оставлен установленным (без pack,
+  процессы закрыты); убрать — `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`.
 - **v0.1.22 layout-DOCX (проверено запуском 19.12.2026):** DOCX→PDF через LibreOffice 26.8.3 headless
   (`%TEMP%\opencode\lo-extract\program\soffice.com`, профиль в temp) и сравнение с исходным PDF, отрендеренным
   pdfium при 1.5× (средняя абсолютная разница по каналам 0–255): `samples/quarterly-review.pdf` native —
@@ -668,6 +718,22 @@ API marker, проверенное в версии 2.2.1:
   `NSIS_HOOK_PREUNINSTALL` (`desktop/src-tauri/installer-hooks.nsh`) и делает `RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`;
   в UI при установленном пакете кнопка меняется на «Удалить движки OCR (освободить ~2 ГБ)» → `remove_engine_pack`
   (останавливает backend, удаляет `pack`/zip/staging, перезапускает native sidecar).
+- **Engine pack ZIP и GitHub Release:** лимит GitHub на один asset — 2 ГиБ (2 147 483 648 Б);
+  свежий HF-кэш на Windows runner без symlink-поддержки раздувается в ~3 раза (`blobs/` + копии в
+  `snapshots/`, 1,8 ГБ вместо 0,6 ГБ) → `compact_hf_cache()` в `warm_engine_pack_models.py` удаляет `blobs/`;
+  EasyOCR-кэш должен явно содержать все 4 файла (`craft_mlt_25k`, `cyrillic_g2`, `english_g2`, `latin_g2`),
+  иначе офлайн docling на ru/fr/es пытается скачать модель; вывод EasyOCR progress bar требует UTF-8
+  (`sys.stdout.reconfigure` + `PYTHONIOENCODING=utf-8` в workflow); `gh release upload` в PowerShell не валит
+  шаг сам по себе — проверять `$LASTEXITCODE` и размер ассета в релизе; локальная загрузка 1,8 ГБ через этот
+  VPN идёт ~0,2–0,4 МБ/с (часы), поэтому сборка/загрузка pack — только через workflow `engine-pack.yml`
+  (GitHub runner скачивает и загружает за минуты).
+- **Первый запуск desktop на чистом ПК:** PyInstaller sidecar распаковывается 2–4 с (на медленном HDD/AV
+  дольше); до v0.1.22 UI сразу писал «API недоступен» и показывал error-тост, хотя через пару секунд API
+  поднимался. С v0.1.23 `checkHealth` держит `api-checking` «Запускаем локальный API…» 25 с (и
+  «Перезапускаем…» 15 с после install/remove pack) с retry 0.5 с; после grace показывает ошибку из
+  `backend_status` + путь `%LOCALAPPDATA%\PdfToAll\logs\api.log` (`api-server.log` — stdout/stderr sidecar).
+  Если API всё же не поднялся: проверить `pdftoall-api.exe` на месте (Defender/AV), порт 8765
+  (`Get-NetTCPConnection`), запустить sidecar вручную; диагностические команды — в `desktop/README.md`.
 - **DOCX: с v0.1.22 по умолчанию абсолютная вёрстка (layout), flow остался опцией.** `render/docx.py`
   диспетчеризует `layout` (default) в `render/docx_layout.py` и `flow` в `_render_flow_docx`. VML-текстовые
   поля (`w:txbxContent`) реально работают в Word/LibreOffice (проверено рендером LibreOffice 26.8.3 и
@@ -859,7 +925,7 @@ API marker, проверенное в версии 2.2.1:
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate    # на Debian/Ubuntu нужен python3.12-venv
 pip install -e ".[dev,api]"
-python -m pytest -q            # 95 тестов: 94 проходят, 1 skip без LibreOffice/soffice; ~14 с
+python -m pytest -q            # 104 теста: 103 проходят, 1 skip без LibreOffice/soffice; ~13 с
 python -m ruff check src tests packaging benchmarks
 python packaging/version.py --check  # единый источник версии
 
@@ -912,12 +978,13 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `PATH=~/.cargo/bin;<mingw64>\bin;...`, `tauri.cmd build --bundles nsis,msi` → установщики в
   `...\release\bundle\{nsis,msi}\`. Для быстрой проверки: `tauri.cmd build --debug --no-bundle`.
 - Rust для Tauri: MSVC Build Tools/Visual Studio на машине нет; GNU-тулчейн + WinLibs работает.
-- LibreOffice 26.8.3 для проверки моста: MSI `LibreOffice_26.8.3_Win_x86-64.msi` (SHA-256
-  `0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94`) скачан параллельно с зеркал
-  (halifax/fau/dogado/osuosl) и распакован без admin через `msiexec /a ... TARGETDIR=%TEMP%\opencode\lo-extract`
-  (~1,6 ГБ; в репозиторий не входит). Запуск моста локально:
-  `PDFTOALL_SOFFICE=%TEMP%\opencode\lo-extract\program\soffice.com`; обычный установщик в `Program Files`
-  подхватится автоматически. `unoconvert`/unoserver на этой машине не ставились — проверен прямой CLI fallback.
+- LibreOffice 26.8.3 для проверки моста/вёрстки: MSI `LibreOffice_26.8.3_Win_x86-64.msi` (SHA-256
+  `0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94`) скачивался с зеркала и распаковывался без
+  admin через `msiexec /a ... TARGETDIR=%TEMP%\opencode\lo-extract` (~1,6 ГБ; в репозиторий не входит). Для
+  визуальной проверки layout-DOCX 19.12.2026 (DOCX→PDF через `soffice.com --headless --convert-to pdf`) этот
+  каталог использовался и затем удалён для экономии места; при необходимости пересобрать/распаковать заново.
+  Обычный установщик в `Program Files` подхватится автоматически (`soffice_path()`), `unoconvert`/unoserver на
+  этой машине не ставились — проверен прямой CLI fallback.
 - Stirling-PDF 3.6.2 / Temurin JRE 21 и 25 лежат в `%TEMP%\opencode\stirling` (`Stirling-PDF-server.jar`,
   `jre25`, `jre21`; в репозиторий не входят, Java-процесс после теста остановлен). JRE 21 недостаточно —
   нужен Java 25; запуск: `java25 -Xmx1024m -jar Stirling-PDF-server.jar --server.port=8080` из `run/`;
@@ -926,9 +993,12 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `PdfToAll_0.1.15_x64_en-US.msi`, распакованный `pdftoall-msi-extract`; после проверки NSIS удалён из
   `%LOCALAPPDATA%\PdfToAll`, Java-процесс Stirling остановлен. Каталоги `lo-extract` и `stirling` позже удалены
   для экономии места (при необходимости пересобрать/скачать заново).
-- OCR engine pack v1.0.0 приложен к GitHub release v0.1.19, v1.0.1 — к v0.1.21 (обоим `.sha256` тоже);
-  локальные `engine-pack-work*`/`engine-pack-out*` удалены после загрузки, при необходимости пересобираются
-  из dev venv.
+- OCR engine pack: v1.0.0 приложен к GitHub release v0.1.19, v1.0.1 — к v0.1.21, v1.0.2 — к v0.1.22
+  (всем .sha256 тоже; финальный v1.0.2: 1 811 986 529 Б, SHA-256 `254c78a6…`, собран workflow
+  `engine-pack.yml`); локальные `engine-pack-work*`/`engine-pack-out*` удалены. На этой машине сейчас
+  установлен v0.1.23 (`%LOCALAPPDATA%\PdfToAll`, без engine pack, процессы закрыты); убрать —
+  `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`. Локальный ZIP pack 1.0.2 из dev venv (старый, 1.26 ГБ)
+  и временные дистрибутивы/логи тестов удалены для экономии места.
 - Сборку Python-exe запускайте из чистой venv `pdftoall-build` и с выводом вне папки репозитория:
   `powershell -File packaging\build-windows.ps1 -Version 0.1.4 -OutputRoot "$env:TEMP\pdftoall-build"`
   (на GitHub Actions используется `pwsh`; локально скрипт проверен и в Windows PowerShell 5.1). Смоук-тест —
@@ -1046,18 +1116,21 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     `ENGINE_PACK_VERSION=1.0.1`, URL на `v0.1.21/pdftoall-engines-1.0.1-windows-x64.zip`, UI предлагает обновление
     при несовпадении версий, установка поверх старого пакета останавливает backend до замены файлов. Версия 0.1.21
     опубликована тегом `v0.1.21`, engine pack 1.0.1 приложен к релизу (1 259 725 413 Б), release workflow зелёный.
-22. **[сделано, релиз готовится]** Точная вёрстка DOCX (layout по умолчанию): `model.py` (`TextRun/TextLine/
-    TableCell`, `Page.furniture/background`), `ingest.py` (runs/цвета/italic/justify, split строк по разрывам,
-    таблицы с геометрией/стилями/спанами, `Page.furniture`/`background`, `attach_page_decorations` +
-    обогащение docling/marker из текстового слоя, `attach_digital_images`), `render/docx_layout.py`, flow-режим
-    `--docx-mode flow`/`docx_mode=flow` через CLI/API/jobs, `render/pptx.py`/`render/xlsx.py` стили,
-    `desktop/web/layout-preview.js` + `app.js`/`styles.css`, docs/README/AGENTS, тесты (103 passed, 1 skipped).
-    Визуальная проверка LibreOffice: sample diff 2.1/0.45/0.09, 2col docling ~идентично, marker 1.31, scan
-    marker без наложений, W-9 docling с линиями формы (детали выше). Engine pack 1.0.2 (код 0.1.22) собирается
-    и прикладывается к релизу v0.1.22 (URL в Rust обновлён на `v0.1.22/pdftoall-engines-1.0.2-windows-x64.zip`).
-23. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+22. **[сделано]** Точная вёрстка DOCX (layout по умолчанию) + v0.1.22: `render/docx_layout.py`, `model.py`
+    (`TextRun/TextLine/TableCell`, `Page.furniture/background`), `ingest.py` (runs/цвета/italic/justify,
+    геометрия/стили таблиц, фоновый векторный слой, enrichment docling/marker из текстового слоя PDF, digital
+    images для marker), `--docx-mode flow`/`docx_mode=flow`, PPTX/XLSX стили, `layout-preview.js`, 103 passed/
+    1 skipped. Релиз v0.1.22 опубликован (`79086a7`), engine pack 1.0.2 сначала не загрузился из-за медленного
+    VPN; исправлено workflow `engine-pack.yml` (финальный asset: 1 811 986 529 Б, SHA-256 `254c78a6…`),
+    проверено реальной установкой через app на этой машине (286,9 с, docling/marker конвертации OK).
+23. **[сделано]** v0.1.23: первый запуск показывает «Запускаем локальный API…» (25 с grace + 0.5 с retry,
+    «Перезапускаем…» 15 с), sidecar логирует `api.log`/`api-server.log`, `backend_status` с ошибкой/путём лога;
+    релиз v0.1.23 опубликован (`e073eed`, workflow `50504951797`), NSIS `0.1.23` установлен и проверен на этой
+    машине (холодный старт: «Запускаем…» → «API на связи · 0.1.23» за 3.5 с, логи созданы, конвертация
+    DOCX/PPTX/XLSX OK); engine pack остаётся 1.0.2 с релиза v0.1.22.
+24. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине; при желании — поворот вертикального текста в layout-DOCX и дальнейшее
-    улучшение docling/marker на формах/сканах.
+    улучшение docling/marker на формах/сканах, авто-выбор порта при занятом 8765.
 
 ## Как передать мне работу обратно
 
