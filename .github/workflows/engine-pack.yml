@@ -1,0 +1,66 @@
+name: engine-pack
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to attach the pack to (e.g. v0.1.22)
+        required: true
+        default: v0.1.22
+      version:
+        description: Engine pack version written to VERSION (e.g. 1.0.2)
+        required: true
+        default: 1.0.2
+
+permissions:
+  contents: write
+
+jobs:
+  engine-pack:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Install build dependencies in a clean venv
+        shell: pwsh
+        run: |
+          python -m venv engine-pack-venv
+          $py = "engine-pack-venv\Scripts\python.exe"
+          & $py -m pip install --upgrade pip
+          & $py -m pip install -e ".[dev,api,docling,marker]" "transformers>=4.45,<5.18"
+
+      - name: Warm HuggingFace and EasyOCR model caches
+        shell: pwsh
+        env:
+          PDFTOALL_OCR_LANG: ru,en
+        run: |
+          $py = "engine-pack-venv\Scripts\python.exe"
+          & $py -u packaging/warm_engine_pack_models.py
+
+      - name: Build engine pack ZIP
+        shell: pwsh
+        run: |
+          $py = "engine-pack-venv\Scripts\python.exe"
+          $v = "${{ inputs.version }}"
+          & $py -u packaging/build_engine_pack.py --version $v --output-dir dist/engine-pack --work-dir build/engine-pack
+          $zip = "dist/engine-pack/pdftoall-engines-$v-windows-x64.zip"
+          if (-not (Test-Path $zip)) { throw "engine pack ZIP not produced: $zip" }
+          Get-Item $zip, "$zip.sha256" | Select-Object Name, Length, LastWriteTime
+          Get-PSDrive C | Select-Object Used, Free
+
+      - name: Upload pack to GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ inputs.tag }}"
+          $v = "${{ inputs.version }}"
+          $zip = "dist/engine-pack/pdftoall-engines-$v-windows-x64.zip"
+          gh release upload $tag $zip "$zip.sha256" --clobber --repo "${{ github.repository }}"
+          gh release view $tag --repo "${{ github.repository }}" --json assets --jq '.assets[] | [.name, .size] | @tsv'
