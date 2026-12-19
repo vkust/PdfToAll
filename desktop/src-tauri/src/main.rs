@@ -4,16 +4,19 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
 use std::fs;
 use std::fs::OpenOptions;
-use std::io::Write;
-use std::net::{SocketAddr, TcpStream};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
-const API_PORT: u16 = 8765;
+const DEFAULT_API_PORT: u16 = 8765;
+const API_PORT_MAX: u16 = 8799;
+static ACTIVE_API_PORT: AtomicU16 = AtomicU16::new(DEFAULT_API_PORT);
 const ENGINE_PACK_VERSION: &str = "1.0.2";
 const ENGINE_PACK_URL: &str =
     "https://github.com/vkust/PdfToAll/releases/download/v0.1.22/pdftoall-engines-1.0.2-windows-x64.zip";
@@ -89,6 +92,83 @@ fn api_reachable(port: u16) -> bool {
         return false;
     };
     TcpStream::connect_timeout(&addr, Duration::from_millis(220)).is_ok()
+}
+
+fn active_api_port() -> u16 {
+    ACTIVE_API_PORT.load(Ordering::Relaxed)
+}
+
+fn api_is_pdftoall(port: u16) -> bool {
+    let Ok(addr) = format!("127.0.0.1:{port}").parse::<SocketAddr>() else {
+        return false;
+    };
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(250)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(700)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(300)));
+    if stream
+        .write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut text = String::new();
+    let mut buf = [0u8; 2048];
+    loop {
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                text.push_str(&String::from_utf8_lossy(&buf[..n]));
+                if text.len() > 4096 {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let low = text.to_ascii_lowercase();
+    low.contains("\"status\":\"ok\"") && low.contains("\"version\"")
+}
+
+fn port_free(port: u16) -> bool {
+    let Ok(addr) = format!("127.0.0.1:{port}").parse::<SocketAddr>() else {
+        return false;
+    };
+    match TcpListener::bind(addr) {
+        Ok(listener) => {
+            drop(listener);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+fn choose_backend_port(preferred: Option<u16>) -> Result<Option<u16>, String> {
+    if let Some(port) = preferred {
+        if api_is_pdftoall(port) {
+            return Ok(None); // an existing PdfToAll API on the preferred port
+        }
+        if !api_reachable(port) && port_free(port) {
+            return Ok(Some(port));
+        }
+    } else if api_is_pdftoall(DEFAULT_API_PORT) {
+        log_line(&format!("existing PdfToAll API on {DEFAULT_API_PORT}; reusing it"));
+        return Ok(None);
+    }
+    if api_reachable(DEFAULT_API_PORT) {
+        log_line(&format!(
+            "port {DEFAULT_API_PORT} is occupied by another process; looking for a free port"
+        ));
+    }
+    for candidate in DEFAULT_API_PORT..=API_PORT_MAX {
+        if !api_reachable(candidate) && port_free(candidate) {
+            return Ok(Some(candidate));
+        }
+    }
+    Err(format!(
+        "no free local TCP port in {DEFAULT_API_PORT}..{API_PORT_MAX}"
+    ))
 }
 
 fn find_sidecar() -> Option<PathBuf> {
@@ -187,12 +267,16 @@ fn engine_pack_status_inner() -> EnginePackStatus {
     }
 }
 
-fn start_backend() -> Result<Option<Child>, String> {
-    if api_reachable(API_PORT) {
-        log_line("port 8765 already reachable; using the existing local API");
-        return Ok(None); // user already runs a local API (e.g. pdftoall serve)
+fn start_backend(preferred_port: Option<u16>) -> Result<(Option<Child>, u16), String> {
+    let Some(port) = choose_backend_port(preferred_port)? else {
+        ACTIVE_API_PORT.store(DEFAULT_API_PORT, Ordering::Relaxed);
+        return Ok((None, DEFAULT_API_PORT));
+    };
+    ACTIVE_API_PORT.store(port, Ordering::Relaxed);
+    if port != DEFAULT_API_PORT {
+        log_line(&format!("using fallback local API port {port}"));
     }
-    let port = API_PORT.to_string();
+    let port = port.to_string();
     if let Some(pack) = engine_pack_dir() {
         let python = pack.join("python").join("python.exe");
         let mut command = Command::new(&python);
@@ -213,11 +297,12 @@ fn start_backend() -> Result<Option<Child>, String> {
         match command.spawn() {
             Ok(child) => {
                 log_line(&format!(
-                    "started engine-pack backend pid={} python={}",
+                    "started engine-pack backend pid={} port={} python={}",
                     child.id(),
+                    port,
                     python.display()
                 ));
-                return Ok(Some(child));
+                return Ok((Some(child), port.parse().unwrap_or(DEFAULT_API_PORT)));
             }
             Err(err) => {
                 log_line(&format!(
@@ -260,8 +345,13 @@ fn start_backend() -> Result<Option<Child>, String> {
     hide_window(&mut command);
     match command.spawn() {
         Ok(child) => {
-            log_line(&format!("started native sidecar pid={} path={}", child.id(), path.display()));
-            Ok(Some(child))
+            log_line(&format!(
+                "started native sidecar pid={} port={} path={}",
+                child.id(),
+                port,
+                path.display()
+            ));
+            Ok((Some(child), port.parse().unwrap_or(DEFAULT_API_PORT)))
         }
         Err(err) => {
             let message = format!("cannot start {}: {err}", path.display());
@@ -296,18 +386,19 @@ fn stop_backend(state: &BackendProcess) {
 
 fn restart_backend(app: &AppHandle) {
     let state = app.state::<BackendProcess>();
+    let preferred = active_api_port();
     stop_backend(&state);
     for _ in 0..30 {
-        if !api_reachable(API_PORT) {
+        if !api_reachable(preferred) {
             break;
         }
         thread::sleep(Duration::from_millis(100));
     }
-    if api_reachable(API_PORT) {
+    if api_reachable(preferred) {
         return; // an external API keeps the port; do not touch it
     }
-    let (child, error) = match start_backend() {
-        Ok(child) => (child, None),
+    let (child, error) = match start_backend(Some(preferred)) {
+        Ok((child, _port)) => (child, None),
         Err(err) => {
             log_line(&format!("backend restart failed: {err}"));
             (None, Some(err))
@@ -409,8 +500,9 @@ fn install_engine_pack_blocking(app: &AppHandle) -> Result<EnginePackStatus, Str
     if engine_pack_dir().is_some() {
         let state = app.state::<BackendProcess>();
         stop_backend(&state);
+        let port = active_api_port();
         for _ in 0..30 {
-            if !api_reachable(API_PORT) {
+            if !api_reachable(port) {
                 break;
             }
             thread::sleep(Duration::from_millis(100));
@@ -456,15 +548,18 @@ async fn install_engine_pack(app: AppHandle) -> Result<EnginePackStatus, String>
 fn remove_engine_pack_blocking(app: &AppHandle) -> Result<EnginePackStatus, String> {
     let root = engine_root().ok_or_else(|| "cannot locate app data directory".to_string())?;
     let state = app.state::<BackendProcess>();
+    let port = active_api_port();
     stop_backend(&state);
     for _ in 0..30 {
-        if !api_reachable(API_PORT) {
+        if !api_reachable(port) {
             break;
         }
         thread::sleep(Duration::from_millis(100));
     }
-    if api_reachable(API_PORT) {
-        return Err("port 8765 is used by an external API; stop it and retry".to_string());
+    if api_reachable(port) {
+        return Err(format!(
+            "port {port} is still used by an external API; stop it and retry"
+        ));
     }
     let pack = root.join("pack");
     if pack.exists() {
@@ -476,8 +571,8 @@ fn remove_engine_pack_blocking(app: &AppHandle) -> Result<EnginePackStatus, Stri
     for name in [".installing", ".old"] {
         let _ = fs::remove_dir_all(root.join(name));
     }
-    let (child, error) = match start_backend() {
-        Ok(child) => (child, None),
+    let (child, error) = match start_backend(Some(port)) {
+        Ok((child, _port)) => (child, None),
         Err(err) => {
             log_line(&format!("backend restart after pack removal failed: {err}"));
             (None, Some(err))
@@ -512,23 +607,29 @@ fn backend_status(state: tauri::State<BackendProcess>) -> BackendStatus {
         }
         stored_error = guard.error.clone();
     }
+    let port = active_api_port();
     let sidecar = find_sidecar().map(|path| path.to_string_lossy().to_string());
     let log_path = log_root().map(|path| path.join("api.log").to_string_lossy().to_string());
     BackendStatus {
-        ok: api_reachable(API_PORT),
-        port: API_PORT,
+        ok: api_reachable(port),
+        port,
         sidecar,
         error: stored_error,
         log_path,
     }
 }
 
+#[tauri::command]
+fn api_port() -> u16 {
+    active_api_port()
+}
+
 fn main() {
     log_line("starting PdfToAll desktop shell");
     let app = tauri::Builder::default()
         .setup(|app| {
-            let (child, error) = match start_backend() {
-                Ok(child) => (child, None),
+            let (child, error) = match start_backend(None) {
+                Ok((child, _port)) => (child, None),
                 Err(err) => {
                     log_line(&format!("initial backend start failed: {err}"));
                     (None, Some(err))
@@ -542,7 +643,8 @@ fn main() {
             engine_pack_status,
             install_engine_pack,
             remove_engine_pack,
-            backend_status
+            backend_status,
+            api_port
         ])
         .build(tauri::generate_context!())
         .expect("error while building PdfToAll desktop shell");

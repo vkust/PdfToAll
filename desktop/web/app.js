@@ -40,11 +40,18 @@ const state = {
   bootedAt: Date.now(),
   apiEverOnline: false,
   apiLastOnlineAt: 0,
+  apiCustom: false,
+  autoApiUrl: 'http://127.0.0.1:8765',
+  activeApiPort: 8765,
 };
 
 const stored = readSettings();
 const apiInput = $('api-url');
-apiInput.value = stored.apiUrl || 'http://127.0.0.1:8765';
+const storedApiUrl = String(stored.apiUrl || '').trim().replace(/\/+$/, '');
+state.apiCustom = stored.apiCustom === true
+  || (stored.apiCustom === undefined && Boolean(storedApiUrl) && storedApiUrl !== 'http://127.0.0.1:8765');
+state.autoApiUrl = 'http://127.0.0.1:8765';
+apiInput.value = state.apiCustom && storedApiUrl ? storedApiUrl : state.autoApiUrl;
 $('engine-select').value = stored.engine || 'auto';
 for (const fmt of FORMATS) {
   const box = $(`fmt-${fmt}`);
@@ -64,8 +71,27 @@ function readSettings() {
 
 function saveSettings() {
   const formats = Object.fromEntries(FORMATS.map((fmt) => [fmt, $(`fmt-${fmt}`).checked]));
-  const settings = { apiUrl: apiInput.value.trim().replace(/\/+$/, ''), engine: $('engine-select').value, formats };
+  const value = apiInput.value.trim().replace(/\/+$/, '');
+  const custom = Boolean(value) && value !== state.autoApiUrl;
+  state.apiCustom = custom;
+  const settings = { apiUrl: value, apiCustom: custom, engine: $('engine-select').value, formats };
   try { localStorage.setItem('pdftoall.settings', JSON.stringify(settings)); } catch { /* ignore */ }
+}
+
+async function refreshAutoApiUrl() {
+  const invoke = tauriInvoke();
+  if (!invoke) return;
+  try {
+    const port = await invoke('api_port');
+    if (!Number.isInteger(port) || port <= 0) return;
+    const previous = state.autoApiUrl;
+    state.activeApiPort = port;
+    state.autoApiUrl = `http://127.0.0.1:${port}`;
+    const current = apiInput.value.trim().replace(/\/+$/, '');
+    if (!state.apiCustom && (!current || current === previous || current === 'http://127.0.0.1:8765')) {
+      apiInput.value = state.autoApiUrl;
+    }
+  } catch { /* browser mode without Tauri */ }
 }
 
 function apiUrl() {
@@ -180,6 +206,7 @@ async function removeEnginePack() {
     const deadline = Date.now() + 60000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      await refreshAutoApiUrl();
       await checkHealth(true);
       if (state.apiOnline && !state.engines?.docling && !state.engines?.marker) break;
     }
@@ -221,6 +248,7 @@ async function installEnginePack() {
     const deadline = Date.now() + 90000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      await refreshAutoApiUrl();
       await checkHealth(true);
       if (state.apiOnline && (state.engines?.docling || state.engines?.marker)) break;
     }
@@ -319,7 +347,8 @@ async function checkHealth(silent = false) {
     $('api-status').className = 'api-pill api-offline';
     $('api-status-text').textContent = 'API недоступен';
     $('api-status').title = String(error);
-    let hint = 'Запустите сервис: pdftoall serve --port 8765 (или uvicorn pdftoall.api:app --port 8765)';
+    const portForHint = state.activeApiPort || 8765;
+    let hint = `Запустите сервис: pdftoall serve --port ${portForHint} (или uvicorn pdftoall.api:app --port ${portForHint})`;
     try {
       const invoke = tauriInvoke();
       if (invoke) {
@@ -1190,7 +1219,12 @@ window.addEventListener('beforeunload', () => {
 
 /* ------------------------------------------------------------------ boot */
 
-renderAll();
-initEnginePack();
-checkHealth(true);
-scheduleHealth();
+async function boot() {
+  await refreshAutoApiUrl();
+  renderAll();
+  initEnginePack();
+  checkHealth(true);
+  scheduleHealth();
+}
+
+boot();

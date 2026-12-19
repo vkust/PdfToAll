@@ -12,7 +12,7 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.23 — DOCX по умолчанию собирается в точной вёрстке по координатам PDF (абсолютно
+**Статус:** v0.1.24 — DOCX по умолчанию собирается в точной вёрстке по координатам PDF (абсолютно
 позиционированные редактируемые текстовые поля, плавающие таблицы с геометрией/заливками/границами,
 привязанные картинки и фоновый слой векторной графики; шрифты/кегли/цвета из native и из текстового
 слоя цифровых PDF для docling/marker); потоковый режим остаётся через `--docx-mode flow`. Native-конвейер
@@ -24,7 +24,9 @@ API — фоновые задания с прогрессом и отменой.
 режим, предпросмотр PDF/DOCX/XLSX/PPTX (для layout-DOCX — собственный офлайн-рендерер), установщики NSIS
 и MSI; API-sidecar входит в установщик и запускается/останавливается приложением автоматически. При первом
 запуске статус показывает «Запускаем локальный API…» (без ложной ошибки), а диагностика sidecar пишется в
-`%LOCALAPPDATA%\PdfToAll\logs\api.log` / `api-server.log`. В пакетах лежат `THIRD_PARTY_LICENSES.txt` и `LICENSE`,
+`%LOCALAPPDATA%\PdfToAll\logs\api.log` / `api-server.log`; если порт 8765 занят другим приложением, локальный
+API автоматически выбирает свободный порт 8766–8799, интерфейс подхватывает его. В пакетах лежат
+`THIRD_PARTY_LICENSES.txt` и `LICENSE`,
 версия берётся из одного источника (`packaging/version.py`).
 
 ```bash
@@ -46,18 +48,18 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.23_amd64.deb
+sudo dpkg -i pdftoall_0.1.24_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.23-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.24-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.23-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.24-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.23-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
+Windows: распаковать `pdftoall-0.1.24-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
 (внутри `pdftoall.exe serve` для локального API и `THIRD_PARTY_LICENSES.txt`). Десктоп-оболочка: установщики
-`PdfToAll_0.1.23_x64-setup.exe` (NSIS) и `PdfToAll_0.1.23_x64_en-US.msi` — самодостаточные: API-sidecar
+`PdfToAll_0.1.24_x64-setup.exe` (NSIS) и `PdfToAll_0.1.24_x64_en-US.msi` — самодостаточные: API-sidecar
 (`pdftoall-api.exe`) входит в установщик и поднимается приложением, если порт 8765 свободен; внешний API
 (`pdftoall serve --port 8765` или `uvicorn pdftoall.api:app --port 8765`) тоже поддерживается.
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),

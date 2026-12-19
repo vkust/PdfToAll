@@ -12,7 +12,7 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.23 — DOCX now defaults to layout-faithful output driven by PDF coordinates (absolutely
+**Status:** v0.1.24 — DOCX now defaults to layout-faithful output driven by PDF coordinates (absolutely
 positioned editable Word text boxes, floating tables with geometry/fills/borders, anchored pictures and a
 background vector-decoration layer; fonts/sizes/colours from native and from the PDF text layer for
 docling/marker on digital PDFs); the classic linear mode remains available via `--docx-mode flow`. The
@@ -24,7 +24,8 @@ in Windows/Linux builds); the API has background jobs with progress and cancella
 (`desktop/`): drag & drop, batch queue, PDF/DOCX/XLSX/PPTX preview (layout-DOCX uses a custom offline
 renderer), NSIS and MSI installers; the API sidecar is bundled and started/stopped automatically by the app.
 On first launch the status shows “Запускаем локальный API…” instead of a false error, and sidecar diagnostics
-are written to `%LOCALAPPDATA%\PdfToAll\logs\api.log` / `api-server.log`. Packages include
+are written to `%LOCALAPPDATA%\PdfToAll\logs\api.log` / `api-server.log`; if port 8765 is busy in another
+app, the local API automatically picks a free port 8766–8799 and the UI follows it. Packages include
 `THIRD_PARTY_LICENSES.txt` and `LICENSE`; the version comes from one source (`packaging/version.py`).
 
 ```bash
@@ -46,18 +47,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.23_amd64.deb
+sudo dpkg -i pdftoall_0.1.24_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.23-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.24-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.23-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.24-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.23-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.23_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.23_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
+Windows: unzip `pdftoall-0.1.24-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.24_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.24_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
 started by the app when port 8765 is free; an external API (`pdftoall serve --port 8765` or
 `uvicorn pdftoall.api:app --port 8765`) is also supported.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
