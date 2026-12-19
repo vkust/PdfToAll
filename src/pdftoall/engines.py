@@ -109,6 +109,20 @@ def _pdf_page_info(path: str) -> tuple[list[tuple[float, float]], str]:
 
 
 # ---------------------------------------------------------------- docling
+DEFAULT_OCR_LANGS = ("ru", "en")
+
+
+def ocr_languages() -> list[str]:
+    """OCR languages for docling/EasyOCR from `PDFTOALL_OCR_LANG` (comma-separated)."""
+    raw = os.environ.get("PDFTOALL_OCR_LANG", "")
+    langs: list[str] = []
+    for part in raw.split(","):
+        code = part.strip()
+        if code and code not in langs:
+            langs.append(code)
+    return langs or list(DEFAULT_OCR_LANGS)
+
+
 def _docling_bbox(box, page_height: float) -> tuple[float, float, float, float]:
     """docling provenance bboxes use a bottom-left origin; our model uses top-left."""
     if box is None:
@@ -254,8 +268,7 @@ def _docling_pipeline_options():
     opts.do_ocr = True
     opts.generate_picture_images = True
     opts.images_scale = 1.0
-    langs = [part.strip() for part in os.environ.get("PDFTOALL_OCR_LANG", "ru,en").split(",") if part.strip()]
-    langs = langs or ["ru", "en"]
+    langs = ocr_languages()
     if _module("easyocr"):
         from docling.datamodel.pipeline_options import EasyOcrOptions
 

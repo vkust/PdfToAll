@@ -13,12 +13,15 @@ Native извлекает богатые строки (runs/цвет/курси�
 `Page.background`; docling/marker на цифровых PDF обогащаются шрифтами/строками из текстового слоя, marker
 получает растровые картинки из цифрового PDF; PPTX получил построчное позиционирование/цвета/стили таблиц,
 XLSX — заливки/шрифты/выравнивание ячеек. Десктоп-предпросмотр layout-DOCX — собственный офлайн-рендерер
-`desktop/web/layout-preview.js` (docx-preview остаётся fallback для flow). Версия 0.1.23: при первом запуске
-UI показывает «Запускаем локальный API…» (25 с grace), sidecar логирует запуск/вывод в
-`%LOCALAPPDATA%\PdfToAll\logs\api.log`/`api-server.log`, команда `backend_status` отдаёт диагностику;
-engine pack 1.0.2 собирается и загружается в релиз workflow `.github/workflows/engine-pack.yml`
-(`packaging/warm_engine_pack_models.py`), URL остаётся `v0.1.22/pdftoall-engines-1.0.2-windows-x64.zip`.
-Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
+`desktop/web/layout-preview.js` (docx-preview остаётся fallback для flow). Версия 0.1.24: при занятом порту 8765
+(чужой процесс отвечает 404 на `/health`) Rust проверяет идентичность API через `/health` (`api_is_pdftoall`),
+выбирает свободный порт 8766–8799 (`api_port`), поднимает sidecar на нём, фронтенд следует за `api_port`
+(пользовательский URL сохранён как `apiCustom`); при первом запуске UI показывает «Запускаем локальный API…»
+(25 с grace), sidecar логирует запуск/вывод в `%LOCALAPPDATA%\PdfToAll\logs\api.log`/`api-server.log`, команда
+`backend_status` отдаёт диагностику; engine pack 1.0.2 собирается и загружается в релиз workflow
+`.github/workflows/engine-pack.yml` (`packaging/warm_engine_pack_models.py`), URL остаётся
+`v0.1.22/pdftoall-engines-1.0.2-windows-x64.zip`. Как устроено окружение на той машине — в разделе
+«Окружение на Windows-машине».
 
 До этого (18.12.2026): движки docling и marker проверены на реальных PDF; дефекты 1–11 исправлены; адаптеры
 docling/marker передают геометрию, уровни заголовков, списки и таблицы; добавлен `--engine auto`; API получил
@@ -34,11 +37,13 @@ Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-side
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.23`; релиз v0.1.23 опубликован с `.deb` (63 381 996 Б), `.rpm` (63 475 072 Б),
-`.tar.gz` (62 189 257 Б), windows `.zip` (46 923 695 Б), `PdfToAll_0.1.23_x64-setup.exe` (48 576 697 Б),
-`PdfToAll_0.1.23_x64_en-US.msi` (49 811 456 Б) и `SHA256SUMS.txt`. Релиз v0.1.22 (`.deb` 63 381 508 Б,
-`.rpm` 63 474 652 Б, `.tar.gz` 62 185 263 Б, windows zip 46 922 106 Б, NSIS 48 584 247 Б, MSI 49 815 552 Б)
-содержит **OCR engine pack 1.0.2** (`pdftoall-engines-1.0.2-windows-x64.zip`, 1 811 986 529 Б, SHA-256
+Текущая версия `0.1.24`; релиз v0.1.24 опубликован с `.deb` (63 383 680 Б), `.rpm` (63 474 953 Б),
+`.tar.gz` (62 195 764 Б), windows `.zip` (46 922 784 Б), `PdfToAll_0.1.24_x64-setup.exe` (48 594 097 Б),
+`PdfToAll_0.1.24_x64_en-US.msi` (49 831 936 Б) и `SHA256SUMS.txt`. Предыдущий релиз v0.1.23
+(`.deb` 63 381 996 Б, `.rpm` 63 475 072 Б, `.tar.gz` 62 189 259 Б, windows zip 46 923 695 Б, NSIS 48 576 697 Б,
+MSI 49 811 456 Б) остаётся в истории. Релиз v0.1.22 (`.deb` 63 381 508 Б, `.rpm` 63 474 652 Б, `.tar.gz` 62 185 263 Б,
+windows zip 46 922 106 Б, NSIS 48 584 247 Б, MSI 49 815 552 Б) содержит **OCR engine pack 1.0.2**
+(`pdftoall-engines-1.0.2-windows-x64.zip`, 1 811 986 529 Б, SHA-256
 `254c78a685c934cb54d38d5ab3c89dea7e699816b2592b9bd8c4fa08220e1e44`, собран GitHub Actions workflow
 `engine-pack.yml`). Релиз v0.1.21 — с engine pack 1.0.1; релизы v0.1.0–v0.1.20 остаются в истории. Engine pack
 v1.0.0 остаётся на релизе v0.1.19 для старых версий.
@@ -268,6 +273,11 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   started native sidecar pid/path) и `api-server.log`; `/convert` sample PDF → DOCX 40 557 Б / PPTX 34 413 Б /
   XLSX 7 278 Б (zip 72 400 Б); закрытие окна освободило 8765. v0.1.23 оставлен установленным (без pack,
   процессы закрыты); убрать — `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`.
+- **v0.1.24 (проверено 19.12.2026):** release workflow `50508368868` success: `.deb` 63 383 680 Б, `.rpm`
+  63 474 953 Б, `.tar.gz` 62 195 764 Б, windows zip 46 922 784 Б, NSIS 48 594 097 Б, MSI 49 831 936 Б;
+  `version.py --check --tag 0.1.24` прошёл; в Rust проверка занятого порта заменена на `/health`-идентификацию
+  `api_is_pdftoall`, автовыбор свободного порта 8766–8799 и `api_port` для фронтенда; локальная установка
+  v0.1.24 и сценарий с чужим процессом на 8765 на этой машине ещё не перепроверялись.
 - **v0.1.22 layout-DOCX (проверено запуском 19.12.2026):** DOCX→PDF через LibreOffice 26.8.3 headless
   (`%TEMP%\opencode\lo-extract\program\soffice.com`, профиль в temp) и сравнение с исходным PDF, отрендеренным
   pdfium при 1.5× (средняя абсолютная разница по каналам 0–255): `samples/quarterly-review.pdf` native —
@@ -322,7 +332,23 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   Векторная графика — `test_vector_chart_extracted_and_placed` (векторный bar/line chart из reportlab: 1 PNG
   ≥600×350, подписи внутри графика не дублируются в тексте, DOCX anchor в layout / inline в flow, PPTX picture,
   XLSX index) и `test_table_borders_are_not_vector_images` (рамки таблиц sample PDF не становятся картинками).
-- `.deb`: установка → `env -i` запуск → конвертация → `dpkg -r`; `.rpm`: payload распакован, бинарник работает
+- **OCR-качество (исследование 19.12.2026):** `docs/ocr_quality.md` + `tests/test_ocr_quality.py`
+  (11 быстрых тестов: метрики, `quality_gate`, пороги сохранённых корпусов, `ocr_languages`; 1 интеграционный
+  marker на синтетическом скане, ~6.8 с, проходит в dev-окружении и skip в slim CI); `run_public_benchmark.py`
+  получил `quality_gate()` и `--check`/`--min-f1`/`--min-order`/`--check-engines`; `engines.ocr_languages()`
+  парсит `PDFTOALL_OCR_LANG` (trim/дедуп/дефолт `ru,en`). Surya VLM 2.5 проверен через локальный
+  `llama-server` b13518 (`llama-b13518-bin-win-cpu-x64.zip`) + GGUF `surya-2.5-Q8_0.gguf`/`surya-2.5-mmproj.gguf`
+  (repo `datalab-to/surya-ocr-2.5-gguf`): без `--special` и при ctx 16384 парсер терял страницы/блоки
+  (dirty_udhr_ru 33 символа, scan_udhr_fr только стр. 1); с `--special --jinja --parallel 1 --ctx-size 32768
+  -ngl 0 --threads 12` полная страница dirty_udhr_ru — `finish_reason=stop`, 2810 токенов, 137.6 с, raw
+  F1 0.9706/order 0.9706 (с колонтитулом) против 0.9872/0.9850 у Indra за 3.9 с; Gettysburg F1 0.814
+  против 0.763 (187 с против 8.1 с, recall 0.70 — пропущен фрагмент). Автозапуск Surya по умолчанию берёт
+  `--parallel 8` и ctx ~98k (на 16 ГБ RAM рискованно) — задавать `SURYA_INFERENCE_PARALLEL=1`,
+  `SURYA_INFERENCE_CTX_SIZE=32768`, `LLAMA_CPP_NGL=0`, `LLAMA_CPP_SPECIAL=true`. Вывод: Indra — основной
+  CPU-OCR для сканов, Surya VLM — опционально для GPU/рукописи/таблиц; GGUF ~0.8 ГБ не влезает в engine pack
+  1.0.2 (1.81 ГБ при лимите GitHub 2 ГиБ). Временные файлы `%TEMP%\opencode\surya-vlm` (~0.9 ГБ) удалены
+  после эксперимента (при необходимости перекачать).
+- **`.deb`: установка → `env -i` запуск → конвертация → `dpkg -r`**; `.rpm`: payload распакован, бинарник работает
 - Windows: `.exe` собран локально (PyInstaller 6.22.3, 71,8 МБ в 717 файлах) и запущен на Windows 11 Pro.
   `--version`, `info`, `engines`, `convert` работают; все три файла открываются библиотеками с ожидаемым
   содержимым (2 таблицы, стили `Heading 1`/`Heading 2`, числа в XLSX). Настоящими Word/PowerPoint/Excel не открывали
@@ -1128,9 +1154,20 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     релиз v0.1.23 опубликован (`e073eed`, workflow `50504951797`), NSIS `0.1.23` установлен и проверен на этой
     машине (холодный старт: «Запускаем…» → «API на связи · 0.1.23» за 3.5 с, логи созданы, конвертация
     DOCX/PPTX/XLSX OK); engine pack остаётся 1.0.2 с релиза v0.1.22.
-24. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+24. **[сделано]** v0.1.24: автовыбор свободного порта API при занятом 8765 (проверка `/health` на
+    идентичность `api_is_pdftoall`, порты 8766–8799, `api_port` во фронтенде, `apiCustom` для ручного URL);
+    релиз опубликован (`09bbee7`, workflow `50508368868`, ассеты `.deb`/`.rpm`/`.tar.gz`/zip/NSIS/MSI);
+    локальная установка v0.1.24 и сценарий с чужим процессом на 8765 на этой машине не перепроверялись.
+25. **[сделано частично]** OCR-качество: исследование и замеры в `docs/ocr_quality.md` (разбор ошибок
+    docling/marker по всем корпусам, Surya VLM 2.5 через llama.cpp: `--special`/ctx ≥ 24k обязательны,
+    на CPU 20–35x медленнее Indra и без выигрыша на деградированных сканах, +0.05 F1 на рукописи);
+    добавлены `engines.ocr_languages()`, `quality_gate()`/`--check` в `benchmarks/run_public_benchmark.py`,
+    `tests/test_ocr_quality.py` (11 быстрых + 1 интеграционный marker); итог: Indra остаётся основным
+    CPU-OCR, docling — только fallback для многоколоночных цифровых PDF. Следующие шаги по желанию —
+    Surya VLM на GPU/vLLM, предобработка сканов, автоязык docling, отдельный asset модели.
+26. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине; при желании — поворот вертикального текста в layout-DOCX и дальнейшее
-    улучшение docling/marker на формах/сканах, авто-выбор порта при занятом 8765.
+    улучшение docling/marker на формах/сканах.
 
 ## Как передать мне работу обратно
 

@@ -176,6 +176,9 @@ Requirements (Rust, WebView2, running API) are in `desktop/README.md`.
 - `docs/ocr_benchmark.md` — OCR quality on derived UDHR scans in four languages (en/ru/fr/es):
   `benchmarks/ocr_corpus.json`, per-document OCR language (`ocr_lang` → `PDFTOALL_OCR_LANG` for docling),
   native/docling/marker comparison by text F1 and word order.
+- `docs/ocr_quality.md` — OCR quality investigation: error analysis for docling/marker across all corpora,
+  benchmark `--check`/`quality_gate`, `tests/test_ocr_quality.py`, and the forward plan (Surya VLM, OCR
+  languages, preprocessing, model packaging).
 - `docs/dirty_scan_benchmark.md` — OCR on degraded UDHR scans (skew, blur, noise, JPEG artifacts):
   `benchmarks/dirty_corpus.json` and `degrade` options in `fetch_public_corpus.py`.
 - `docs/libreoffice_benchmark.md` — native vs LibreOffice comparison on the public corpus:

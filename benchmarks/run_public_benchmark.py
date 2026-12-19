@@ -543,6 +543,44 @@ def to_markdown(data: dict, title: str = "Бенчмарк на публично
     return "\n".join(lines)
 
 
+def quality_gate(
+    data: dict,
+    *,
+    min_f1: float | None = None,
+    min_order: float | None = None,
+    engines: list[str] | None = None,
+) -> list[str]:
+    """Return human-readable quality issues for a benchmark result dict.
+
+    Checks auto-routing against each manifest document's expected engine,
+    engine errors, and (when thresholds are given) per-document OCR text F1 /
+    order for the selected engines. An empty list means the run passed.
+    """
+    issues: list[str] = []
+    routing = data.get("auto_routing") or {}
+    for doc_id, info in (routing.get("items") or {}).items():
+        expected = info.get("expected_engine")
+        actual = info.get("auto_choice")
+        if expected and actual != expected:
+            issues.append(f"auto routed '{doc_id}' to {actual}, expected {expected}")
+    selected = set(engines) if engines else None
+    for engine, per_doc in (data.get("results") or {}).items():
+        if selected is not None and engine not in selected:
+            continue
+        for doc_id, item in (per_doc or {}).items():
+            if "error" in item:
+                issues.append(f"{engine} failed on '{doc_id}': {item['error']}")
+            if min_f1 is not None and "ocr_text_f1" in item and item["ocr_text_f1"] < min_f1:
+                issues.append(
+                    f"{engine} '{doc_id}': OCR text F1 {item['ocr_text_f1']:.3f} < {min_f1:.3f}"
+                )
+            if min_order is not None and "ocr_order" in item and item["ocr_order"] < min_order:
+                issues.append(
+                    f"{engine} '{doc_id}': OCR order {item['ocr_order']:.3f} < {min_order:.3f}"
+                )
+    return issues
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", default=str(MANIFEST))
@@ -554,6 +592,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--title", default="Бенчмарк на публичном корпусе PDF")
     parser.add_argument("--markdown", default=str(ROOT / "docs" / "public_benchmark.md"))
     parser.add_argument("--json", default=str(ROOT / "benchmarks" / "public_results.json"))
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="exit 1 when auto-routing mismatches, engines fail, or OCR quality is below thresholds",
+    )
+    parser.add_argument("--min-f1", type=float, default=0.90, help="minimum OCR text F1 with --check")
+    parser.add_argument("--min-order", type=float, default=0.90, help="minimum OCR order with --check")
+    parser.add_argument(
+        "--check-engines",
+        default="marker",
+        help="comma-separated engines whose OCR thresholds are enforced by --check",
+    )
     args = parser.parse_args(argv)
     engines = [item.strip() for item in args.engines.split(",") if item.strip()]
     ids = [item.strip() for item in args.ids.split(",") if item.strip()] or None
@@ -571,6 +621,18 @@ def main(argv: list[str] | None = None) -> int:
     Path(args.json).parent.mkdir(parents=True, exist_ok=True)
     Path(args.json).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     print(markdown)
+    if args.check:
+        check_engines = [item.strip() for item in args.check_engines.split(",") if item.strip()]
+        issues = quality_gate(
+            data,
+            min_f1=args.min_f1,
+            min_order=args.min_order,
+            engines=check_engines,
+        )
+        if issues:
+            for issue in issues:
+                print(f"QUALITY: {issue}", file=sys.stderr)
+            return 1
     return 0
 
 

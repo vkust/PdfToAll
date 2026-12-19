@@ -177,6 +177,9 @@ npm run build     # NSIS + MSI в desktop/src-tauri/target/release/bundle/
 - `docs/ocr_benchmark.md` — OCR-качество на производных сканах UDHR четырёх языков (en/ru/fr/es):
   `benchmarks/ocr_corpus.json`, язык OCR задаётся у документа (`ocr_lang` → `PDFTOALL_OCR_LANG` для docling),
   сравнение native/docling/marker по text F1 и порядку слов.
+- `docs/ocr_quality.md` — исследование качества распознавания: разбор ошибок docling/marker по всем корпусам,
+  `--check`/`quality_gate` в бенчмарке, тесты `tests/test_ocr_quality.py` и направление развития (Surya VLM,
+  языки OCR, предобработка, пакет моделей).
 - `docs/dirty_scan_benchmark.md` — OCR на деградированных сканах UDHR (наклон, размытие, шум, JPEG-артефакты):
   `benchmarks/dirty_corpus.json` и параметр `degrade` в `fetch_public_corpus.py`, сравнение тех же движков.
 - `docs/libreoffice_benchmark.md` — сравнение native и LibreOffice на публичном корпусе:
