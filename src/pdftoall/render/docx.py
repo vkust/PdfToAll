@@ -1,10 +1,14 @@
 """DOCX renderer: Document model -> .docx (python-docx, MIT).
 
-The DOCX stays editable and flow-based (paragraphs, headings, bullets, real
-tables), but keeps as much page geometry from the PDF model as Word allows:
-page size/orientation and margins follow the source, runs keep PDF font/size/
-weight when known, and blocks/images/tables use bbox-derived alignment and
-proportional sizes instead of always full-width/centered defaults.
+Two modes:
+  * layout (default) — page-by-page absolute geometry: positioned VML text
+    boxes with real styled Word paragraphs/runs, floating tables (`w:tblpPr`)
+    with cell widths/heights/fills/borders, anchored DrawingML pictures and a
+    vector-only decoration layer behind content. This is the fidelity mode.
+  * flow — classic linear editable stream of Word styles/paragraphs/tables
+    whose page size/margins/fonts/alignment are derived from the PDF.
+
+Both keep the document editable in Word/LibreOffice.
 """
 
 from __future__ import annotations
@@ -124,7 +128,24 @@ def _configure_page(section, page_w: float, page_h: float, margins: tuple[float,
     section.bottom_margin = Pt(bottom)
 
 
-def render_docx(doc: Document, out_path: str) -> str:
+def render_docx(doc: Document, out_path: str, mode: str = "layout") -> str:
+    """Render DOCX.
+
+    mode="layout" (default) reproduces each PDF page with absolute geometry
+    (positioned text boxes, floating tables, anchored images). mode="flow"
+    produces the classic linear editable stream of paragraphs/headings/lists.
+    """
+    mode = (mode or "layout").lower()
+    if mode not in ("layout", "flow"):
+        raise ValueError(f"unknown DOCX layout mode '{mode}'; supported: layout, flow")
+    if mode == "layout":
+        from .docx_layout import render_layout_docx
+
+        return render_layout_docx(doc, out_path)
+    return _render_flow_docx(doc, out_path)
+
+
+def _render_flow_docx(doc: Document, out_path: str) -> str:
     d = DocxDocument()
     body_size, default_font = _body_style(doc)
     page_w, page_h, left, right, top, bottom = _page_layout(doc)

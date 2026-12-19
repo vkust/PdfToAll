@@ -107,12 +107,14 @@ def convert(
     stem: str | None = None,
     progress: ProgressCallback | None = None,
     cancel: CancelCheck | None = None,
+    docx_mode: str = "layout",
 ) -> dict[str, str]:
     """PDF -> {format: output_path}. Returns only formats actually produced.
 
     `progress(fraction, stage)` is called between phases (0..1); `cancel()` is
     polled before/after parsing and around every renderer, so CLI batch and API
-    jobs can stop without producing partial results.
+    jobs can stop without producing partial results. `docx_mode` is "layout"
+    (default: absolute PDF geometry) or "flow" (linear editable Word paragraphs).
     """
     fmt_list = tuple(fmt.lower().strip(".") for fmt in formats)
     if not fmt_list:
@@ -120,6 +122,9 @@ def convert(
     for fmt in fmt_list:
         if fmt not in RENDERERS:
             raise ValueError(f"unsupported target '{fmt}'; supported: {', '.join(SUPPORTED)}")
+    docx_mode = (docx_mode or "layout").strip().lower()
+    if docx_mode not in ("layout", "flow"):
+        raise ValueError(f"unknown DOCX layout mode '{docx_mode}'; supported: layout, flow")
     _check_cancel(cancel)
     _report(progress, 0.0, "parse")
     doc = parse(src, engine=engine)
@@ -134,7 +139,10 @@ def convert(
         _check_cancel(cancel)
         _report(progress, 0.4 + 0.6 * index / total, f"render {fmt}")
         path = os.path.join(out_dir, f"{stem}.{fmt}")
-        RENDERERS[fmt](doc, path)
+        if fmt == "docx":
+            render_docx(doc, path, mode=docx_mode)
+        else:
+            RENDERERS[fmt](doc, path)
         results[fmt] = path
         _check_cancel(cancel)
         _report(progress, 0.4 + 0.6 * (index + 1) / total, f"rendered {fmt}")

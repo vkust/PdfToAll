@@ -42,6 +42,7 @@ class Job:
     engine: str
     libreoffice: bool
     work_dir: str
+    docx_mode: str = "layout"
     status: JobStatus = "queued"
     progress: float = 0.0
     stage: str = "queued"
@@ -64,6 +65,7 @@ class Job:
             "formats": list(self.formats),
             "engine": self.engine,
             "libreoffice": self.libreoffice,
+            "docx_mode": self.docx_mode,
             "error": self.error,
             "result_ready": ready,
             "download_url": f"/jobs/{self.id}/result" if ready else None,
@@ -99,6 +101,7 @@ class JobManager:
         formats: tuple[str, ...],
         engine: str = "native",
         libreoffice: bool = False,
+        docx_mode: str = "layout",
     ) -> dict[str, Any]:
         if not uploads:
             raise ValueError("no files uploaded")
@@ -108,6 +111,9 @@ class JobManager:
         bad = [fmt for fmt in fmt_list if fmt not in SUPPORTED]
         if bad:
             raise ValueError(f"unsupported formats: {bad}; supported: {list(SUPPORTED)}")
+        mode = (docx_mode or "layout").strip().lower()
+        if mode not in ("layout", "flow"):
+            raise ValueError(f"unknown DOCX layout mode '{mode}'; supported: layout, flow")
 
         job_id = uuid.uuid4().hex[:12]
         work_dir = tempfile.mkdtemp(prefix=f"pdftoall-job-{job_id}-")
@@ -136,10 +142,11 @@ class JobManager:
                 engine=engine,
                 libreoffice=libreoffice,
                 work_dir=work_dir,
+                docx_mode=mode,
             )
             thread = threading.Thread(
                 target=self._run,
-                args=(job, inputs, fmt_list, engine, libreoffice),
+                args=(job, inputs, fmt_list, engine, libreoffice, mode),
                 name=f"pdftoall-job-{job_id}",
                 daemon=True,
             )
@@ -166,6 +173,7 @@ class JobManager:
         formats: tuple[str, ...],
         engine: str,
         libreoffice: bool,
+        docx_mode: str = "layout",
     ) -> None:
         try:
             self._update(job, status="running", stage="starting", progress=0.0)
@@ -186,14 +194,16 @@ class JobManager:
                 if libreoffice:
                     produced = self._convert_libreoffice(path, out_dir, formats, on_progress, job.cancel_event.is_set)
                 else:
-                    produced = self._converter(
-                        path,
-                        out_dir,
-                        formats,
-                        engine=engine,
-                        progress=on_progress,
-                        cancel=job.cancel_event.is_set,
-                    )
+                    convert_kwargs: dict[str, Any] = {
+                        "engine": engine,
+                        "progress": on_progress,
+                        "cancel": job.cancel_event.is_set,
+                    }
+                    # Keep old test/third-party converters without docx_mode working
+                    # for the default layout mode (convert() defaults to layout too).
+                    if docx_mode != "layout":
+                        convert_kwargs["docx_mode"] = docx_mode
+                    produced = self._converter(path, out_dir, formats, **convert_kwargs)
                 if job.cancel_event.is_set():
                     raise ConversionCancelled()
                 outputs.extend(produced.values())

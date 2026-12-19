@@ -4,27 +4,25 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
-Обновлено 18.12.2026 на Windows-машине: движки docling и marker проверены на реальных PDF; дефекты 1–11
-исправлены (раздел «Дефекты: все исправлены»); адаптеры docling/marker передают геометрию, уровни
-заголовков, списки и таблицы; добавлен `--engine auto` с проверенной на бенчмарке логикой (native / docling для
-2 и 3+ колонок / marker для сканов); API получил фоновые задания с прогрессом/отменой и очистку temp, CLI —
-пакетный режим и `serve`; добавлена десктоп-оболочка Tauri 2 в `desktop/` (drag&drop, пакетный режим,
-предпросмотр PDF/DOCX/XLSX/PPTX, сохранение через нативный диалог, NSIS + MSI); добавлены
-`packaging/version.py` (единый источник версии), `packaging/collect_licenses.py` (лицензии внутри пакетов),
-`benchmarks/` (корпус, раннер, `docs/benchmark.md`); добавлено извлечение растровых изображений (native и
-docling → DOCX/PPTX); API-sidecar `pdftoall-api.exe` встроен в Tauri-установщик и запускается/останавливается
-приложением; добавлены публичный корпус PDF (`benchmarks/public_corpus.json`, загрузчик, `docs/public_benchmark.md`),
-OCR-корпус сканов 4 языков (`benchmarks/ocr_corpus.json`, `docs/ocr_benchmark.md`), детектор колонок по
-вертикальным разрывам, извлечение векторной графики в native (кластеры путей → PNG в DOCX/PPTX) и деградированные
-сканы 4 языков (`benchmarks/dirty_corpus.json`, `docs/dirty_scan_benchmark.md`), сравнение с LibreOffice и Stirling-PDF
-на публичном корпусе (`docs/libreoffice_benchmark.md`, `docs/stirling_benchmark.md`), прямой
-`soffice --headless --infilter` fallback в мосте, реальные публичные сканы Wikimedia Commons
-(`benchmarks/real_scan_corpus.json`, `docs/real_scan_benchmark.md`), «камерные» сканы с перспективой/тенями
-(`benchmarks/camera_corpus.json`, `docs/camera_scan_benchmark.md`) и рукописный Gettysburg Address с эталонной
-транскрипцией (`benchmarks/handwriting_corpus.json`, `docs/handwriting_benchmark.md`); добавлен загружаемый
-OCR engine pack (docling + marker + модели, установка из десктоп-приложения, удаление из UI и при NSIS-uninstall),
-улучшена точность DOCX (размер/поля страницы из PDF, шрифты/кегль native, выравнивание и размеры картинок/таблиц
-по bbox); версия 0.1.21. Как устроено окружение на той машине — в разделе «Окружение на Windows-машине».
+Обновлено 19.12.2026 на Windows-машине: DOCX по умолчанию собирается в **точном layout-режиме** по
+координатам PDF (VML-текстовые поля с реальными абзацами/запусками Word, плавающие таблицы `w:tblpPr` с
+сеткой/заливками/границами, привязанные DrawingML-картинки, фоновый векторный слой линий/плашек,
+колонтитулы/номера страниц на местах); потоковый режим остался через `--docx-mode flow`/`docx_mode=flow`.
+Native извлекает богатые строки (runs/цвет/курсив/жирность), геометрию/стили/объединения таблиц, разбивает
+строки по горизонтальным разрывам, хранит колонтитулы в `Page.furniture`, рендерит векторные формы в
+`Page.background`; docling/marker на цифровых PDF обогащаются шрифтами/строками из текстового слоя, marker
+получает растровые картинки из цифрового PDF; PPTX получил построчное позиционирование/цвета/стили таблиц,
+XLSX — заливки/шрифты/выравнивание ячеек. Десктоп-предпросмотр layout-DOCX — собственный офлайн-рендерер
+`desktop/web/layout-preview.js` (docx-preview остаётся fallback для flow). Версия 0.1.22. Как устроено окружение
+на той машине — в разделе «Окружение на Windows-машине».
+
+До этого (18.12.2026): движки docling и marker проверены на реальных PDF; дефекты 1–11 исправлены; адаптеры
+docling/marker передают геометрию, уровни заголовков, списки и таблицы; добавлен `--engine auto`; API получил
+фоновые задания с прогрессом/отменой; CLI — пакетный режим и `serve`; добавлена десктоп-оболочка Tauri 2
+(`desktop/`, предпросмотр, сохранение через нативный диалог, NSIS + MSI); добавлены `packaging/version.py`,
+`packaging/collect_licenses.py`, бенчмарки и корпуса (публичный, OCR, грязные/камерные сканы, рукописный
+Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-sidecar встроен в Tauri; engine pack
+(docling + marker + модели) ставится/удаляется из приложения и чистится NSIS-uninstaller'ом.
 
 ## Что это за проект
 
@@ -32,10 +30,11 @@ OCR engine pack (docling + marker + модели, установка из дес
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.21`; релиз v0.1.21 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ),
-windows `.zip` (~46,9 МБ), `PdfToAll_0.1.21_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.21_x64_en-US.msi`
-(~49,8 МБ), `SHA256SUMS.txt` и `pdftoall-engines-1.0.1-windows-x64.zip` (~1,26 ГБ, OCR engine pack 1.0.1);
-релизы v0.1.0–v0.1.20 остаются в истории. Engine pack v1.0.0 остаётся на релизе v0.1.19 для старых версий.
+Текущая версия `0.1.22`; релиз v0.1.22 готовится к публикации (layout-DOCX + engine pack 1.0.2). Релиз
+v0.1.21 опубликован с `.deb` (~63,3 МБ), `.rpm` (~63,4 МБ), `.tar.gz` (~62,1 МБ), windows `.zip` (~46,9 МБ),
+`PdfToAll_0.1.21_x64-setup.exe` (~48,5 МБ с API-sidecar), `PdfToAll_0.1.21_x64_en-US.msi` (~49,8 МБ),
+`SHA256SUMS.txt` и `pdftoall-engines-1.0.1-windows-x64.zip` (~1,26 ГБ, OCR engine pack 1.0.1); релизы
+v0.1.0–v0.1.20 остаются в истории. Engine pack v1.0.0 остаётся на релизе v0.1.19 для старых версий.
 
 ## Как устроено (и почему именно так)
 
@@ -44,33 +43,85 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
         native | docling | marker
 ```
 
-- `model.py` — контракт продукта (`Document/Page/Block/Table/ImageAsset`; `Block.image` для картинок,
-  `Block.font_name` — очищенное имя PDF-шрифта из native для DOCX). Любой движок, возвращающий `Document`,
-  автоматически получает все три рендерера; любой новый рендерер работает со всеми движками. Не ломай эту границу:
-  специфика формата — в `render/`, специфика движка — в адаптере `engines.py`.
-- `render/docx.py: _page_layout` — поля страницы:
-  - `content_w/h` из первой страницы; `page_w/page_h` первой страницы; новые секции (WD_SECTION.NEW_PAGE), если
-    размеры следующих страниц отличаются >2pt, иначе page break; mixed page sizes supported at section level;
-  - page size/orientation/margins from `_page_layout()`; global clamp; full-page images excluded from margin calc.
-  - Tests: `test_docx_page_setup_fonts_alignment_and_sizes` (A4, margins, Normal 10pt Arial, Heading1 20pt Times,
-    body left, image center 201×100pt, table center 150pt columns), `test_docx_native_font_names_extracted`;
-  - native `ingest.py` extracts `_clean_font_name` (TimesNewRomanPSMT→Times New Roman, Helvetica/ArialMT→Arial,
-    Calibri/Cambria/Georgia/Verdana/Courier) into `_Line.font_name` → `Block.font_name`; docling/marker blocks leave it
-    empty (fallback Calibri) because their model doesn't expose PDF fonts.
-- `render/docx.py` — редактируемый потоковый DOCX с сохранением геометрии, насколько позволяет Word:
-  размер/ориентация страницы и поля из bbox контента PDF (clamp 18–126/110pt), `Normal`/heading-стили с цветом
-  black, `Heading 1..4`/`List Bullet`/`List Number`, шрифт/кегль/жирность из `Block.font_name/font_size/bold`
-  (native; для docling/marker шрифт по умолчанию), выравнивание left/center/right по bbox, картинки сохраняют
-  пропорции и масштабируются под контентную область (не всегда центр), таблицы получают ширину/колонки по bbox
-  и `Table Grid`. Абсолютные координаты и многоколоночная вёрстка не сохраняются — это поток, не text boxes.
+- `model.py` — контракт продукта (`Document/Page/Block/Table/ImageAsset`, `TextRun/TextLine/TableCell`):
+  `Block.lines` (строки с bbox/runs/шрифтом/кеглем/цветом/italic/justify), `Block.font_name/color/italic/align`;
+  `Table.col_edges/row_edges/cells` (сетка с `TableCell`: bbox, rowspan/colspan, fill, color, font_name/size,
+  bold/italic, align, pad_left/right/top/bottom), `border_color/border_width`; `Page.furniture` (колонтитулы/
+  номера страниц, не входят в `Page.text`, рендерятся в layout) и `Page.background` (`ImageAsset` фонового
+  векторного слоя). Любой движок, возвращающий `Document`, автоматически получает все три рендерера; любой новый
+  рендерер работает со всеми движками. Не ломай эту границу: специфика формата — в `render/`, специфика движка — в
+  адаптере `engines.py`.
+- `render/docx.py` — диспетчер: `render_docx(doc, out, mode="layout")` (default) → `render/docx_layout.py`;
+  `mode="flow"` → `_render_flow_docx` (классический линейный DOCX: `Heading 1..4`, `List Bullet`/`List Number`,
+  `Table Grid`, шрифты/кегли/выравнивание по bbox, страница/поля из PDF; старые тесты `test_docx_flow_*`
+  проверяют этот режим). `convert(docx_mode=...)`, CLI `--docx-mode layout|flow`, API-формы `docx_mode`,
+  `JobManager` снапшот/задание содержат `docx_mode`; для совместимости старых fake-конвертеров в `jobs.py`
+  `docx_mode` передаётся только если он не `layout`.
+- `render/docx_layout.py` — точная вёрстка:
+  - каждая страница — отдельная секция Word с точным размером/ориентацией и нулевыми полями; потоковая высота
+    anchor-абзаца 1pt + `w:sectPr`, поэтому число страниц совпадает с PDF;
+  - текст — VML `v:shape` (`#_x0000_t202`, `v:shape` с `shapetype` один раз) + `v:textbox inset=0` →
+    `w:txbxContent` с реальными `w:p`/`w:r`/`w:rPr` (rFonts/b/i/color/sz/u); позиция
+    `position:absolute;margin-left/top:...pt;...mso-position-*-relative:page;mso-wrap-style:none`, z-index;
+  - native-строки: отдельный `w:p` на строку PDF с `w:spacing line=... lineRule=exact` и `w:ind`/`w:jc`
+    (`justify` для не-последних строк с `right_indent` до исходного `line.x1+0.4pt`), ширина поля с запасом;
+    без строк (OCR) — один абзац, `estimate_font_size(text,width,height)` (высота строки 1.15*fs + 0.89*fs,
+    ширина с запасом 6 %, средний символ 0.5*fs), выравнивание center/right определяется для однострочных узких
+    блоков; `estimate_font_size` используется и в PPTX;
+  - таблицы — сырой `w:tbl` с `w:tblpPr` (`vertAnchor/horzAnchor=page`, `tblpX/Y` в twips, `tblOverlap=overlap`),
+    `w:tblW/tblLayout=fixed/tblGrid/gridCol`, `w:trHeight hRule=exact`, `w:tcW`, `w:gridSpan` + `w:vMerge`
+    (`restart`/продолжения), `w:shd` fill, `w:tcMar` (left/right под align; `pad_right` для right),
+    `w:vAlign=center`, `w:tblBorders` цвет/толщина из PDF, стилизованные runs; для не-native таблиц при наличии
+    `Page.background` границы отключаются (`nil`), т.к. оригинальные линии/заливки рисует фоновый слой; для
+    неизвестных таблиц без фона — серые границы 0.5pt;
+  - картинки — `run.add_picture` (inline) конвертируется в `wp:anchor` (`behindDoc=1`, `wrapNone`,
+    `positionH/V relativeFrom=page`, `posOffset` EMU, `extent` EMU, relativeHeight); фоновая графика
+    `Page.background` — отдельный anchor 0,0 размером страницы с наименьшим relativeHeight;
+  - колонтитулы `Page.furniture` рендерятся вместе с блоками; пустые/битые блоки пропускаются.
 - `ingest.py` — native-движок: pdfplumber → символы → строки → блоки + растровые изображения
   (`page.images` → `page.crop(bbox).to_image(...).original` → PNG в `ImageAsset`) + векторная графика
   (`_extract_vector_graphics`: кластеры `page.lines/rects/curves` с шагом слияния 24pt, ≥5 объектов, ≥24×12pt,
   есть rect/curve, без объектов внутри таблиц/растровых картинок, без полноcтраничных фонов и длинных правил;
   рендер `page.crop(...).to_image(resolution=150)`, символы внутри bbox графики исключаются из текстового слоя);
   полноcтраничное изображение при наличии текстового слоя (≥40 символов) пропускается, чтобы не дублировать
-  скан и текст. Маркеры списков в ZapfDingbats приходят как буквы `l`/`n`/`u` — их склеивает `_merge_markers`;
-  `_match_list_marker` понимает нумерованные списки; `_strip_furniture` убирает колонтитулы.
+  скан и текст. **v0.1.22:** `_line_from_chars`/`_lines_from_chars` группируют символы в runs (шрифт/кегль/
+  bold/italic/color `#RRGGBB`, `_color_hex` для gray/RGB/CMYK, `_clean_font_name`, `_is_bold_font`,
+  `_is_italic_font`), разбивают строку по горизонтальным разрывам > max(24pt, 3×кегля) (колонки, левый/правый
+  колонтитул, номер страницы); `_merge_markers` маппит ZapfDingbats `l/n/u/m/q` в `●/■/◆/□/❖` с исходным
+  кеглем (шрифт dingbat→Arial); `_blocks_from_lines` строит `Block.lines` (`TextLine`+`TextRun`), цвет/курсив/
+  `align` (`center`/`right`/`justify` по левым/правым краям строк); `_extract_table` берёт `col_edges`/
+  `row_edges`/спаны из `found.cells`, заливки из заполненных `page.rects`, цвета/шрифты/runs/выравнивание/
+  padding из `page.chars` ячейки, цвет/толщину границ из `lines/rects/curves`; `_extract_page_decorations`
+  рисует прозрачный PNG 200 dpi из линий/прямоугольников/кривых (fill/stroke, пропуск bbox картинок и
+  vector-графики, для native — таблицы не пропускаются); `_strip_furniture` возвращает `(cleaned, removed)`,
+  `parse_pdf` кладёт removed в `Page.furniture` как блоки `footer` (в `Page.text`/flow не попадают) и
+  `Page.background=decoration`; `attach_page_decorations` для docling/marker обогащает текстовые блоки из
+  текстового слоя PDF (строки/шрифты/кегли/цвета/justify, если есть chars — цифровой PDF), вешает фоновую
+  графику (пропуск bbox картинок); `attach_digital_images` для marker добавляет растровые картинки из
+  цифрового PDF (страницы с ≥40 chars, без дублей и без перекрытия таблиц).
+- `engines.py` — адаптеры docling/marker; в v0.1.22 после парса вызывают `attach_page_decorations` (и
+  `attach_digital_images` для marker); docling `page_header`/`page_footer` с текстом уходят в `Page.furniture`
+  (блоки не засоряются; `test_docling_builder_geometry_levels_lists_and_tables` по-прежнему ждёт отсутствие
+  `Confidential` в `page.blocks`). Для цифровых PDF блоки docling/marker получают реальные `lines` из PDF
+  (включая italic/justify), поэтому их layout-DOCX близок к native; для сканов `lines` пустые → работает
+  `estimate_font_size`.
+- `render/pptx.py` — геометрия 16:9 с единым масштабом; в v0.1.22: блоки с `Block.lines` рендерятся
+  построчно отдельными textbox'ами без wrap (runs/цвета/шрифты/кегли), для OCR-блоков кегль через
+  `estimate_font_size`; `Page.background` (и `furniture`) кладутся на слайд (фон первым); таблицы получают
+  ширины колонок/высоты строк из `col_edges`/`row_edges`, заливки/цвета/шрифты/выравнивание из `Table.cells`,
+  при фоновом слое/метаданных пустые ячейки без заливки, чтобы был виден оригинальный векторный слой.
+- `render/xlsx.py` — лист на таблицу + Index; в v0.1.22 стили ячеек (заливка/шрифт/цвет/кегль/жирность/
+  курсив/выравнивание) берутся из `Table.cells` native, для таблиц без метаданных шапка стилизуется как раньше.
+- `desktop/web/layout-preview.js` (новый, ES-модуль) — офлайн-рендерер layout-DOCX для десктоп-предпросмотра:
+  читает `word/document.xml` + `document.xml.rels` + `word/media/*` через JSZip/DOMParser, разбирает секции
+  страниц, `wp:anchor`-картинки (positionH/V/posOffset/extent/behindDoc), VML `v:shape`+`w:txbxContent`
+  (стили/кегли/цвета/отступы/выравнивание/justify), плавающие таблицы `w:tblpPr` (`tblpX/Y`, `tblGrid`,
+  `gridSpan`, `vMerge`, `shd`, `tcMar`, границы) и рисует абсолютно позиционированные HTML-страницы;
+  `app.js` сначала пробует `tryRenderLayoutDocx`, при false (flow-DOCX без VML/tblpPr/anchor) откатывается на
+  `docx-preview`; масштабирует `.lp-page` через zoom. CSS `.lp-*` в `desktop/web/styles.css`.
+- `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
+  модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
+  `ENGINE_PACK_VERSION=1.0.2`, `ENGINE_PACK_URL` → `v0.1.22/pdftoall-engines-1.0.2-windows-x64.zip`.
 - `convert.py` — фасад + путь через LibreOffice: `unoconvert --input-filter` (если установлен), иначе прямой
   `soffice --headless --infilter=... --convert-to ...` с временным профилем (`soffice_path()`: env
   `PDFTOALL_SOFFICE`, PATH или стандартные пути Windows; `--convert-to ext:filter` по-прежнему нельзя);
@@ -154,8 +205,8 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `python.exe -m pdftoall serve` с `HF_HOME=<pack>\models\huggingface`, `EASYOCR_MODULE_PATH=<pack>\models\easyocr`,
   `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` (иначе fallback на native sidecar); команды `engine_pack_status` и
   `install_engine_pack` (curl.exe скачивает ZIP, tar.exe распаковывает во временный `.installing`, атомарная замена
-  `pack`, `restart_backend`, события `engine-pack-progress`); URL — константа `ENGINE_PACK_URL` (asset v0.1.21,
-  версия 1.0.1), переопределяется `PDFTOALL_ENGINE_PACK_URL`; при обновлении поверх старого пакета `install_engine_pack`
+  `pack`, `restart_backend`, события `engine-pack-progress`); URL — константа `ENGINE_PACK_URL` (asset v0.1.22,
+  версия 1.0.2), переопределяется `PDFTOALL_ENGINE_PACK_URL`; при обновлении поверх старого пакета `install_engine_pack`
   сначала останавливает запущенный backend, затем меняет `pack`. Команда `remove_engine_pack` останавливает backend, удаляет
   `<root>\pack` и временные zip/staging, запускает backend заново (native sidecar); NSIS pre-uninstall hook
   `desktop/src-tauri/installer-hooks.nsh` (`NSIS_HOOK_PREUNINSTALL`) делает `RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`,
@@ -167,10 +218,26 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 
 ## Что проверено запуском
 
+- **v0.1.22 layout-DOCX (проверено запуском 19.12.2026):** DOCX→PDF через LibreOffice 26.8.3 headless
+  (`%TEMP%\opencode\lo-extract\program\soffice.com`, профиль в temp) и сравнение с исходным PDF, отрендеренным
+  pdfium при 1.5× (средняя абсолютная разница по каналам 0–255): `samples/quarterly-review.pdf` native —
+  стр. 1: 2.1, стр. 2: 0.45, стр. 3: 0.09 (шрифты/кегли/цвета/заливки/границы/таблицы/списки совпадают
+  визуально); `image.pdf`/`image-only.pdf` ~0.15 (картинка в bbox); `vector_chart.pdf` ~0.5; `un_udhr_ru.pdf`
+  native — визуально построчно совпадает (расхождение растеризации ~1 px), колонтитулы/номер страницы
+  сохранены, обоснованные строки совпадают; `two-column-spanning.pdf` docling — заголовок по центру, колонки/
+  переносы/italic подписи как в PDF; marker — diff 1.31 (теряет заголовок — ограничение модели);
+  `scan_udhr_ru.pdf` marker — блоки/строки на местах без наложений (кегль оценён, Arial, заголовок/колонтитулы
+  marker не отдаёт); `irs_w9.pdf` docling — все линии/плашки формы на месте, часть блоков docling/OCR имеет
+  погрешность (вертикальные подписи выглядят колонкой букв, `Part I`/`W-9` перекрываются); native W-9 —
+  текст в форме смешивается (native не предназначен для форм; auto выбирает docling). PPTX sample native:
+  после LO-рендера в 16:9 геометрия/шрифты/цвета/заливки/таблицы соответствуют (графическое сравнение
+  визуальное); XLSX sample native — A1 fill `1F2937`, Arial 9 bold white, data cells Arial 9, числовой формат
+  `#,##0.##`, right align. Десктоп-предпросмотр: `preview_layout_test.py` (Edge headless, локальный HTTP)
+  отрисовал layout-DOCX в 3 страницы, 13 textboxes, 2 таблицы, 2 изображения; визуально совпадает со страницей.
 - native-движок на тестовом PDF: 3 страницы, 2 таблицы, 939 символов, 4 слайда в PPTX, 6 заголовков в DOCX
-- 95 тестов: 94 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
+- 104 теста: 103 проходят + 1 skip (`test_libreoffice_fallback` без LibreOffice/`unoconvert`), ~14 с; тесты
   открывают полученные файлы и проверяют стили/таблицы/типы чисел, а не «файл создан». На Windows 11 и
-  Python 3.12.10 — 94 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
+  Python 3.12.10 — 103 passed, 1 skipped, `ruff` чистый (включая `packaging/` и `benchmarks/`). С
   `PDFTOALL_SOFFICE=<extracted>\program\soffice.com` `test_libreoffice_fallback` проходит реально (LibreOffice
   26.8.3), а mock-тест проверяет команду `--headless --infilter=writer_pdf_import --convert-to docx` и
   `PDFTOALL_SOFFICE`; mock-тест `stirling` проверяет multipart-поля `fileInput`/`outputFormat=docx`;
@@ -180,7 +247,17 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `tests/test_render_quality.py`, `tests/test_api.py`: числа в XLSX, масштаб/кегль/перенос таблиц PPTX,
   управляющие символы, TTF-кириллица, списки, колонтитулы, битые/запароленные PDF (CLI exit 2 без трейсбека,
   API 422), `python -m pdftoall`, CORS для Tauri origin'ов (и запрет чужого Origin), `pdftoall serve` через
-  monkeypatch `uvicorn.run`. Адаптеры без тяжёлых зависимостей — `tests/test_engines.py` (11 тестов): bbox
+  monkeypatch `uvicorn.run`. **v0.1.22 tests:** `test_docx_layout_page_setup_textboxes_floating_table`
+  (размер страницы/поля, VML-текстовые поля, координаты/шрифты/кегли/цвета runs, anchor картинки extent/
+  posOffset, `w:tblpPr`/`w:gridCol`/`w:shd`/границы/выравнивание), `test_docx_flow_page_setup_fonts_alignment_and_sizes`
+  (сохранение flow-режима), `test_estimate_font_size_for_ocr_blocks`,
+  `test_docx_layout_native_fidelity_and_flow_mode` (native sample: 3 секции, ≥10 textbox'ов, 2 плавающие
+  таблицы с twips-координатами/заливками, `●`-маркер, flow со стилями `Heading`/`List Bullet`),
+  `test_docx_layout_keeps_furniture_while_text_api_filters_it`, `test_native_lines_and_table_styles_extracted`
+  (runs/цвета/границы/edges/заливка/alignment/pad + `Page.background`), обновлённые image/vector/numbered/
+  control-char тесты (anchors в layout, inline_shapes в flow), `test_convert.py::test_docx_flow_mode_keeps_word_styles`,
+  `test_cli_docx_mode_flow_and_invalid`, `test_api.py::test_convert_docx_mode_layout_and_flow`,
+  `test_jobs_docx_mode_flow_snapshot_and_result`. Адаптеры без тяжёлых зависимостей — `tests/test_engines.py` (11 тестов): bbox
   docling с переворотом Y, уровни, списки, таблицы; marker HTML-таблицы/списки/bbox; `--engine auto`
   (включая `multi_column` → docling/marker/native и скан → marker/docling); CLI `-e auto` на цифровом PDF;
   `two_column_spanning_pdf` (полноширинный заголовок поверх двух колонок), `three_column_pdf`.
@@ -189,12 +266,12 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `tests/test_api.py` (cleanup temp после `/convert`, вызов вне event loop, `/jobs` flow и cancel);
   публичный корпус — `tests/test_public_benchmark.py` (манифесты public/ocr/dirty, smoke прогона с `--max-pages 1`,
   подмена `PDFTOALL_OCR_LANG` по `ocr_lang`, генерация деградированного скана с проверкой `scanned=True`).
-  Изображения — `tests/test_render_quality.py::test_image_extracted_and_placed` (PNG, bbox, DOCX inline_shape,
-  PPTX picture, XLSX index) и `test_image_only_scan_keeps_image_and_scanned_flag`; docling picture — fake-тест
-  в `tests/test_engines.py` + реальная проверка на image PDF (1 картинка 301×161 PNG).
+  Изображения — `tests/test_render_quality.py::test_image_extracted_and_placed` (PNG, bbox, DOCX `wp:anchor`
+  в layout / `inline_shape` в flow, PPTX picture, XLSX index) и `test_image_only_scan_keeps_image_and_scanned_flag`;
+  docling picture — fake-тест в `tests/test_engines.py` + реальная проверка на image PDF (1 картинка 301×161 PNG).
   Векторная графика — `test_vector_chart_extracted_and_placed` (векторный bar/line chart из reportlab: 1 PNG
-  ≥600×350, подписи внутри графика не дублируются в тексте, DOCX inline_shape, PPTX picture, XLSX index) и
-  `test_table_borders_are_not_vector_images` (рамки таблиц sample PDF не становятся картинками).
+  ≥600×350, подписи внутри графика не дублируются в тексте, DOCX anchor в layout / inline в flow, PPTX picture,
+  XLSX index) и `test_table_borders_are_not_vector_images` (рамки таблиц sample PDF не становятся картинками).
 - `.deb`: установка → `env -i` запуск → конвертация → `dpkg -r`; `.rpm`: payload распакован, бинарник работает
 - Windows: `.exe` собран локально (PyInstaller 6.22.3, 71,8 МБ в 717 файлах) и запущен на Windows 11 Pro.
   `--version`, `info`, `engines`, `convert` работают; все три файла открываются библиотеками с ожидаемым
@@ -585,18 +662,49 @@ API marker, проверенное в версии 2.2.1:
   `HF_HOME=pack\models\huggingface`, `EASYOCR_MODULE_PATH=pack\models\easyocr`, `HF_HUB_OFFLINE=1`,
   `TRANSFORMERS_OFFLINE=1`; marker/docling работают офлайн. Rust install: `curl.exe` + `tar.exe` (встроены в
   Windows 10/11), staging `.installing`, атомарная замена `pack`, `restart_backend`; `ENGINE_PACK_URL` —
-  константа на asset v0.1.19 (переопределяется `PDFTOALL_ENGINE_PACK_URL`). Без пакета установщик остаётся
+  константа на asset v0.1.22 (версия 1.0.2; переопределяется `PDFTOALL_ENGINE_PACK_URL`). Без пакета установщик остаётся
   ~48 МБ; при `native` на скане DOCX будет из картинок, при `auto` — ошибка `no OCR engine is installed`; после
   установки пакета `auto` выбирает docling/marker. **NSIS uninstaller** с v0.1.20 вызывает
   `NSIS_HOOK_PREUNINSTALL` (`desktop/src-tauri/installer-hooks.nsh`) и делает `RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`;
   в UI при установленном пакете кнопка меняется на «Удалить движки OCR (освободить ~2 ГБ)» → `remove_engine_pack`
   (останавливает backend, удаляет `pack`/zip/staging, перезапускает native sidecar).
-- **DOCX: точность повышена, но это потоковый документ, не абсолютная вёрстка.** `render_docx` теперь берёт
-  размер/ориентацию страницы и поля из PDF, шрифт/кегль/жирность из native (`Block.font_name`), выравнивание и
-  размеры картинок/таблиц по bbox, `Table Grid` с шириной колонок; тесты проверяют page size/margins/
-  Normal/Heading fonts/alignment/image/table widths. Но абсолютные координаты, text boxes и многоколоночная
-  вёрстка не сохраняются; docling/marker не передают имя шрифта; визуально в настоящем Word не проверялось
-  (только python-docx и LibreOffice для других сценариев); для pixel-faithful остаётся `--libreoffice`.
+- **DOCX: с v0.1.22 по умолчанию абсолютная вёрстка (layout), flow остался опцией.** `render/docx.py`
+  диспетчеризует `layout` (default) в `render/docx_layout.py` и `flow` в `_render_flow_docx`. VML-текстовые
+  поля (`w:txbxContent`) реально работают в Word/LibreOffice (проверено рендером LibreOffice 26.8.3 и
+  сравнением с PDF), плавающие таблицы `w:tblpPr` и `wp:anchor`-картинки рендерятся на местах; фоновый
+  векторный слой (`Page.background`) даёт линии форм/плашек. НО: в настоящем Microsoft Word визуально не
+  проверялось (только LibreOffice + python-docx/XML-тесты); docling/marker на сканах не дают шрифт/кегль
+  (Arial + оценка); повёрнутый вертикальный текст не поворачивается; `docx-preview` не понимает VML/плавающие
+  таблицы — для десктопа сделан `layout-preview.js`; для pixel-faithful по-прежнему можно `--libreoffice`.
+- **VML-текстовые поля и таблицы в DOCX — грабли:**
+  - `d.element.xml` в тестах содержит `<w:txbxContent>`, а не `<v:txbxContent>`; цвет запуска —
+    `<w:color w:val="FFFFFF"/>`, цвет границы таблицы — атрибут `w:color="94A3B8"` на `w:top/left/...`.
+  - Текст в VML-поле не попадает в `python-docx` `Document.paragraphs`; проверять через итерацию `w:t`
+    по `document.body`. В layout-режиме картинки — `wp:anchor` (не `inline_shapes`).
+  - `Normal.paragraph_format.line_spacing = Pt(1)` наследуется ячейками таблиц и обрезает их текст до 1pt;
+    в layout-режиме `Normal` остаётся обычным (single), а line-spacing 1pt задаётся только anchor-абзацу
+    страницы; в таблицах `lineRule=auto`/normal.
+  - Пустые/невалидные bbox и текст с `\x00` отфильтровываются; `clean_document` чистит и `Block.lines`/
+    `TextRun`/`TableCell`.
+  - `w:tblpPr` с `tblOverlap="overlap"` нужен для плавающих таблиц; для таблиц не-native при наличии
+    `Page.background` границы `nil`, иначе двойные линии поверх оригинального фонового слоя.
+  - Ширина VML-поля для native-строк намеренно широкая (`max(page_width - x +12, natural*1.18+12)`), а
+    разрывы строк — отдельные `w:p` с `w:space_before`/`lineRule=exact`; для justify задаётся `w:jc=both`
+    и `w:ind right` до `line.x1+0.4pt`.
+  - Для OCR-блоков без `lines` `estimate_font_size` считает высоту `(lines-1)*1.15*fs + 0.89*fs` и ширину
+    с запасом 6% (иначе Arial шире Times и добавляет лишнюю строку/наложение); ширина поля тоже +6%. Для
+    цифровых PDF блоки docling/marker обогащаются строками/шрифтами из текстового слоя pdfplumber
+    (`attach_page_decorations`), поэтому оценка нужна только сканам.
+  - `docx-preview` «схлопывает» VML-поля в поток, а `w:tblpPr` ставит в начало страницы → в `app.js` сначала
+    вызывается `tryRenderLayoutDocx` из `desktop/web/layout-preview.js`; fallback на docx-preview только если
+    в `document.xml` нет `w:pict|w:tblpPr|wp:anchor`.
+  - Vue/локальный предпросмотр layout-DOCX проверен в Edge headless (`preview_layout_test.py`), не в самом
+    Tauri WebView2 (Tauri-окно проверялось ранее для v0.1.21 без layout-режима).
+- **Фоновая векторная графика:** `_extract_page_decorations` рисует `page.lines/rects/curves` через PIL
+  на прозрачном RGBA 200 dpi, пропуская bbox растровых картинок и vector-графики; для native таблицы **не**
+  пропускаются (линии/заливки таблиц дублируются фоновым слоем и таблицей — визуально совпадает). Для
+  docling/marker границы таблиц из фона + `nil` в таблице. Координаты shapes — top-left pdfplumber ×
+  scale; для повёрнутого текста отдельной логики нет.
 - **Сломанный PDF-импорт LibreOffice не падает, а пишет валидный .docx на 5 КБ** с текстом
   `"This PDF file is encrypted and can't be opened."` Поэтому есть `validate_libreoffice_output()`.
   Апостроф в XML приходит как `&apos;` — маркер ищется по префиксу `encrypted and can`.
@@ -938,8 +1046,18 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     `ENGINE_PACK_VERSION=1.0.1`, URL на `v0.1.21/pdftoall-engines-1.0.1-windows-x64.zip`, UI предлагает обновление
     при несовпадении версий, установка поверх старого пакета останавливает backend до замены файлов. Версия 0.1.21
     опубликована тегом `v0.1.21`, engine pack 1.0.1 приложен к релизу (1 259 725 413 Б), release workflow зелёный.
-22. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
-    MSI с admin/на чистой машине.
+22. **[сделано, релиз готовится]** Точная вёрстка DOCX (layout по умолчанию): `model.py` (`TextRun/TextLine/
+    TableCell`, `Page.furniture/background`), `ingest.py` (runs/цвета/italic/justify, split строк по разрывам,
+    таблицы с геометрией/стилями/спанами, `Page.furniture`/`background`, `attach_page_decorations` +
+    обогащение docling/marker из текстового слоя, `attach_digital_images`), `render/docx_layout.py`, flow-режим
+    `--docx-mode flow`/`docx_mode=flow` через CLI/API/jobs, `render/pptx.py`/`render/xlsx.py` стили,
+    `desktop/web/layout-preview.js` + `app.js`/`styles.css`, docs/README/AGENTS, тесты (103 passed, 1 skipped).
+    Визуальная проверка LibreOffice: sample diff 2.1/0.45/0.09, 2col docling ~идентично, marker 1.31, scan
+    marker без наложений, W-9 docling с линиями формы (детали выше). Engine pack 1.0.2 (код 0.1.22) собирается
+    и прикладывается к релизу v0.1.22 (URL в Rust обновлён на `v0.1.22/pdftoall-engines-1.0.2-windows-x64.zip`).
+23. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+    MSI с admin/на чистой машине; при желании — поворот вертикального текста в layout-DOCX и дальнейшее
+    улучшение docling/marker на формах/сканах.
 
 ## Как передать мне работу обратно
 

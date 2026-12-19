@@ -1,4 +1,5 @@
 import * as pdfjsLib from './vendor/pdf.min.mjs';
+import { tryRenderLayoutDocx } from './layout-preview.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 const STANDARD_FONTS_URL = new URL('./vendor/standard_fonts/', import.meta.url).href;
@@ -914,6 +915,23 @@ function asArrayBuffer(bytes) {
 async function renderResultContent(fmt, data, container, item, token) {
   if (fmt === 'docx') {
     if (!window.docx || !window.JSZip) throw new Error('docx-preview не загружен');
+    const layoutHost = el('div', 'layout-preview');
+    container.replaceChildren(layoutHost);
+    let usedLayout = false;
+    try {
+      usedLayout = await tryRenderLayoutDocx(asArrayBuffer(data), layoutHost);
+    } catch (error) {
+      console.warn('layout preview failed, falling back to docx-preview', error);
+    }
+    if (token !== state.resultRenderToken) return;
+    if (usedLayout) {
+      for (const page of layoutHost.querySelectorAll('.lp-page')) {
+        const width = page.scrollWidth || parseFloat(page.style.width) || 0;
+        const available = Math.max(200, layoutHost.clientWidth);
+        if (width > available) page.style.zoom = String((available / width) * 0.98);
+      }
+      return;
+    }
     const styleHost = el('div', 'docx-style-host');
     const bodyHost = el('div', 'docx-body');
     container.replaceChildren(styleHost, bodyHost);

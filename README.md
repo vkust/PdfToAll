@@ -12,19 +12,24 @@ PDF → **DOCX · XLSX · PPTX** прямо **на твоей машине**. Б
 покидают ноутбук. Даже самый сильный open-source PDF-проект, Stirling-PDF, — серверный продукт: документ
 всё равно куда-то едет.
 
-**Статус:** v0.1.21 — native-конвейер работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX,
-списки, колонтитулы и ошибки на битых PDF. Адаптеры нейродвижков (docling, marker) сохраняют геометрию, заголовки,
-списки и таблицы; docling использует EasyOCR для русского/английского, есть `--engine auto` по `detect()`.
-CLI умеет пакетный режим (файлы/каталоги) и команду `pdftoall serve` (локальный API входит в Windows/Linux
-сборки), API — фоновые задания с прогрессом и отменой. Добавлена десктоп-оболочка Tauri 2 (`desktop/`):
-drag&drop, пакетный режим, предпросмотр PDF/DOCX/XLSX/PPTX, установщики NSIS и MSI; API-sidecar входит
-в установщик и запускается/останавливается приложением автоматически. В пакетах лежат `THIRD_PARTY_LICENSES.txt`
-и `LICENSE`, версия берётся из одного источника (`packaging/version.py`).
+**Статус:** v0.1.22 — DOCX по умолчанию собирается в точной вёрстке по координатам PDF (абсолютно
+позиционированные редактируемые текстовые поля, плавающие таблицы с геометрией/заливками/границами,
+привязанные картинки и фоновый слой векторной графики; шрифты/кегли/цвета из native и из текстового
+слоя цифровых PDF для docling/marker); потоковый режим остаётся через `--docx-mode flow`. Native-конвейер
+работает end-to-end и покрыт тестами; исправлены числа XLSX, геометрия PPTX, списки, колонтитулы и ошибки
+на битых PDF. Адаптеры нейродвижков (docling, marker) сохраняют геометрию, заголовки, списки и таблицы;
+docling использует EasyOCR для русского/английского, есть `--engine auto` по `detect()`. CLI умеет
+пакетный режим (файлы/каталоги) и команду `pdftoall serve` (локальный API входит в Windows/Linux сборки),
+API — фоновые задания с прогрессом и отменой. Десктоп-оболочка Tauri 2 (`desktop/`): drag&drop, пакетный
+режим, предпросмотр PDF/DOCX/XLSX/PPTX (для layout-DOCX — собственный офлайн-рендерер), установщики NSIS
+и MSI; API-sidecar входит в установщик и запускается/останавливается приложением автоматически. В пакетах
+лежат `THIRD_PARTY_LICENSES.txt` и `LICENSE`, версия берётся из одного источника (`packaging/version.py`).
 
 ```bash
 # текстовый PDF, без моделей, ~50 мс на страницу
 pip install -e .[dev]
 pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, report.xlsx
+pdftoall convert report.pdf --docx-mode flow -o out/  # линейный редактируемый DOCX со стилями Word
 pdftoall convert scan.pdf -e auto -o out/      # native для цифрового PDF, neural для скана (если установлен)
 pdftoall convert a.pdf b.pdf folder/ -o out/ --progress  # пакетный режим (каталоги рекурсивно)
 pdftoall serve --port 8765                     # локальный API для десктоп-оболочки
@@ -39,18 +44,18 @@ Python ставить не нужно.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.21_amd64.deb
+sudo dpkg -i pdftoall_0.1.22_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.21-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.22-1.x86_64.rpm
 
 # любой Linux без пакетного менеджера
-tar -xzf pdftoall-0.1.21-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.22-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: распаковать `pdftoall-0.1.21-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
+Windows: распаковать `pdftoall-0.1.22-windows-x64.zip` и запустить `pdftoall.exe` — установка не требуется
 (внутри `pdftoall.exe serve` для локального API и `THIRD_PARTY_LICENSES.txt`). Десктоп-оболочка: установщики
-`PdfToAll_0.1.21_x64-setup.exe` (NSIS) и `PdfToAll_0.1.21_x64_en-US.msi` — самодостаточные: API-sidecar
+`PdfToAll_0.1.22_x64-setup.exe` (NSIS) и `PdfToAll_0.1.22_x64_en-US.msi` — самодостаточные: API-sidecar
 (`pdftoall-api.exe`) входит в установщик и поднимается приложением, если порт 8765 свободен; внешний API
 (`pdftoall serve --port 8765` или `uvicorn pdftoall.api:app --port 8765`) тоже поддерживается.
 Сборки пока не подписаны: SmartScreen покажет предупреждение («Подробнее» → «Выполнить в любом случае»),
@@ -64,17 +69,19 @@ docling/marker ставятся отдельно и в пакет не вход�
 
 | Формат | Результат |
 |---|---|
-| DOCX | Настоящие стили Word (`Heading 1..4`, `List Bullet`), редактируемые абзацы, нативные таблицы; размер/ориентация страницы и поля берутся из PDF, native сохраняет шрифты/кегль, выравнивание и пропорциональные размеры картинок/таблиц по bbox |
-| PPTX | Один слайд на страницу PDF, **геометрия сохранена** (блоки держат относительные позиции), нативные редактируемые таблицы |
-| XLSX | Отдельный лист на каждую найденную таблицу, оформленная шапка, числа остаются числами, плюс лист-индекс |
+| DOCX | **Точная вёрстка по умолчанию**: страница/ориентация из PDF; текст — редактируемые абзацы в позиционированных текстовых полях (шрифт, кегль, жирность, курсив, цвет, обоснование строк); таблицы — нативные плавающие таблицы с координатами, ширинами/высотами ячеек, заливками, границами, объединениями и выравниванием; картинки и векторные диаграммы — привязанные картинки по bbox; линии форм, плашки и подчёркивания — фоновый векторный слой; колонтитулы/номера страниц сохраняются на местах. `--docx-mode flow` — классический линейный DOCX со стилями Word (`Heading 1..4`, `List Bullet`, `List Number`, `Table Grid`) |
+| PPTX | Один слайд на страницу PDF, **геометрия сохранена** (блоки и строки держат позиции PDF), шрифты/кегли/цвета из native, нативные таблицы с заливками/ширинами/выравниванием; векторный слой форм на фоне |
+| XLSX | Отдельный лист на каждую найденную таблицу, оформленная шапка, заливки/шрифты/цвета/выравнивание ячеек из PDF (native), числа остаются числами, плюс лист-индекс |
 
-Растровые изображения извлекаются в native и docling, а native дополнительно рендерит кластеры векторной графики
-(графики, диаграммы) в PNG; всё вставляется в DOCX/PPTX (в XLSX — отметка в индексе).
-Чего пока нет: попиксельно точная вёрстка в DOCX (он остаётся потоковым/редактируемым: абсолютные координаты
-и сложные многоколоночные макеты не сохраняются один-в-один), подбор шрифтов для docling/marker, где PDF-шрифт
-не передаётся моделью; marker отдаёт только текст. Для «выглядит ровно как PDF» есть экспериментальный мост в
-LibreOffice (`--libreoffice`): он меняет редактируемость на точность и зависит от сборки LibreOffice,
-см. `docs/libreoffice.md`.
+Растровые изображения извлекаются в native и docling (маркеру добавляются из цифрового PDF), native
+дополнительно рендерит кластеры векторной графики (графики, диаграммы) в PNG; векторные линии/плашки
+рендерятся в прозрачный фоновый слой. Всё вставляется в DOCX/PPTX (в XLSX — отметка в индексе).
+Ограничения точной вёрстки: на сканах без текстового слоя docling/marker не отдают имя шрифта и кегль —
+шрифт подставляется (Arial), кегль оценивается по bbox; повёрнутый вертикальный текст пока не
+поворачивается; docling/marker могут пропускать заголовки/колонтитулы или неточно определять bbox;
+для свободного переформатирования используйте `--docx-mode flow`. Подробности и замеры —
+`docs/layout_fidelity.md`. Экспериментальный мост в LibreOffice (`--libreoffice`) по-прежнему даёт
+максимально близкий к PDF результат ценой редактируемости, см. `docs/libreoffice.md`.
 
 ## Архитектура
 
@@ -96,7 +103,7 @@ src/pdftoall/
   ingest.py       native-движок: pdfplumber -> модель (строки, блоки, заголовки, списки, таблицы)
   engines.py      реестр движков + адаптеры docling/marker + определение LibreOffice
   convert.py      фасад «одна функция» + резервный путь через LibreOffice
-  render/         docx.py, pptx.py, xlsx.py
+  render/         docx.py (layout + flow), docx_layout.py, pptx.py, xlsx.py
   api.py          локальный сервис FastAPI (127.0.0.1) — мост для Tauri/Electron-интерфейса
   cli.py          команда `pdftoall`
 ```
@@ -118,7 +125,7 @@ src/pdftoall/
 ```bash
 pdftoall serve --port 8765
 # один файл: синхронный /convert (конвертация вне event loop, temp-папка чистится после ответа)
-curl -F file=@report.pdf -F formats=docx,pptx http://127.0.0.1:8765/convert -o out.zip
+curl -F file=@report.pdf -F formats=docx,pptx -F docx_mode=flow http://127.0.0.1:8765/convert -o out.zip
 # задания: пакетная загрузка, прогресс, отмена и результат (zip)
 curl -F files=@a.pdf -F files=@b.pdf -F formats=docx,pptx http://127.0.0.1:8765/jobs
 curl http://127.0.0.1:8765/jobs                     # список заданий
@@ -137,7 +144,8 @@ curl -X DELETE http://127.0.0.1:8765/jobs/<id>      # удалить задан�
 
 В `desktop/` — окно Tauri 2 со статическим офлайн-фронтендом (`desktop/web`): drag&drop PDF, пакетная очередь,
 выбор форматов и движка, прогресс/отмена через `/jobs`, предпросмотр исходного PDF (pdf.js) и результата
-(DOCX — docx-preview, XLSX — SheetJS, PPTX — текст слайдов), сохранение через нативный диалог Windows.
+(DOCX — собственный layout-рендерер для точной вёрстки и docx-preview для flow-режима, XLSX — SheetJS,
+PPTX — текст слайдов), сохранение через нативный диалог Windows.
 Лёгкий установщик (~48 МБ) содержит только `native`; для сканов и OCR в сайдбаре есть кнопка установки
 **engine pack** (`docling` + `marker` + модели, ~1.2 ГБ, один раз нужен интернет): пакет кладётся в
 `%LOCALAPPDATA%\PdfToAll\engines\pack`, API перезапускается на встроенном Python пакета и дальше работает офлайн.
@@ -175,8 +183,11 @@ npm run build     # NSIS + MSI в desktop/src-tauri/target/release/bundle/
   `benchmarks/real_scan_corpus.json`, без синтетической деградации и без эталонной транскрипции (символы/время).
 - `docs/camera_scan_benchmark.md` — «камерные» сканы UDHR en/ru/fr/es с перспективой и тенями:
   `benchmarks/camera_corpus.json`, деградация `perspective`/`shadow` в `fetch_public_corpus.py`.
-- `docs/handwriting_benchmark.md` — рукописный Gettysburg Address (Bliss copy, Wikimedia Commons, public domain)
+- `docs/handwriting_benchmark.md` - рукописный Gettysburg Address (Bliss copy, Wikimedia Commons, public domain)
   с эталонной транскрипцией (`benchmarks/handwriting_corpus.json`, `benchmarks/gettysburg_address.txt`).
+- `docs/layout_fidelity.md` - точная вёрстка DOCX (layout mode): архитектура (VML-текстовые поля, плавающие
+  таблицы, привязанные картинки, фоновый векторный слой, обогащение из текстового слоя), замеры визуального
+  сравнения через LibreOffice и ограничения; `--docx-mode flow` и `docx_mode=flow` для потокового режима.
 
 ## Место на диске
 

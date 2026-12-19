@@ -15,22 +15,44 @@ import pytest
 from docx import Document as Docx
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml.ns import qn
 from openpyxl import load_workbook
 from PIL import Image as PILImage
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
-from pdftoall import Block, Document, ImageAsset, Page, Table, convert, parse
+from pdftoall import (
+    Block,
+    Document,
+    ImageAsset,
+    Page,
+    Table,
+    TableCell,
+    TextLine,
+    TextRun,
+    convert,
+    parse,
+)
 from pdftoall.cli import main
 from pdftoall.convert import PDFInputError
 from pdftoall.ingest import _is_bullet
 from pdftoall.render import render_docx, render_pptx, render_xlsx
+from pdftoall.render.docx_layout import estimate_font_size
 from pdftoall.render.pptx import _layout
 from pdftoall.render.xlsx import DECIMAL_FORMAT, _parse_number
 
 
 def _doc(blocks: list[Block], title: str = "", width: float = 595.0, height: float = 842.0) -> Document:
     return Document(pages=[Page(number=1, width=width, height=height, blocks=blocks)], title=title)
+
+
+def _docx_text(d) -> str:
+    """Every w:t in the DOCX, including text boxes and table cells."""
+    return "".join(node.text or "" for node in d.element.body.iter(qn("w:t")))
+
+
+def _anchors(d) -> list:
+    return list(d.element.body.iter(qn("wp:anchor")))
 
 
 # --------------------------------------------------------------------------- XLSX numbers
@@ -100,7 +122,136 @@ def _png_bytes(width: int = 80, height: int = 40) -> bytes:
     return buffer.getvalue()
 
 
-def test_docx_page_setup_fonts_alignment_and_sizes(tmp_path):
+def test_docx_layout_page_setup_textboxes_floating_table(tmp_path):
+    image = ImageAsset(data=_png_bytes(), ext="png", width=80, height=40)
+    table = Table(
+        rows=[["Region", "Q1"], ["EMEA", "12400"]],
+        bbox=(148, 300, 448, 350),
+        col_edges=[148, 248, 448],
+        row_edges=[300, 325, 350],
+        cells=[
+            [
+                TableCell(
+                    text="Region",
+                    fill="#1F2937",
+                    color="#FFFFFF",
+                    bold=True,
+                    align="left",
+                    pad_left=4,
+                    font_size=10,
+                    font_name="Arial",
+                ),
+                TableCell(
+                    text="Q1",
+                    fill="#1F2937",
+                    color="#FFFFFF",
+                    bold=True,
+                    align="left",
+                    pad_left=4,
+                    font_size=10,
+                ),
+            ],
+            [
+                TableCell(text="EMEA", align="left", pad_left=4, font_size=10),
+                TableCell(text="12400", align="right", pad_right=4, font_size=10),
+            ],
+        ],
+        border_color="#94A3B8",
+        border_width=0.4,
+    )
+    heading_line = TextLine(
+        text="Quarterly Operations Review",
+        bbox=(197, 50, 398, 75),
+        font_size=20.0,
+        bold=True,
+        font_name="Times New Roman",
+        runs=[
+            TextRun(
+                text="Quarterly Operations Review",
+                font_size=20.0,
+                bold=True,
+                font_name="Times New Roman",
+            )
+        ],
+    )
+    body_line = TextLine(
+        text="Body paragraph that is long enough to dominate the body font size calculation.",
+        bbox=(60, 100, 520, 112),
+        font_size=10.0,
+        font_name="Arial",
+        runs=[
+            TextRun(
+                text="Body paragraph that is long enough to dominate the body font size calculation.",
+                font_size=10.0,
+                font_name="Arial",
+            )
+        ],
+    )
+    blocks = [
+        Block(
+            kind="heading",
+            text="Quarterly Operations Review",
+            bbox=(197, 50, 398, 75),
+            level=1,
+            font_size=20.0,
+            bold=True,
+            font_name="Times New Roman",
+            lines=[heading_line],
+        ),
+        Block(
+            kind="paragraph",
+            text=body_line.text,
+            bbox=(60, 100, 520, 112),
+            font_size=10.0,
+            font_name="Arial",
+            lines=[body_line],
+        ),
+        Block(kind="image", bbox=(197, 150, 398, 250), image=image),
+        Block(kind="table", table=table, bbox=(148, 300, 448, 350)),
+    ]
+    out = tmp_path / "layout.docx"
+    render_docx(_doc(blocks), str(out))
+
+    d = Docx(out)
+    section = d.sections[0]
+    assert section.page_width.pt == pytest.approx(595.0, abs=0.5)
+    assert section.page_height.pt == pytest.approx(842.0, abs=0.5)
+    assert section.left_margin.pt == pytest.approx(0.0, abs=0.1)
+
+    xml = d.element.xml
+    # Two positioned VML text boxes with real Word paragraphs/runs inside.
+    assert xml.count("<w:txbxContent") == 2
+    assert 'margin-left:197.00pt;margin-top:50.00pt' in xml
+    assert 'margin-left:60.00pt;margin-top:100.00pt' in xml
+    assert 'w:ascii="Times New Roman"' in xml
+    assert '<w:b/>' in xml and '<w:sz w:val="40"/>' in xml
+    assert 'w:ascii="Arial"' in xml and '<w:sz w:val="20"/>' in xml
+
+    # Image is an anchored picture at its PDF bbox (not an inline flow shape).
+    anchors = _anchors(d)
+    assert len(anchors) == 1
+    extent = anchors[0].find(qn("wp:extent"))
+    assert int(extent.get("cx")) == pytest.approx(201 * 12700, abs=2)
+    assert int(extent.get("cy")) == pytest.approx(100 * 12700, abs=2)
+    pos_h = anchors[0].find(qn("wp:positionH")).find(qn("wp:posOffset"))
+    pos_v = anchors[0].find(qn("wp:positionV")).find(qn("wp:posOffset"))
+    assert int(pos_h.text) == pytest.approx(197 * 12700, abs=2)
+    assert int(pos_v.text) == pytest.approx(150 * 12700, abs=2)
+    assert len(d.inline_shapes) == 0
+
+    # Floating table: page coordinates, fixed grid widths, fills, colors and borders.
+    table_obj = d.tables[0]
+    assert table_obj.cell(0, 0).text == "Region"
+    assert table_obj.cell(1, 1).text == "12400"
+    assert 'w:tblpX="2960" w:tblpY="6000"' in xml
+    assert '<w:gridCol w:w="2000"/>' in xml and '<w:gridCol w:w="4000"/>' in xml
+    assert 'w:fill="1F2937"' in xml
+    assert '<w:color w:val="FFFFFF"/>' in xml
+    assert 'w:color="94A3B8"' in xml
+    assert '<w:jc w:val="right"/>' in xml
+
+
+def test_docx_flow_page_setup_fonts_alignment_and_sizes(tmp_path):
     image = ImageAsset(data=_png_bytes(), ext="png", width=80, height=40)
     table = Table(rows=[["Region", "Q1"], ["EMEA", "12400"]], bbox=(148, 300, 448, 350))
     blocks = [
@@ -123,8 +274,8 @@ def test_docx_page_setup_fonts_alignment_and_sizes(tmp_path):
         Block(kind="image", bbox=(197, 150, 398, 250), image=image),
         Block(kind="table", table=table, bbox=(148, 300, 448, 350)),
     ]
-    out = tmp_path / "layout.docx"
-    render_docx(_doc(blocks), str(out))
+    out = tmp_path / "layout-flow.docx"
+    render_docx(_doc(blocks), str(out), mode="flow")
 
     d = Docx(out)
     section = d.sections[0]
@@ -155,6 +306,80 @@ def test_docx_page_setup_fonts_alignment_and_sizes(tmp_path):
     assert table_obj.alignment == WD_TABLE_ALIGNMENT.CENTER
     assert table_obj.columns[0].width.pt == pytest.approx(150.0, abs=1.0)
     assert table_obj.cell(0, 0).text == "Region"
+
+
+def test_estimate_font_size_for_ocr_blocks():
+    phrase = "The quick brown fox jumps over the lazy dog while regional teams review quarterly figures. "
+    body = estimate_font_size(phrase * 5, 351.8, 89.7, default=10.0)
+    assert body == pytest.approx(10.5, abs=1.0)
+    title = estimate_font_size("QUARTERLY OPERATIONS REVIEW SUMMARY", 213.3, 8.5, default=10.0)
+    assert title == pytest.approx(9.5, abs=1.0)
+
+
+def test_docx_layout_native_fidelity_and_flow_mode(sample_pdf, tmp_path):
+    path = convert(sample_pdf, str(tmp_path), ("docx",))["docx"]
+    d = Docx(path)
+    text = _docx_text(d)
+    assert "Quarterly Operations Review" in text
+    assert "Order volume up 18 percent year over year." in text
+    assert "● Order volume" in text  # ZapfDingbats bullet mapped to a visible symbol
+    assert len(d.tables) == 2
+    assert d.tables[0].cell(0, 0).text.strip() == "Region"
+    assert len(d.sections) == 3
+    xml = d.element.xml
+    assert xml.count("<w:txbxContent") >= 10
+    assert xml.count("<w:tblpPr ") == 2
+    assert 'w:fill="1F2937"' in xml
+    assert '<w:color w:val="FFFFFF"/>' in xml
+    assert 'w:color="94A3B8"' in xml
+    assert '<w:jc w:val="right"/>' in xml
+    # table top-left is (99.2, 336.7) pt -> twips ~1984, 6734
+    assert 'w:tblpX="1984"' in xml and 'w:tblpY="6734"' in xml
+    assert d.styles["Normal"].font.name == "Arial"
+    assert len(_anchors(d)) == 2  # vector decoration layers for pages 1-2 tables
+
+    flow_path = convert(sample_pdf, str(tmp_path), ("docx",), stem="sample-flow", docx_mode="flow")["docx"]
+    flow = Docx(flow_path)
+    styles = {p.style.name for p in flow.paragraphs}
+    assert any(s.startswith("Heading") for s in styles), styles
+    assert "List Bullet" in styles
+    assert len(flow.tables) == 2
+    assert len(flow.inline_shapes) == 0
+
+
+def test_docx_layout_keeps_furniture_while_text_api_filters_it(header_footer_pdf, tmp_path):
+    doc = parse(header_footer_pdf)
+    assert "Confidential" not in doc.pages[0].text
+    assert any("Confidential" in block.text for block in doc.pages[0].furniture)
+    path = convert(header_footer_pdf, str(tmp_path), ("docx",))["docx"]
+    text = _docx_text(Docx(path))
+    assert "Quarterly Report - Confidential" in text
+    assert "Page 1" in text and "Page 2" in text
+    flow_path = convert(header_footer_pdf, str(tmp_path), ("docx",), stem="flow", docx_mode="flow")["docx"]
+    flow_text = _docx_text(Docx(flow_path))
+    assert "Confidential" not in flow_text and "Page 1" not in flow_text
+
+
+def test_native_lines_and_table_styles_extracted(sample_pdf):
+    doc = parse(sample_pdf)
+    heading = next(b for b in doc.pages[0].blocks if b.kind == "heading" and b.text.startswith("Quarterly"))
+    assert heading.font_name == "Arial" and heading.font_size == pytest.approx(20.0)
+    assert heading.bold and heading.color == "#000000"
+    assert len(heading.lines) == 1 and heading.lines[0].runs[0].text == "Quarterly Operations Review"
+    assert heading.lines[0].runs[0].bold and heading.lines[0].runs[0].font_size == pytest.approx(20.0)
+
+    table = next(b.table for b in doc.pages[0].blocks if b.kind == "table")
+    assert table.border_color == "#94A3B8" and table.border_width == pytest.approx(0.4, abs=0.05)
+    assert table.col_edges == pytest.approx([99.21, 212.6, 283.46, 354.33, 425.2, 496.06], abs=0.2)
+    assert table.row_edges == pytest.approx([336.69, 354.69, 372.69, 390.69, 408.69], abs=0.2)
+    header = table.cells[0][0]
+    assert header and header.fill == "#1F2937" and header.color == "#FFFFFF"
+    assert header.bold and header.font_size == pytest.approx(9.0)
+    assert header.align == "left" and header.text == "Region"
+    data = table.cells[1][1]
+    assert data and data.align == "right" and data.color == "#000000"
+    assert data.text == "12 400" and 0.0 <= data.pad_right < 8.0
+    assert doc.pages[0].background is not None  # table rules/fill extracted as decoration layer
 
 
 def test_docx_native_font_names_extracted(sample_pdf):
@@ -245,14 +470,24 @@ def test_control_characters_are_stripped_in_all_renderers(tmp_path):
         ),
     ]
     doc = _doc(blocks, title="Ti\x00tle")
-    docx_path, pptx_path, xlsx_path = tmp_path / "s.docx", tmp_path / "s.pptx", tmp_path / "s.xlsx"
+    docx_path, flow_path, pptx_path, xlsx_path = (
+        tmp_path / "s.docx",
+        tmp_path / "flow.docx",
+        tmp_path / "s.pptx",
+        tmp_path / "s.xlsx",
+    )
     render_docx(doc, str(docx_path))
+    render_docx(doc, str(flow_path), mode="flow")
     render_pptx(doc, str(pptx_path))
     render_xlsx(doc, str(xlsx_path))
 
     d = Docx(docx_path)
     assert d.core_properties.title == "Title"
-    paragraphs = "\n".join(p.text for p in d.paragraphs) + d.tables[0].cell(0, 0).text
+    layout_text = _docx_text(d)
+    assert "HelloWorld!" in layout_text and "A" in layout_text and "\x00" not in layout_text
+    assert d.tables[0].cell(0, 0).text == "A"
+    d_flow = Docx(flow_path)
+    paragraphs = "\n".join(p.text for p in d_flow.paragraphs) + d_flow.tables[0].cell(0, 0).text
     assert "HelloWorld!" in paragraphs and "A" in paragraphs and "\x00" not in paragraphs
 
     prs = Presentation(pptx_path)
@@ -281,7 +516,13 @@ def test_image_extracted_and_placed(image_pdf, tmp_path):
 
     out = convert(image_pdf, str(tmp_path), ("docx", "pptx", "xlsx"))
     d = Docx(out["docx"])
-    assert len(d.inline_shapes) == 1
+    anchors = _anchors(d)
+    assert len(anchors) == 1
+    extent = anchors[0].find(qn("wp:extent"))
+    assert int(extent.get("cx")) == pytest.approx((360 - 60) * 12700, abs=900)
+    assert int(extent.get("cy")) == pytest.approx((391.9 - 231.9) * 12700, abs=900)
+    flow = convert(image_pdf, str(tmp_path), ("docx",), stem="image-flow", docx_mode="flow")["docx"]
+    assert len(Docx(flow).inline_shapes) == 1
     prs = Presentation(out["pptx"])
     pictures = [
         shape
@@ -309,7 +550,11 @@ def test_vector_chart_extracted_and_placed(vector_chart_pdf, tmp_path):
     assert "Sales grew steadily" in doc.pages[0].text
 
     out = convert(vector_chart_pdf, str(tmp_path), ("docx", "pptx", "xlsx"))
-    assert len(Docx(out["docx"]).inline_shapes) == 1
+    chart_docx = Docx(out["docx"])
+    assert len(_anchors(chart_docx)) == 1
+    assert "Quarterly Sales Chart" in _docx_text(chart_docx)
+    flow = convert(vector_chart_pdf, str(tmp_path), ("docx",), stem="chart-flow", docx_mode="flow")["docx"]
+    assert len(Docx(flow).inline_shapes) == 1
     prs = Presentation(out["pptx"])
     pictures = [
         shape
@@ -335,7 +580,14 @@ def test_image_only_scan_keeps_image_and_scanned_flag(image_only_pdf, tmp_path):
     assert doc.char_count == 0
     assert sum(1 for page in doc.pages for block in page.blocks if block.kind == "image") == 1
     out = convert(image_only_pdf, str(tmp_path), ("docx",))
-    assert len(Docx(out["docx"]).inline_shapes) == 1
+    layout_doc = Docx(out["docx"])
+    anchors = _anchors(layout_doc)
+    assert len(anchors) == 1
+    extent = anchors[0].find(qn("wp:extent"))
+    assert int(extent.get("cx")) == pytest.approx(300 * 12700, abs=50)
+    assert int(extent.get("cy")) == pytest.approx(160 * 12700, abs=50)
+    flow = convert(image_only_pdf, str(tmp_path), ("docx",), stem="scan-flow", docx_mode="flow")["docx"]
+    assert len(Docx(flow).inline_shapes) == 1
 
 
 def test_cyrillic_ttf_font_pdf_converts_without_crashing(cyrillic_ttf_pdf, tmp_path):
@@ -375,7 +627,11 @@ def test_numbered_list_pdf_is_recognised(numbered_pdf, tmp_path):
         "Step number three of the procedure.",
     ]
     out = convert(numbered_pdf, str(tmp_path), ("docx", "pptx"))
-    styles = [p.style.name for p in Docx(out["docx"]).paragraphs]
+    layout_text = _docx_text(Docx(out["docx"]))
+    assert "1. Step number one of the procedure." in layout_text
+    assert "3. Step number three of the procedure." in layout_text
+    flow = convert(numbered_pdf, str(tmp_path), ("docx",), stem="numbered-flow", docx_mode="flow")["docx"]
+    styles = [p.style.name for p in Docx(flow).paragraphs]
     assert styles.count("List Number") == 3
     pptx_text = " ".join(
         sh.text_frame.text

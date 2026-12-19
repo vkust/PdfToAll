@@ -23,6 +23,12 @@ def _build() -> argparse.ArgumentParser:
     c.add_argument("-o", "--out-dir", default=None)
     c.add_argument("-f", "--formats", default="docx,pptx,xlsx")
     c.add_argument("-e", "--engine", default="native", help="native | docling | marker | auto")
+    c.add_argument(
+        "--docx-mode",
+        choices=("layout", "flow"),
+        default="layout",
+        help="DOCX output: layout = absolute page geometry (default), flow = linear editable paragraphs",
+    )
     c.add_argument("--libreoffice", action="store_true", help="use the LibreOffice layout-preserving path")
     c.add_argument("--progress", action="store_true", help="print progress to stderr")
     c.add_argument("--json", action="store_true", help="machine-readable output")
@@ -158,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
                             engine=args.engine,
                             stem=stem,
                             progress=progress,
+                            docx_mode=args.docx_mode,
                         )
                 except (EngineError, FileNotFoundError, ValueError) as exc:
                     if not batch:

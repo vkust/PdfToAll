@@ -14,6 +14,7 @@ import zipfile
 import pytest
 
 pytest.importorskip("fastapi")
+from docx import Document as Docx
 from fastapi.testclient import TestClient
 
 from pdftoall.api import app
@@ -79,6 +80,36 @@ def test_convert_rejects_unknown_format(sample_pdf):
     assert r.status_code == 422
 
 
+def test_convert_docx_mode_layout_and_flow(sample_pdf):
+    data = open(sample_pdf, "rb").read()
+    layout = client.post(
+        "/convert",
+        files={"file": ("sample.pdf", io.BytesIO(data), "application/pdf")},
+        data={"formats": "docx"},
+    )
+    assert layout.status_code == 200
+    layout_doc = Docx(io.BytesIO(layout.content))
+    assert len(layout_doc.tables) == 2
+    assert "<w:txbxContent" in layout_doc.element.xml
+
+    flow = client.post(
+        "/convert",
+        files={"file": ("sample.pdf", io.BytesIO(data), "application/pdf")},
+        data={"formats": "docx", "docx_mode": "flow"},
+    )
+    assert flow.status_code == 200
+    flow_doc = Docx(io.BytesIO(flow.content))
+    assert "List Bullet" in {p.style.name for p in flow_doc.paragraphs}
+
+    bad = client.post(
+        "/convert",
+        files={"file": ("sample.pdf", io.BytesIO(data), "application/pdf")},
+        data={"formats": "docx", "docx_mode": "bogus"},
+    )
+    assert bad.status_code == 422
+    assert "DOCX layout mode" in bad.json()["detail"]
+
+
 def test_broken_and_encrypted_pdf_return_422(tmp_path, encrypted_pdf):
     bad = tmp_path / "bad.pdf"
     bad.write_bytes(b"not a pdf" * 30)
@@ -136,6 +167,26 @@ def test_convert_runs_off_event_loop(sample_pdf, monkeypatch):
     )
     assert response.status_code == 200
     assert seen == {"in_event_loop": False}
+
+
+def test_jobs_docx_mode_flow_snapshot_and_result(sample_pdf):
+    data = open(sample_pdf, "rb").read()
+    response = client.post(
+        "/jobs",
+        files=[("files", ("flow.pdf", io.BytesIO(data), "application/pdf"))],
+        data={"formats": "docx", "docx_mode": "flow"},
+    )
+    assert response.status_code == 202, response.text
+    created = response.json()
+    assert created["docx_mode"] == "flow"
+    done = _wait_job(created["id"])
+    assert done["status"] == "done", done
+    assert done["docx_mode"] == "flow"
+    result = client.get(f"/jobs/{created['id']}/result")
+    assert result.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(result.content)) as zf:
+        doc = Docx(io.BytesIO(zf.read("flow.docx")))
+        assert "List Bullet" in {p.style.name for p in doc.paragraphs}
 
 
 def test_jobs_batch_flow_progress_result_delete(sample_pdf):

@@ -54,6 +54,13 @@ def _parse_formats(formats: str) -> tuple[str, ...]:
     return wanted
 
 
+def _parse_docx_mode(mode: str) -> str:
+    value = (mode or "layout").strip().lower()
+    if value not in ("layout", "flow"):
+        raise HTTPException(status_code=422, detail=f"unknown DOCX layout mode '{value}'; supported: layout, flow")
+    return value
+
+
 def _cleanup(path: str) -> None:
     shutil.rmtree(path, ignore_errors=True)
 
@@ -63,9 +70,13 @@ def _safe_name(name: str | None) -> str:
     return base if base.lower().endswith(".pdf") else f"{base}.pdf"
 
 
-def _run_convert(src: str, tmp: str, wanted: tuple[str, ...], engine: str, libreoffice: bool) -> dict[str, str]:
+def _run_convert(
+    src: str, tmp: str, wanted: tuple[str, ...], engine: str, libreoffice: bool, docx_mode: str = "layout"
+) -> dict[str, str]:
     if libreoffice:
         return {f: convert_with_libreoffice(src, f, tmp) for f in wanted}
+    if docx_mode != "layout":
+        return convert(src, tmp, wanted, engine=engine, docx_mode=docx_mode)
     return convert(src, tmp, wanted, engine=engine)
 
 
@@ -109,9 +120,11 @@ async def convert_endpoint(
     formats: str = Form("docx,pptx,xlsx"),
     engine: str = Form("native"),
     libreoffice: bool = Form(False),
+    docx_mode: str = Form("layout"),
 ):
     """Returns one Office file, or a zip when several formats are requested."""
     wanted = _parse_formats(formats)
+    mode = _parse_docx_mode(docx_mode)
     payload = await file.read()
     tmp = tempfile.mkdtemp(prefix="pdftoall-")
     src = os.path.join(tmp, _safe_name(file.filename))
@@ -119,7 +132,7 @@ async def convert_endpoint(
     media_type: str | None = "application/zip"
     try:
         await run_in_threadpool(Path(src).write_bytes, payload)
-        produced = await run_in_threadpool(_run_convert, src, tmp, wanted, engine, libreoffice)
+        produced = await run_in_threadpool(_run_convert, src, tmp, wanted, engine, libreoffice, mode)
         if len(produced) == 1:
             result_path = next(iter(produced.values()))
             filename = os.path.basename(result_path)
@@ -150,13 +163,15 @@ async def create_job(
     formats: str = Form("docx,pptx,xlsx"),
     engine: str = Form("native"),
     libreoffice: bool = Form(False),
+    docx_mode: str = Form("layout"),
 ) -> dict:
     wanted = _parse_formats(formats)
+    mode = _parse_docx_mode(docx_mode)
     uploads: list[tuple[str, bytes]] = []
     for index, upload in enumerate(files):
         uploads.append((upload.filename or f"input-{index + 1}.pdf", await upload.read()))
     try:
-        return await run_in_threadpool(jobs.submit, uploads, wanted, engine, libreoffice)
+        return await run_in_threadpool(jobs.submit, uploads, wanted, engine, libreoffice, mode)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

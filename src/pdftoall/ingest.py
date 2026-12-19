@@ -17,17 +17,19 @@ import io
 import logging
 import re
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pdfplumber
 
-from .model import Block, Document, ImageAsset, Page, Table, sanitize_text
+from .model import Block, Document, ImageAsset, Page, Table, TableCell, TextLine, TextRun, sanitize_text
 
 BULLET_PREFIXES = ("•", "·", "●", "▪", "-", "*", "\u2014", "\u2013")
 DASH_MARKERS = ("-", "\u2013", "\u2014")
 # ZapfDingbats/Symbol bullets render as ordinary letters ("l", "n", "u") in the
 # text layer; pdfplumber reports them as their own short line.
 BULLET_GLYPHS = {"l", "n", "u", "m", "q", "¡", "Ø", "·", "•"}
+# ZapfDingbats/Symbol bullet glyphs mapped to real Unicode symbols for Office output.
+BULLET_GLYPH_MAP = {"l": "●", "n": "■", "u": "◆", "m": "□", "q": "❖", "¡": "●", "Ø": "◆"}
 GAP_FACTOR = 1.55      # vertical gap / font size above which a new block starts
 HEADING_RATIO = 1.18
 EDGE_BAND = 0.08       # top/bottom page strip where running headers/footers live
@@ -60,6 +62,52 @@ def _clean_font_name(name: str) -> str:
     return raw.split("-")[0] or raw
 
 
+def _color_hex(value) -> str:
+    """Convert a pdfplumber colour (gray/RGB/CMYK, 0..1) to '#RRGGBB'."""
+    if value is None:
+        return ""
+    if isinstance(value, (int, float)):
+        values = [float(value)]
+    elif isinstance(value, (list, tuple)):
+        values = [float(v) for v in value if isinstance(v, (int, float))]
+    else:
+        return ""
+    if not values:
+        return ""
+    if len(values) == 1:
+        r = g = b = values[0]
+    elif len(values) == 3:
+        r, g, b = values
+    elif len(values) == 4:
+        c, m, y, k = values
+        r, g, b = (1 - min(1.0, c + k), 1 - min(1.0, m + k), 1 - min(1.0, y + k))
+    else:
+        return ""
+    if max(r, g, b, 1.0) > 1.5:
+        r, g, b = r / 255.0, g / 255.0, b / 255.0
+    rgb = tuple(max(0, min(255, round(v * 255))) for v in (r, g, b))
+    return "#{:02X}{:02X}{:02X}".format(*rgb)
+
+
+def _is_bold_font(font: str) -> bool:
+    low = font.lower()
+    return any(token in low for token in ("bold", "black", "heavy", "semibold", "demi"))
+
+
+def _is_italic_font(font: str) -> bool:
+    low = font.lower()
+    return "italic" in low or "oblique" in low
+
+
+def _dominant(values: list[str]) -> str:
+    """Most frequent non-empty value, weighted by occurrences."""
+    counts: dict[str, int] = {}
+    for value in values:
+        if value:
+            counts[value] = counts.get(value, 0) + 1
+    return max(counts, key=counts.__getitem__) if counts else ""
+
+
 @dataclass
 class _Line:
     text: str
@@ -71,10 +119,84 @@ class _Line:
     bold: bool
     marker: bool = False
     font_name: str = ""
+    italic: bool = False
+    color: str = ""
+    runs: list[TextRun] = field(default_factory=list)
+
+
+def _trim_runs(runs: list[TextRun]) -> tuple[str, list[TextRun], bool, bool, str, bool]:
+    """Drop boundary whitespace from runs; return text and aggregate line style."""
+    text = "".join(run.text for run in runs).strip()
+    if not text:
+        return "", [], False, False, "", False
+    runs = [TextRun(**{**run.__dict__, "text": run.text}) for run in runs if run.text]
+    while runs and not runs[0].text.strip():
+        runs.pop(0)
+    if runs:
+        runs[0].text = runs[0].text.lstrip()
+    while runs and not runs[-1].text.strip():
+        runs.pop()
+    if runs:
+        runs[-1].text = runs[-1].text.rstrip()
+    runs = [run for run in runs if run.text]
+    text = "".join(run.text for run in runs)
+    weight_total = max(1, sum(len(run.text) for run in runs))
+    font_name = _dominant([run.font_name for run in runs for _ in range(len(run.text))])
+    color = _dominant([run.color for run in runs for _ in range(len(run.text))])
+    bold = sum(len(run.text) for run in runs if run.bold) > weight_total / 2
+    italic = sum(len(run.text) for run in runs if run.italic) > weight_total / 2
+    return text, runs, bold, italic, color, font_name
+
+
+def _line_from_chars(row: list[dict]) -> _Line | None:
+    row.sort(key=lambda c: c["x0"])
+    runs: list[TextRun] = []
+    for i, ch in enumerate(row):
+        if i:
+            prev = row[i - 1]
+            gap = ch["x0"] - prev["x1"]
+            if gap > max(1.0, ch["size"] * 0.22) and runs and not runs[-1].text.endswith(" "):
+                runs[-1].text += " "
+        raw_font = str(ch.get("fontname", "") or "")
+        style = TextRun(
+            text=sanitize_text(str(ch.get("text", ""))),
+            font_name=_clean_font_name(raw_font),
+            font_size=round(float(ch.get("size", 0.0) or 0.0), 1),
+            bold=_is_bold_font(raw_font),
+            italic=_is_italic_font(raw_font),
+            color=_color_hex(ch.get("non_stroking_color")),
+        )
+        if runs and (
+            runs[-1].font_name == style.font_name
+            and runs[-1].font_size == style.font_size
+            and runs[-1].bold == style.bold
+            and runs[-1].italic == style.italic
+            and runs[-1].color == style.color
+        ):
+            runs[-1].text += style.text
+        else:
+            runs.append(style)
+    text, runs, bold, italic, color, font_name = _trim_runs(runs)
+    if not text:
+        return None
+    sizes = [c["size"] for c in row]
+    return _Line(
+        text=text,
+        x0=min(c["x0"] for c in row),
+        x1=max(c["x1"] for c in row),
+        top=min(c["top"] for c in row),
+        bottom=max(c["bottom"] for c in row),
+        size=round(statistics.median(sizes), 1),
+        bold=bold,
+        font_name=font_name,
+        italic=italic,
+        color=color,
+        runs=runs,
+    )
 
 
 def _lines_from_chars(chars: list[dict], y_tol: float = 2.0) -> list[_Line]:
-    """Group characters into visual lines, keeping font size and weight."""
+    """Group characters into visual lines, splitting columns/far segments."""
     rows: list[list[dict]] = []
     for ch in sorted(chars, key=lambda c: (round(c["top"], 1), c["x0"])):
         if not ch.get("text", "").strip():
@@ -89,38 +211,19 @@ def _lines_from_chars(chars: list[dict], y_tol: float = 2.0) -> list[_Line]:
     lines: list[_Line] = []
     for row in rows:
         row.sort(key=lambda c: c["x0"])
-        # rebuild text respecting spaces implied by gaps
-        buf: list[str] = []
-        for i, ch in enumerate(row):
-            if i:
-                prev = row[i - 1]
-                gap = ch["x0"] - prev["x1"]
-                if gap > max(1.0, ch["size"] * 0.22) and not buf[-1].endswith(" "):
-                    buf.append(" ")
-            buf.append(ch["text"])
-        text = sanitize_text("".join(buf).strip())
-        if not text:
-            continue
-        sizes = [c["size"] for c in row]
-        fonts = [c.get("fontname", "") for c in row]
-        font_counts: dict[str, int] = {}
-        for font in fonts:
-            cleaned = _clean_font_name(str(font or ""))
-            if cleaned:
-                font_counts[cleaned] = font_counts.get(cleaned, 0) + 1
-        font_name = max(font_counts, key=font_counts.__getitem__) if font_counts else ""
-        lines.append(
-            _Line(
-                text=text,
-                x0=min(c["x0"] for c in row),
-                x1=max(c["x1"] for c in row),
-                top=min(c["top"] for c in row),
-                bottom=max(c["bottom"] for c in row),
-                size=round(statistics.median(sizes), 1),
-                bold=sum("bold" in f.lower() for f in fonts) > len(fonts) / 2,
-                font_name=font_name,
-            )
-        )
+        segments: list[list[dict]] = [[row[0]]]
+        for ch in row[1:]:
+            prev = segments[-1][-1]
+            gap = ch["x0"] - prev["x1"]
+            # Large horizontal gaps separate columns / header sides / page numbers.
+            if gap > max(24.0, max(ch["size"], prev["size"]) * 3.0):
+                segments.append([ch])
+            else:
+                segments[-1].append(ch)
+        for segment in segments:
+            line = _line_from_chars(segment)
+            if line is not None:
+                lines.append(line)
     lines.sort(key=lambda ln: (ln.top, ln.x0))
     for line in lines:
         if len(line.text) <= 2 and (line.text in BULLET_GLYPHS or "dingbat" in line.text.lower()):
@@ -136,16 +239,37 @@ def _merge_markers(lines: list[_Line]) -> list[_Line]:
         line = lines[i]
         nxt = lines[i + 1] if i + 1 < len(lines) else None
         if line.marker and nxt is not None and abs(nxt.top - line.top) <= max(line.size, nxt.size) * 0.9:
-            marker = line.text if line.text in BULLET_PREFIXES else "•"
+            raw_marker = line.text.strip()
+            marker = BULLET_GLYPH_MAP.get(raw_marker, raw_marker if raw_marker in BULLET_PREFIXES else "•")
+            if marker in ("-", "*", "\u2014", "\u2013"):
+                marker = "•"
             nxt.text = f"{marker} {nxt.text}"
             nxt.x0 = min(nxt.x0, line.x0)
             nxt.top = min(nxt.top, line.top)
             nxt.bottom = max(nxt.bottom, line.bottom)
+            prefix_font = line.font_name
+            if "dingbat" in prefix_font.lower() or "symbol" in prefix_font.lower():
+                prefix_font = "Arial"
+            nxt.runs = [
+                TextRun(
+                    text=f"{marker} ",
+                    font_name=prefix_font,
+                    font_size=line.size,
+                    bold=line.bold,
+                    italic=False,
+                    color=line.color,
+                ),
+                *nxt.runs,
+            ]
             i += 2 if not nxt.marker else 1
             out.append(nxt)
             continue
         if line.marker:
-            line.text = "•"
+            raw_marker = line.text.strip()
+            marker = BULLET_GLYPH_MAP.get(raw_marker, raw_marker if raw_marker in BULLET_PREFIXES else "•")
+            line.text = marker
+            if line.runs:
+                line.runs = [TextRun(text=marker, font_size=line.size, font_name=line.font_name, color=line.color)]
         out.append(line)
         i += 1
     return out
@@ -203,8 +327,15 @@ def _furniture_key(text: str) -> str:
     return re.sub(r"\d+", "#", " ".join(text.lower().split()))
 
 
-def _strip_furniture(page_lines: list[list[_Line]], page_heights: list[float]) -> list[list[_Line]]:
-    """Drop running headers/footers: page numbers, repeated edge text and tiny edge lines."""
+def _strip_furniture(
+    page_lines: list[list[_Line]], page_heights: list[float]
+) -> tuple[list[list[_Line]], list[list[_Line]]]:
+    """Split running headers/footers: page numbers, repeated edge text and tiny edge lines.
+
+    Returns (cleaned_lines_per_page, removed_furniture_lines_per_page); the
+    layout DOCX renderer puts removed lines back as positioned text boxes so
+    the visual copy matches the original page.
+    """
     key_pages: dict[str, set[int]] = {}
     for index, lines in enumerate(page_lines):
         height = page_heights[index]
@@ -213,23 +344,29 @@ def _strip_furniture(page_lines: list[list[_Line]], page_heights: list[float]) -
                 key_pages.setdefault(_furniture_key(line.text), set()).add(index)
 
     cleaned: list[list[_Line]] = []
+    removed: list[list[_Line]] = []
     for index, lines in enumerate(page_lines):
         height = page_heights[index]
         inside = [ln for ln in lines if not _is_edge_line(ln, height)]
         body = _body_size(inside or lines)
-        kept = []
+        kept: list[_Line] = []
+        dropped: list[_Line] = []
         for line in lines:
             if _is_edge_line(line, height):
                 key = _furniture_key(line.text)
                 if len(key_pages.get(key, ())) >= 2:
+                    dropped.append(line)
                     continue
                 if PAGE_NUMBER_RE.match(line.text.strip()):
+                    dropped.append(line)
                     continue
                 if line.size < body * 0.95:
+                    dropped.append(line)
                     continue
             kept.append(line)
         cleaned.append(kept)
-    return cleaned
+        removed.append(dropped)
+    return cleaned, removed
 
 
 def _inside(x: float, y: float, bbox: tuple[float, float, float, float], pad: float = 1.0) -> bool:
@@ -292,6 +429,54 @@ def _extract_images(page, text_chars: int) -> list[Block]:
     return blocks
 
 
+def _block_alignment(lines: list[_Line]) -> str:
+    if len(lines) < 2:
+        return "left"
+    centers = [(ln.x0 + ln.x1) / 2.0 for ln in lines]
+    lefts = [ln.x0 for ln in lines]
+    rights = [ln.x1 for ln in lines]
+    widths = [ln.x1 - ln.x0 for ln in lines]
+    if max(centers) - min(centers) <= 3.0 and max(widths) - min(widths) > 4.0:
+        return "center"
+    if max(rights) - min(rights) <= 3.0 and max(widths) - min(widths) > 4.0:
+        return "right"
+    if (
+        len(lines) >= 3
+        and max(lefts) - min(lefts) <= 2.0
+        and max(rights[:-1]) - min(rights[:-1]) <= 2.0
+        and rights[-1] < max(rights[:-1]) - 3.0
+    ):
+        return "justify"
+    return "left"
+
+
+def _text_lines_from(cur: list[_Line]) -> list[TextLine]:
+    return [
+        TextLine(
+            text=sanitize_text(ln.text),
+            bbox=(ln.x0, ln.top, ln.x1, ln.bottom),
+            font_size=round(ln.size, 1),
+            font_name=ln.font_name,
+            bold=ln.bold,
+            italic=ln.italic,
+            color=ln.color,
+            runs=[
+                TextRun(
+                    text=run.text,
+                    font_name=run.font_name,
+                    font_size=run.font_size,
+                    bold=run.bold,
+                    italic=run.italic,
+                    underline=run.underline,
+                    color=run.color,
+                )
+                for run in ln.runs
+            ],
+        )
+        for ln in cur
+    ]
+
+
 def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
     blocks: list[Block] = []
     cur: list[_Line] = []
@@ -322,6 +507,14 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
             if ln.font_name:
                 font_counts[ln.font_name] = font_counts.get(ln.font_name, 0) + 1
         font_name = max(font_counts, key=font_counts.__getitem__) if font_counts else ""
+        text_lines = _text_lines_from(cur)
+        color_weights: list[str] = []
+        for ln in cur:
+            for run in ln.runs or [TextRun(text=ln.text, color=ln.color)]:
+                color_weights.extend([run.color] * len(run.text))
+        block_color = _dominant(color_weights)
+        total_chars = max(1, sum(len(ln.text) for ln in cur))
+        italic = sum(len(ln.text) for ln in cur if ln.italic) > total_chars / 2
         blocks.append(
             Block(
                 kind=kind,
@@ -332,6 +525,10 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
                 bold=bold,
                 marker=marker,
                 font_name=font_name,
+                italic=italic,
+                color=block_color,
+                align=_block_alignment(cur),
+                lines=text_lines,
             )
         )
 
@@ -493,9 +690,408 @@ def _extract_vector_graphics(
     return blocks, boxes
 
 
+def _cluster_edges(values: list[float], tolerance: float = 1.0) -> list[float]:
+    vals = sorted(float(v) for v in values)
+    out: list[float] = []
+    for value in vals:
+        if not out or value - out[-1] > tolerance:
+            out.append(value)
+        else:
+            out[-1] = (out[-1] + value) / 2.0
+    return out
+
+
+def _nearest_edge(edges: list[float], value: float) -> int | None:
+    best: int | None = None
+    best_delta = 3.0
+    for index, edge in enumerate(edges):
+        delta = abs(edge - value)
+        if delta <= best_delta:
+            best, best_delta = index, delta
+    return best
+
+
+def _cell_alignment(chars: list[dict], box: tuple[float, float, float, float]) -> str:
+    if not chars:
+        return ""
+    x0, _top, x1, _bottom = box
+    left = min(float(c["x0"]) for c in chars)
+    right = max(float(c["x1"]) for c in chars)
+    width = max(1.0, float(x1) - float(x0))
+    left_gap = max(0.0, left - x0)
+    right_gap = max(0.0, x1 - right)
+    if left_gap > 4.0 and right_gap > 4.0 and abs(left_gap - right_gap) <= 3.0:
+        return "center"
+    if left_gap > 6.0 and right_gap < max(3.0, left_gap * 0.45) and (right - left) < width * 0.85:
+        return "right"
+    return "left"
+
+
+def _extract_table(page, found, rows: list[list[str]]) -> Table:
+    """Build a styled Table: grid geometry from pdfplumber cells, fills, runs, borders."""
+    raw_bbox = tuple(float(v) for v in found.bbox)
+    bbox = (round(raw_bbox[0], 2), round(raw_bbox[1], 2), round(raw_bbox[2], 2), round(raw_bbox[3], 2))
+    n_rows = len(rows)
+    n_cols = max((len(r) for r in rows), default=0)
+    raw_cells = [tuple(float(v) for v in c) for c in (found.cells or []) if c and len(c) == 4]
+    xs_raw = [c[0] for c in raw_cells] + [c[2] for c in raw_cells] + [bbox[0], bbox[2]]
+    ys_raw = [c[1] for c in raw_cells] + [c[3] for c in raw_cells] + [bbox[1], bbox[3]]
+    x_edges = _cluster_edges(xs_raw)
+    y_edges = _cluster_edges(ys_raw)
+    if len(x_edges) - 1 != n_cols or len(y_edges) - 1 != n_rows:
+        x_edges = [bbox[0] + (bbox[2] - bbox[0]) * i / max(1, n_cols) for i in range(n_cols + 1)]
+        y_edges = [bbox[1] + (bbox[3] - bbox[1]) * j / max(1, n_rows) for j in range(n_rows + 1)]
+    meta: list[list[TableCell | None]] = [[None] * n_cols for _ in range(n_rows)]
+    covered: set[tuple[int, int]] = set()
+    for cell_box in raw_cells:
+        c0 = _nearest_edge(x_edges, cell_box[0])
+        c1 = _nearest_edge(x_edges, cell_box[2])
+        r0 = _nearest_edge(y_edges, cell_box[1])
+        r1 = _nearest_edge(y_edges, cell_box[3])
+        if None in (c0, c1, r0, r1) or c1 <= c0 or r1 <= r0:
+            continue
+        if r0 >= n_rows or c0 >= n_cols:
+            continue
+        c1, r1 = min(c1, n_cols), min(r1, n_rows)
+        if meta[r0][c0] is not None:
+            # Keep the smaller origin cell (pdfplumber can emit nested duplicates).
+            existing = meta[r0][c0]
+            if existing and existing.bbox and (existing.bbox[2] - existing.bbox[0]) <= (cell_box[2] - cell_box[0]):
+                continue
+        meta[r0][c0] = TableCell(
+            bbox=(round(cell_box[0], 2), round(cell_box[1], 2), round(cell_box[2], 2), round(cell_box[3], 2)),
+            rowspan=r1 - r0,
+            colspan=c1 - c0,
+        )
+        for rr in range(r0, r1):
+            for cc in range(c0, c1):
+                if (rr, cc) != (r0, c0):
+                    covered.add((rr, cc))
+    for r in range(n_rows):
+        for c in range(n_cols):
+            if meta[r][c] is None and (r, c) not in covered:
+                meta[r][c] = TableCell(
+                    bbox=(round(x_edges[c], 2), round(y_edges[r], 2), round(x_edges[c + 1], 2), round(y_edges[r + 1], 2))
+                )
+
+    chars_all = page.chars or []
+    rects = page.rects or []
+    filled_rects: list[tuple[tuple[float, float, float, float], str]] = []
+    for rect in rects:
+        try:
+            rx0, rtop, rx1, rbottom = float(rect["x0"]), float(rect["top"]), float(rect["x1"]), float(rect["bottom"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not rect.get("fill"):
+            continue
+        color = _color_hex(rect.get("non_stroking_color"))
+        if not color:
+            continue
+        if rx1 < bbox[0] - 1 or rx0 > bbox[2] + 1 or rbottom < bbox[1] - 1 or rtop > bbox[3] + 1:
+            continue
+        filled_rects.append(((rx0, rtop, rx1, rbottom), color))
+
+    for r in range(n_rows):
+        for c in range(n_cols):
+            cell = meta[r][c]
+            if cell is None or cell.bbox is None:
+                continue
+            if r < len(rows) and c < len(rows[r]):
+                cell.text = sanitize_text(rows[r][c])
+            cx0, ctop, cx1, cbottom = cell.bbox
+            chars = [
+                ch
+                for ch in chars_all
+                if str(ch.get("text", "")).strip()
+                and cx0 - 0.5 <= (float(ch["x0"]) + float(ch["x1"])) / 2.0 <= cx1 + 0.5
+                and ctop - 0.5 <= (float(ch["top"]) + float(ch["bottom"])) / 2.0 <= cbottom + 0.5
+            ]
+            if chars:
+                cell_runs: list[TextRun] = []
+                for line in _lines_from_chars(chars):
+                    if cell_runs:
+                        cell_runs.append(TextRun(text=" "))
+                    cell_runs.extend(line.runs or [TextRun(text=line.text, font_size=line.size, font_name=line.font_name, bold=line.bold, italic=line.italic, color=line.color)])
+                cell.runs = cell_runs
+                sizes = [float(ch.get("size", 0.0) or 0.0) for ch in chars]
+                cell.font_size = round(statistics.median(sizes), 1) if sizes else 0.0
+                cell.font_name = _dominant([_clean_font_name(str(ch.get("fontname", "") or "")) for ch in chars])
+                cell.bold = sum(_is_bold_font(str(ch.get("fontname", "") or "")) for ch in chars) > len(chars) / 2
+                cell.italic = sum(_is_italic_font(str(ch.get("fontname", "") or "")) for ch in chars) > len(chars) / 2
+                cell.color = _dominant([_color_hex(ch.get("non_stroking_color")) for ch in chars])
+                cell.align = _cell_alignment(chars, (cx0, ctop, cx1, cbottom))
+                cell.pad_left = max(0.0, min(float(ch["x0"]) for ch in chars) - cx0)
+                cell.pad_right = max(0.0, cx1 - max(float(ch["x1"]) for ch in chars))
+                cell.pad_top = max(0.0, min(float(ch["top"]) for ch in chars) - ctop)
+                cell.pad_bottom = max(0.0, cbottom - max(float(ch["bottom"]) for ch in chars))
+            cell_area = max(1.0, (cx1 - cx0) * (cbottom - ctop))
+            for (rx0, rtop, rx1, rbottom), color in filled_rects:
+                ix = max(0.0, min(cx1, rx1) - max(cx0, rx0))
+                iy = max(0.0, min(cbottom, rbottom) - max(ctop, rtop))
+                if ix * iy >= 0.6 * cell_area:
+                    cell.fill = color
+                    break
+
+    border_colors: list[str] = []
+    border_widths: list[float] = []
+    for kind, items in (("line", page.lines or []), ("rect", page.rects or []), ("curve", page.curves or [])):
+        for item in items:
+            try:
+                ix0, itop, ix1, ibottom = float(item["x0"]), float(item["top"]), float(item["x1"]), float(item["bottom"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if ix0 < bbox[0] - 3 or ix1 > bbox[2] + 3 or itop < bbox[1] - 3 or ibottom > bbox[3] + 3:
+                continue
+            if kind != "line" and not item.get("stroke"):
+                continue
+            color = _color_hex(item.get("stroking_color"))
+            if not color:
+                continue
+            border_colors.append(color)
+            width = item.get("linewidth")
+            if isinstance(width, (int, float)) and width > 0:
+                border_widths.append(float(width))
+    border_color = _dominant(border_colors)
+    border_width = statistics.median(border_widths) if border_widths else 0.0
+    return Table(
+        rows=rows,
+        bbox=bbox,
+        col_edges=[round(v, 2) for v in x_edges],
+        row_edges=[round(v, 2) for v in y_edges],
+        cells=meta,
+        border_color=border_color,
+        border_width=round(border_width, 2) if border_width else 0.0,
+    )
+
+
+def _inside_any(x: float, y: float, boxes: list[tuple[float, float, float, float]], pad: float = 2.0) -> bool:
+    return any(bx0 - pad <= x <= bx1 + pad and by0 - pad <= y <= by1 + pad for bx0, by0, bx1, by1 in boxes)
+
+
+def _extract_page_decorations(page, skip_boxes: list[tuple[float, float, float, float]]):
+    """Render vector shapes (form lines, boxes, fills, underlines) as transparent PNG.
+
+    Text and raster pictures are not drawn; shapes whose center lies in a
+    skipped table/image/kept-vector area are ignored so the original table
+    renderer / picture block owns that region.
+    """
+    width, height = float(page.width), float(page.height)
+    if width <= 0 or height <= 0:
+        return None
+    lines = list(getattr(page, "lines", None) or [])
+    rects = list(getattr(page, "rects", None) or [])
+    curves = list(getattr(page, "curves", None) or [])
+    if not lines and not rects and not curves:
+        return None
+    from PIL import Image as PILImage
+    from PIL import ImageDraw
+
+    resolution = 200
+    scale = resolution / 72.0
+    canvas = PILImage.new("RGBA", (max(1, round(width * scale)), max(1, round(height * scale))), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    drew = False
+
+    def color_of(value) -> tuple[int, int, int, int] | None:
+        hex_color = _color_hex(value)
+        if not hex_color:
+            return None
+        return (int(hex_color[1:3], 16), int(hex_color[3:5], 16), int(hex_color[5:7], 16), 255)
+
+    def skipped(x0: float, top: float, x1: float, bottom: float) -> bool:
+        return _inside_any((x0 + x1) / 2.0, (top + bottom) / 2.0, skip_boxes)
+
+    # Filled shapes first (banners/background rows), then strokes.
+    for item in rects:
+        try:
+            x0, top, x1, bottom = (float(item[k]) for k in ("x0", "top", "x1", "bottom"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if x1 < x0 or bottom < top or skipped(x0, top, x1, bottom):
+            continue
+        if item.get("fill"):
+            fill = color_of(item.get("non_stroking_color"))
+            if fill:
+                draw.rectangle([x0 * scale, top * scale, x1 * scale, bottom * scale], fill=fill)
+                drew = True
+    for item in curves:
+        try:
+            pts = [(float(px) * scale, float(py) * scale) for px, py in (item.get("pts") or [])]
+        except (TypeError, ValueError):
+            pts = []
+        if len(pts) < 2:
+            continue
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        if skipped(min(xs) / scale, min(ys) / scale, max(xs) / scale, max(ys) / scale):
+            continue
+        if item.get("fill"):
+            fill = color_of(item.get("non_stroking_color"))
+            if fill and len(pts) >= 3:
+                draw.polygon(pts, fill=fill)
+                drew = True
+        if item.get("stroke"):
+            stroke = color_of(item.get("stroking_color"))
+            if stroke:
+                width_px = max(1, round(float(item.get("linewidth") or 0.5) * scale))
+                draw.line(pts, fill=stroke, width=width_px, joint="curve")
+                drew = True
+
+    for item in lines:
+        try:
+            x0, top, x1, bottom = (float(item[k]) for k in ("x0", "top", "x1", "bottom"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if skipped(x0, top, x1, bottom):
+            continue
+        stroke = color_of(item.get("stroking_color"))
+        if not stroke:
+            continue
+        pts_raw = item.get("pts") or [(x0, top), (x1, bottom)]
+        try:
+            pts = [(float(px) * scale, float(py) * scale) for px, py in pts_raw]
+        except (TypeError, ValueError):
+            continue
+        if len(pts) < 2:
+            continue
+        width_px = max(1, round(float(item.get("linewidth") or 0.5) * scale))
+        draw.line(pts, fill=stroke, width=width_px)
+        drew = True
+
+    for item in rects:
+        if not item.get("stroke"):
+            continue
+        try:
+            x0, top, x1, bottom = (float(item[k]) for k in ("x0", "top", "x1", "bottom"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if x1 < x0 or bottom < top or skipped(x0, top, x1, bottom):
+            continue
+        stroke = color_of(item.get("stroking_color"))
+        if not stroke:
+            continue
+        width_px = max(1, round(float(item.get("linewidth") or 0.5) * scale))
+        draw.rectangle([x0 * scale, top * scale, x1 * scale, bottom * scale], outline=stroke, width=width_px)
+        drew = True
+
+    if not drew:
+        return None
+    buffer = io.BytesIO()
+    canvas.save(buffer, format="PNG", optimize=True)
+    data = buffer.getvalue()
+    if not data:
+        return None
+    return ImageAsset(data=data, ext="png", width=canvas.width, height=canvas.height)
+
+
+def attach_page_decorations(
+    doc: Document,
+    path: str,
+    *,
+    skip_boxes_by_page: list[list[tuple[float, float, float, float]]] | None = None,
+) -> Document:
+    """Attach vector-only background layers (form lines, fills) from the PDF to doc pages."""
+    try:
+        import pdfplumber
+    except Exception:
+        return doc
+    try:
+        with pdfplumber.open(path) as pdf:
+            for index, page in enumerate(pdf.pages):
+                if index >= len(doc.pages):
+                    break
+                target = doc.pages[index]
+                # Enrich neural-engine blocks with the PDF's real text layer when
+                # present (digital PDFs): exact fonts/sizes/colors/line breaks.
+                try:
+                    native_lines = _lines_from_chars(page.chars or [])
+                except Exception:
+                    native_lines = []
+                if native_lines:
+                    for block in target.blocks:
+                        if block.kind in ("image", "table") or block.lines:
+                            continue
+                        x0, top, x1, bottom = block.bbox
+                        if x1 <= x0 or bottom <= top:
+                            continue
+                        matched = [
+                            ln
+                            for ln in native_lines
+                            if x0 - 2.0 <= (ln.x0 + ln.x1) / 2.0 <= x1 + 2.0
+                            and top - 2.0 <= (ln.top + ln.bottom) / 2.0 <= bottom + 2.0
+                        ]
+                        if not matched:
+                            continue
+                        matched.sort(key=lambda ln: (ln.top, ln.x0))
+                        block.lines = _text_lines_from(matched)
+                        sizes = [ln.size for ln in matched]
+                        if sizes:
+                            block.font_size = round(statistics.median(sizes), 1)
+                        block.font_name = _dominant([ln.font_name for ln in matched])
+                        block.bold = sum(ln.bold for ln in matched) > len(matched) / 2
+                        block.italic = sum(ln.italic for ln in matched) > len(matched) / 2
+                        color_weights: list[str] = []
+                        for ln in matched:
+                            for run in ln.runs or [TextRun(text=ln.text, color=ln.color)]:
+                                color_weights.extend([run.color] * len(run.text))
+                        block.color = _dominant(color_weights)
+                        if len(matched) > 1:
+                            block.align = _block_alignment(matched)
+                if target.background is not None:
+                    continue
+                skip = skip_boxes_by_page[index] if skip_boxes_by_page and index < len(skip_boxes_by_page) else []
+                asset = _extract_page_decorations(page, skip)
+                if asset is not None:
+                    target.background = asset
+    except Exception:
+        logging.getLogger(__name__).debug("page decoration extraction failed", exc_info=True)
+    return doc
+
+
+def attach_digital_images(doc: Document, path: str) -> Document:
+    """Add raster images from the PDF for digital pages when the engine omitted them.
+
+    Marker's JSON renderer returns no picture blocks; on born-digital PDFs the
+    embedded images can be extracted with pdfplumber and placed at their real
+    bboxes. Scanned pages (no text layer) are skipped so a full-page scan
+    backdrop does not double the OCR text.
+    """
+    try:
+        import pdfplumber
+    except Exception:
+        return doc
+    try:
+        with pdfplumber.open(path) as pdf:
+            for index, page in enumerate(pdf.pages):
+                if index >= len(doc.pages):
+                    break
+                text_chars = sum(1 for c in (page.chars or []) if str(c.get("text", "")).strip())
+                if text_chars < 40:
+                    continue
+                target = doc.pages[index]
+                existing = [block.bbox for block in target.blocks if block.kind == "image"]
+                tables = [block.bbox for block in target.blocks if block.kind == "table"]
+                added = []
+                for block in _extract_images(page, text_chars):
+                    x0, top, x1, bottom = block.bbox
+                    cx, cy = (x0 + x1) / 2, (top + bottom) / 2
+                    if any(
+                        ox0 - 2 <= cx <= ox1 + 2 and otop - 2 <= cy <= obottom + 2
+                        for ox0, otop, ox1, obottom in existing + tables
+                    ):
+                        continue
+                    added.append(block)
+                if added:
+                    target.blocks.extend(added)
+                    target.blocks.sort(key=lambda b: (b.bbox[1], b.bbox[0]))
+    except Exception:
+        logging.getLogger(__name__).debug("digital image attachment failed", exc_info=True)
+    return doc
+
+
 def parse_pdf(path: str, engine: str = "native") -> Document:
     """Parse a born-digital PDF into the unified model."""
-    raw_pages: list[tuple[int, float, float, list[_Line], list[Table], list[Block]]] = []
+    raw_pages: list[tuple[int, float, float, list[_Line], list[Table], list[Block], ImageAsset | None]] = []
     with pdfplumber.open(path) as pdf:
         meta_title = (pdf.metadata or {}).get("Title") or ""
         for pno, page in enumerate(pdf.pages, start=1):
@@ -513,7 +1109,12 @@ def parse_pdf(path: str, engine: str = "native") -> Document:
                     if not rows:
                         continue
                     bbox = tuple(round(v, 2) for v in found.bbox)
-                    tables.append(Table(rows=rows, bbox=bbox))
+                    try:
+                        table = _extract_table(page, found, rows)
+                    except Exception as exc:
+                        logging.getLogger(__name__).debug("table styling failed on page %s: %s", pno, exc)
+                        table = Table(rows=rows, bbox=bbox)
+                    tables.append(table)
                     table_boxes.append(found.bbox)
             except Exception as exc:  # table detection is best-effort; text still parses
                 logging.getLogger(__name__).debug("table detection failed on page %s: %s", pno, exc)
@@ -535,21 +1136,51 @@ def parse_pdf(path: str, engine: str = "native") -> Document:
                     if not any(_inside((c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2, b) for b in vector_boxes)
                 ]
 
+            decoration = _extract_page_decorations(
+                page,
+                [
+                    tuple(float(v) for v in b)
+                    for b in [*[block.bbox for block in images], *vector_boxes]
+                ],
+            )
             raw_pages.append(
-                (pno, float(page.width), float(page.height), _lines_from_chars(words), tables, images + vector_blocks)
+                (
+                    pno,
+                    float(page.width),
+                    float(page.height),
+                    _lines_from_chars(words),
+                    tables,
+                    images + vector_blocks,
+                    decoration,
+                )
             )
 
-    cleaned_lines = _strip_furniture([r[3] for r in raw_pages], [r[2] for r in raw_pages])
+    cleaned_lines, removed_lines = _strip_furniture([r[3] for r in raw_pages], [r[2] for r in raw_pages])
 
     pages: list[Page] = []
-    for (pno, width, height, _, tables, images), lines in zip(raw_pages, cleaned_lines, strict=True):
+    for (pno, width, height, _, tables, images, decoration), lines, furniture_lines in zip(
+        raw_pages, cleaned_lines, removed_lines, strict=True
+    ):
         body = _body_size(lines)
         blocks = _blocks_from_lines(lines, body)
         for t in tables:
             blocks.append(Block(kind="table", bbox=t.bbox or (0.0, 0.0, 0.0, 0.0), table=t))
         blocks.extend(images)
         blocks.sort(key=lambda b: (b.bbox[1], b.bbox[0]))
-        pages.append(Page(number=pno, width=width, height=height, blocks=blocks))
+        furniture_blocks = [
+            Block(**{**block.__dict__, "kind": "footer"})
+            for block in _blocks_from_lines(furniture_lines, body)
+        ]
+        pages.append(
+            Page(
+                number=pno,
+                width=width,
+                height=height,
+                blocks=blocks,
+                furniture=furniture_blocks,
+                background=decoration,
+            )
+        )
 
     doc = Document(pages=pages, source=path, engine=engine, title=sanitize_text(meta_title))
     chars = doc.char_count

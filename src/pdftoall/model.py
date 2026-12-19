@@ -2,7 +2,9 @@
 
 Every engine (native pdfplumber, docling, marker, LibreOffice) parses a PDF into
 this model; every renderer (DOCX, PPTX, XLSX) consumes it. The model is
-deliberately small: what the three Office targets actually need.
+deliberately small: what the three Office targets actually need, plus optional
+rich formatting/geometry used for layout-faithful rendering when an engine
+(primarily native) can provide it.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 BlockKind = Literal["heading", "paragraph", "bullet", "table", "caption", "image", "footer"]
+BBox = tuple[float, float, float, float]
 
 # XML 1.0 forbids C0 controls other than tab/LF/CR. Broken ToUnicode maps in
 # PDFs (e.g. a subsetted TrueType font) can deliver them as \x00; python-docx
@@ -27,18 +30,85 @@ def clean_document(doc: Document) -> Document:
     """Strip XML-illegal control characters from all text in the model in place."""
     doc.title = sanitize_text(doc.title)
     for page in doc.pages:
-        for block in page.blocks:
+        for block in [*page.blocks, *page.furniture]:
             block.text = sanitize_text(block.text)
             block.marker = sanitize_text(block.marker)
+            for line in block.lines:
+                line.text = sanitize_text(line.text)
+                for run in line.runs:
+                    run.text = sanitize_text(run.text)
             if block.table is not None:
                 block.table.rows = [[sanitize_text(cell) for cell in row] for row in block.table.rows]
+                for row in block.table.cells:
+                    for cell in row:
+                        if cell is None:
+                            continue
+                        cell.text = sanitize_text(cell.text)
+                        for run in cell.runs:
+                            run.text = sanitize_text(run.text)
     return doc
+
+
+@dataclass
+class TextRun:
+    """A styled span inside a visual line or table cell."""
+
+    text: str = ""
+    font_name: str = ""
+    font_size: float = 0.0
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+    color: str = ""          # "#RRGGBB" or empty for automatic/black
+
+
+@dataclass
+class TextLine:
+    """One visual text line with its PDF geometry and styling."""
+
+    text: str = ""
+    bbox: BBox = (0.0, 0.0, 0.0, 0.0)
+    font_size: float = 0.0
+    font_name: str = ""
+    bold: bool = False
+    italic: bool = False
+    color: str = ""
+    runs: list[TextRun] = field(default_factory=list)
+
+
+@dataclass
+class TableCell:
+    """Optional geometry/style metadata for one table grid cell."""
+
+    text: str = ""
+    bbox: BBox | None = None
+    rowspan: int = 1
+    colspan: int = 1
+    fill: str = ""           # cell background "#RRGGBB"
+    color: str = ""          # text colour "#RRGGBB"
+    font_name: str = ""
+    font_size: float = 0.0
+    bold: bool = False
+    italic: bool = False
+    align: str = ""          # left | center | right
+    pad_left: float = 0.0
+    pad_right: float = 0.0
+    pad_top: float = 0.0
+    pad_bottom: float = 0.0
+    runs: list[TextRun] = field(default_factory=list)
 
 
 @dataclass
 class Table:
     rows: list[list[str]] = field(default_factory=list)
-    bbox: tuple[float, float, float, float] | None = None
+    bbox: BBox | None = None
+    col_edges: list[float] = field(default_factory=list)
+    row_edges: list[float] = field(default_factory=list)
+    # Grid aligned with `rows`; top-left cell of a span carries rowspan/colspan,
+    # covered slots are None. Empty when the engine only produces plain rows.
+    cells: list[list[TableCell | None]] = field(default_factory=list)
+    border_color: str = ""
+    border_width: float = 0.0
 
     @property
     def n_rows(self) -> int:
@@ -53,6 +123,17 @@ class Table:
         w = self.n_cols
         return [r + [""] * (w - len(r)) for r in self.rows]
 
+    def cell_grid(self) -> list[list[TableCell | None]]:
+        """Return normalized cell metadata grid (None where no metadata exists)."""
+        if not self.cells:
+            return []
+        cols = self.n_cols
+        grid: list[list[TableCell | None]] = []
+        for row in self.cells:
+            padded = list(row[:cols]) + [None] * max(0, cols - len(row))
+            grid.append(padded)
+        return grid
+
 
 @dataclass
 class ImageAsset:
@@ -66,7 +147,7 @@ class ImageAsset:
 class Block:
     kind: BlockKind
     text: str = ""
-    bbox: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    bbox: BBox = (0.0, 0.0, 0.0, 0.0)
     level: int = 0           # heading level (1..3)
     font_size: float = 0.0
     bold: bool = False
@@ -74,6 +155,11 @@ class Block:
     marker: str = ""         # list marker as it appeared in the PDF ("•", "1.", ...)
     image: ImageAsset | None = None
     font_name: str = ""      # native engine: cleaned PDF font name (for DOCX fidelity)
+    italic: bool = False
+    color: str = ""          # main text colour "#RRGGBB"
+    align: str = ""          # left | center | right | justify (detected)
+    background: str = ""     # block background fill "#RRGGBB"
+    lines: list[TextLine] = field(default_factory=list)
 
 
 @dataclass
@@ -82,6 +168,12 @@ class Page:
     width: float
     height: float
     blocks: list[Block] = field(default_factory=list)
+    # Running headers/footers/page numbers: excluded from Page.text (flow/editable
+    # output drops them), but layout-faithful DOCX renders them at their bbox.
+    furniture: list[Block] = field(default_factory=list)
+    # Full-page vector decoration layer (form lines, underlines, banners, fills)
+    # rendered without text and anchored behind the page content in layout mode.
+    background: ImageAsset | None = None
 
     @property
     def text(self) -> str:

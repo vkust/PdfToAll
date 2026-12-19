@@ -12,9 +12,9 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 const API_PORT: u16 = 8765;
-const ENGINE_PACK_VERSION: &str = "1.0.1";
+const ENGINE_PACK_VERSION: &str = "1.0.2";
 const ENGINE_PACK_URL: &str =
-    "https://github.com/vkust/PdfToAll/releases/download/v0.1.21/pdftoall-engines-1.0.1-windows-x64.zip";
+    "https://github.com/vkust/PdfToAll/releases/download/v0.1.22/pdftoall-engines-1.0.2-windows-x64.zip";
 
 struct BackendProcess(Mutex<Option<Child>>);
 

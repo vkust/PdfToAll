@@ -377,6 +377,19 @@ button { cursor: pointer; }
 .preview-error { max-width: 420px; padding: 12px 14px; border-radius: 10px; background: var(--danger-soft); color: #76261b; font-size: 12px; line-height: 1.5; text-align: left; white-space: pre-wrap; }
 
 /* result previews */
+.layout-preview { width: 100%; max-width: 100%; overflow: hidden; }
+.lp-pages { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.lp-page {
+  position: relative; flex: none; overflow: hidden; box-sizing: border-box;
+  background: #fff; color: #000; font-family: Arial, 'Liberation Sans', sans-serif;
+  box-shadow: 0 6px 18px rgba(24, 33, 28, .12);
+}
+.lp-shape { position: absolute; box-sizing: border-box; }
+.lp-image { display: block; object-fit: fill; }
+.lp-textbox { overflow: visible; padding: 0; margin: 0; }
+.lp-p { margin: 0; padding: 0; white-space: pre-wrap; }
+.lp-table { border-collapse: collapse; table-layout: fixed; margin: 0; padding: 0; background: transparent; }
+.lp-table td { padding: 0; margin: 0; box-sizing: border-box; }
 .docx-style-host { display: none; }
 .docx-body { width: 100%; max-width: 100%; overflow: hidden; }
 .docx-body .docx-wrapper { background: transparent !important; padding: 0 !important; display: block !important; }

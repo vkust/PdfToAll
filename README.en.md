@@ -12,19 +12,25 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.21 — the native conversion pipeline works end to end and is covered by tests; XLSX numbers,
-PPTX geometry, lists, headers/footers and broken-PDF errors are fixed. Neural adapters (docling, marker) now
-preserve geometry, headings, lists and tables; docling uses EasyOCR for Russian/English, and `--engine auto`
-routes via `detect()`. The CLI supports batch mode (files/directories) and `pdftoall serve` (the local API is included in Windows/Linux
-builds); the API has background jobs with progress and cancellation. Added a Tauri 2 desktop shell (`desktop/`):
-drag & drop, batch queue, PDF/DOCX/XLSX/PPTX preview, NSIS and MSI installers; the API sidecar is bundled and
-started/stopped automatically by the app. Packages include `THIRD_PARTY_LICENSES.txt` and `LICENSE`; the version
-comes from one source (`packaging/version.py`).
+**Status:** v0.1.22 — DOCX now defaults to layout-faithful output driven by PDF coordinates (absolutely
+positioned editable Word text boxes, floating tables with geometry/fills/borders, anchored pictures and a
+background vector-decoration layer; fonts/sizes/colours from native and from the PDF text layer for
+docling/marker on digital PDFs); the classic linear mode remains available via `--docx-mode flow`. The
+native pipeline works end to end and is covered by tests; XLSX numbers, PPTX geometry, lists,
+headers/footers and broken-PDF errors are fixed. Neural adapters (docling, marker) preserve geometry,
+headings, lists and tables; docling uses EasyOCR for Russian/English, and `--engine auto` routes via
+`detect()`. The CLI supports batch mode (files/directories) and `pdftoall serve` (the local API is included
+in Windows/Linux builds); the API has background jobs with progress and cancellation. Tauri 2 desktop shell
+(`desktop/`): drag & drop, batch queue, PDF/DOCX/XLSX/PPTX preview (layout-DOCX uses a custom offline
+renderer), NSIS and MSI installers; the API sidecar is bundled and started/stopped automatically by the app.
+Packages include `THIRD_PARTY_LICENSES.txt` and `LICENSE`; the version comes from one source
+(`packaging/version.py`).
 
 ```bash
 # text-based PDF, no models, ~50 ms/page
 pip install -e .[dev]
 pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, report.xlsx
+pdftoall convert report.pdf --docx-mode flow -o out/  # linear editable DOCX with Word styles
 pdftoall convert scan.pdf -e auto -o out/      # native for digital PDFs, neural for scans (if installed)
 pdftoall convert a.pdf b.pdf folder/ -o out/ --progress  # batch mode (directories recursively)
 pdftoall serve --port 8765                     # local API for the desktop shell
@@ -39,18 +45,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.21_amd64.deb
+sudo dpkg -i pdftoall_0.1.22_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.21-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.22-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.21-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.22-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.21-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.21_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.21_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
+Windows: unzip `pdftoall-0.1.22-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.22_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.22_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
 started by the app when port 8765 is free; an external API (`pdftoall serve --port 8765` or
 `uvicorn pdftoall.api:app --port 8765`) is also supported.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
@@ -64,16 +70,19 @@ docling/marker are installed separately and are not part of the package.
 
 | Output | What you get |
 |---|---|
-| DOCX | Real Word styles (`Heading 1..4`, `List Bullet`), editable paragraphs, native tables; page size/orientation and margins follow the PDF, native keeps fonts/sizes, and images/tables use bbox-derived alignment and proportional sizes |
-| PPTX | One slide per PDF page, **geometry preserved** (blocks keep their relative position), native editable tables |
-| XLSX | One worksheet per detected table, header row styled, numbers stored as numbers, plus an index sheet |
+| DOCX | **Layout-faithful by default**: page size/orientation from the PDF; text as editable Word paragraphs inside positioned text boxes (font, size, weight, italic, colour, justified lines); native floating tables with coordinates, cell widths/heights, fills, borders, merges and alignment; pictures and vector charts anchored at their bbox; form rules, banners and underlines as a background vector layer; headers/footers/page numbers kept in place. `--docx-mode flow` gives the classic linear DOCX with Word styles (`Heading 1..4`, `List Bullet`, `List Number`, `Table Grid`) |
+| PPTX | One slide per PDF page, **geometry preserved** (blocks and individual lines keep PDF positions), fonts/sizes/colours from native, native tables with fills/widths/alignment; vector form layer behind content |
+| XLSX | One worksheet per detected table, styled header, cell fills/fonts/colours/alignment from the PDF (native), numbers stored as numbers, plus an index sheet |
 
-Raster images are extracted by native and docling, and native also renders clusters of vector graphics
-(charts, diagrams) to PNG; all are placed into DOCX/PPTX (XLSX gets an index note).
-Not yet: pixel-faithful DOCX layout (it remains flow-based/editable: absolute coordinates and complex
-multi-column layouts are not 1:1), font matching for docling/marker where the PDF font is not exposed by the
-model; marker returns text only. For "looks exactly like the PDF", there is an experimental LibreOffice bridge
-(`--libreoffice`) — it trades editability for fidelity and depends on the LibreOffice build, see `docs/libreoffice.md`.
+Raster images are extracted by native and docling (marker gets them attached from the digital PDF), and
+native also renders clusters of vector graphics (charts, diagrams) to PNG; vector rules/fills are rendered
+into a transparent background layer. All are placed into DOCX/PPTX (XLSX gets an index note).
+Layout limitations: for scans without a text layer docling/marker do not expose the PDF font name or size,
+so the family falls back to Arial and the size is estimated from the bbox; rotated vertical text is not
+rotated in Word yet; docling/marker may miss headings/headers/footers or report approximate bboxes; use
+`--docx-mode flow` when free reflow matters. Details and measurements: `docs/layout_fidelity.md`. The
+experimental LibreOffice bridge (`--libreoffice`) remains the option when editability can be traded for
+maximum PDF fidelity, see `docs/libreoffice.md`.
 
 ## Architecture
 
@@ -95,7 +104,7 @@ src/pdftoall/
   ingest.py       native engine: pdfplumber -> model (lines, blocks, headings, bullets, tables)
   engines.py      registry + docling/marker adapters + LibreOffice detection
   convert.py      one-call facade + LibreOffice fallback path
-  render/         docx.py, pptx.py, xlsx.py
+  render/         docx.py (layout + flow), docx_layout.py, pptx.py, xlsx.py
   api.py          local FastAPI service (127.0.0.1) — the bridge for a Tauri/Electron UI
   cli.py          `pdftoall` command
 ```
@@ -117,7 +126,7 @@ Deliberately **not** used: PyMuPDF (AGPL-3.0) — see `docs/licensing.md` before
 ```bash
 pdftoall serve --port 8765
 # single file: synchronous /convert (runs off the event loop, temp dir cleaned after response)
-curl -F file=@report.pdf -F formats=docx,pptx http://127.0.0.1:8765/convert -o out.zip
+curl -F file=@report.pdf -F formats=docx,pptx -F docx_mode=flow http://127.0.0.1:8765/convert -o out.zip
 # jobs: batch upload, progress, cancel and zip result
 curl -F files=@a.pdf -F files=@b.pdf -F formats=docx,pptx http://127.0.0.1:8765/jobs
 curl http://127.0.0.1:8765/jobs                     # list jobs
@@ -136,7 +145,8 @@ Cancellation is cooperative — checked between parse/render stages and between 
 
 `desktop/` contains a Tauri 2 window with a static offline frontend (`desktop/web`): PDF drag & drop, batch queue,
 format/engine selection, progress/cancel via `/jobs`, source PDF preview (pdf.js) and result preview
-(DOCX — docx-preview, XLSX — SheetJS, PPTX — extracted slide text), saving via the native Windows dialog.
+(DOCX — custom layout renderer for exact positioning and docx-preview for flow mode, XLSX — SheetJS,
+PPTX — extracted slide text), saving via the native Windows dialog.
 The lightweight installer (~48 MB) bundles only `native`; for scans/OCR the sidebar has an **engine pack** install
 button (`docling` + `marker` + models, ~1.2 GB, one-time internet download): the pack is extracted to
 `%LOCALAPPDATA%\PdfToAll\engines\pack`, the API restarts with the pack's embedded Python and works offline afterwards.
@@ -174,7 +184,10 @@ Requirements (Rust, WebView2, running API) are in `desktop/README.md`.
   `benchmarks/real_scan_corpus.json`, with no synthetic degradation and no reference transcription (chars/time).
 - `docs/camera_scan_benchmark.md` — camera-degraded UDHR scans en/ru/fr/es with perspective and shadows:
   `benchmarks/camera_corpus.json`, `perspective`/`shadow` options in `fetch_public_corpus.py`.
-- `docs/handwriting_benchmark.md` — handwritten Gettysburg Address (Bliss copy, Wikimedia Commons, public domain)
+- `docs/handwriting_benchmark.md` - handwritten Gettysburg Address (Bliss copy, Wikimedia Commons, public domain)
+- `docs/layout_fidelity.md` - layout-faithful DOCX (layout mode): architecture (VML text boxes, floating tables,
+  anchored pictures, background vector layer, PDF text-layer enrichment), LibreOffice visual comparison
+  measurements and limitations; `--docx-mode flow` / `docx_mode=flow` for linear output.
   with reference transcription (`benchmarks/handwriting_corpus.json`, `benchmarks/gettysburg_address.txt`).
 
 ## Disk footprint

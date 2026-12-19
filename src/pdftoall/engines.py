@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
+from .ingest import attach_digital_images, attach_page_decorations
 from .model import Block, Document, ImageAsset, Page, Table, sanitize_text
 
 DEFAULT_PAGE = (595.0, 842.0)
@@ -234,6 +235,12 @@ def _document_from_docling(
         block = _docling_block(item, label, bbox, dl_doc)
         if block is not None:
             pages[page_no - 1].blocks.append(block)
+        elif label in ("page_header", "page_footer"):
+            text = sanitize_text(str(getattr(item, "text", "") or "")).strip()
+            if text:
+                pages[page_no - 1].furniture.append(
+                    Block(kind="footer", text=text, bbox=bbox)
+                )
 
     doc = Document(pages=pages, source=path, engine="docling", title=sanitize_text(title))
     doc.scanned = doc.char_count < 40 * max(1, doc.page_count)
@@ -273,7 +280,12 @@ def _parse_docling(path: str) -> Document:
         opts = _docling_pipeline_options()
         converter = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)})
         result = converter.convert(path)
-        return _document_from_docling(result.document, path, page_sizes, title)
+        doc = _document_from_docling(result.document, path, page_sizes, title)
+        skip = [
+            [block.bbox for block in page.blocks if block.kind == "image" and block.bbox]
+            for page in doc.pages
+        ]
+        return attach_page_decorations(doc, path, skip_boxes_by_page=skip)
     except EngineError:
         raise
     except Exception as exc:
@@ -490,7 +502,13 @@ def _parse_marker(path: str) -> Document:
         page_dicts = [page.model_dump() if hasattr(page, "model_dump") else page for page in pages_raw]
         if not page_dicts:
             raise EngineError("marker returned no pages")
-        return _document_from_marker_pages(page_dicts, path, page_sizes, title)
+        doc = _document_from_marker_pages(page_dicts, path, page_sizes, title)
+        attach_digital_images(doc, path)
+        skip = [
+            [block.bbox for block in page.blocks if block.kind == "image" and block.bbox]
+            for page in doc.pages
+        ]
+        return attach_page_decorations(doc, path, skip_boxes_by_page=skip)
     except EngineError:
         raise
     except Exception as exc:

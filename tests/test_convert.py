@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from docx import Document as Docx
+from docx.oxml.ns import qn
 from openpyxl import load_workbook
 from pptx import Presentation
 
@@ -31,9 +32,30 @@ def test_detect_recommends_native(sample_pdf):
     assert info["tables"] >= 2
 
 
+def _all_docx_text(path: str) -> str:
+    d = Docx(path)
+    return "".join(node.text or "" for node in d.element.body.iter(qn("w:t")))
+
+
 def test_docx_output(sample_pdf, out_dir):
     out = convert(sample_pdf, out_dir, ("docx",))["docx"]
     assert os.path.getsize(out) > 5000
+    d = Docx(out)
+    text = _all_docx_text(out)
+    assert "Quarterly Operations Review" in text
+    assert "Order volume up 18 percent" in text
+    xml = d.element.xml
+    assert xml.count("<w:txbxContent") >= 10  # positioned editable text boxes
+    assert xml.count("<w:tblpPr ") == 2
+    assert len(d.sections) == 3
+    assert len(d.tables) >= 2
+    assert d.tables[0].cell(0, 0).text.strip() == "Region"
+    assert '<w:sz w:val="40"/>' in xml  # heading 20pt from PDF
+    assert 'w:fill="1F2937"' in xml and '<w:color w:val="FFFFFF"/>' in xml
+
+
+def test_docx_flow_mode_keeps_word_styles(sample_pdf, out_dir):
+    out = convert(sample_pdf, out_dir, ("docx",), stem="sample-flow", docx_mode="flow")["docx"]
     d = Docx(out)
     text = "\n".join(p.text for p in d.paragraphs)
     assert "Quarterly Operations Review" in text
@@ -43,6 +65,15 @@ def test_docx_output(sample_pdf, out_dir):
     assert "List Bullet" in styles, styles
     assert len(d.tables) >= 2
     assert d.tables[0].cell(0, 0).text.strip() == "Region"
+
+
+def test_cli_docx_mode_flow_and_invalid(sample_pdf, tmp_path, capsys):
+    flow_dir = tmp_path / "flow"
+    assert main(["convert", sample_pdf, "-o", str(flow_dir), "-f", "docx", "--docx-mode", "flow"]) == 0
+    styles = {p.style.name for p in Docx(flow_dir / "sample.docx").paragraphs}
+    assert "List Bullet" in styles
+    with pytest.raises(SystemExit):
+        main(["convert", sample_pdf, "-o", str(tmp_path / "bad"), "--docx-mode", "bogus"])
 
 
 def test_pptx_output(sample_pdf, out_dir):

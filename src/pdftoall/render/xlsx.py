@@ -127,19 +127,43 @@ def render_xlsx(doc: Document, out_path: str) -> str:
             if block.kind == "table" and block.table and block.table.rows:
                 table_no += 1
                 ws = wb.create_sheet(_safe_title(f"P{page.number}_T{table_no}"))
-                for row in block.table.normalized():
+                table = block.table
+                normalized = table.normalized()
+                for row in normalized:
                     parsed = [_parse_number(c) for c in row]
                     ws.append([value for value, _ in parsed])
                     for column, (_, number_format) in enumerate(parsed, start=1):
                         if number_format is not None:
                             ws.cell(row=ws.max_row, column=column).number_format = number_format
+                meta = table.cell_grid()
+                for r, row in enumerate(normalized, start=1):
+                    for c in range(1, len(row) + 1):
+                        cell = ws.cell(row=r, column=c)
+                        info = meta[r - 1][c - 1] if meta and r - 1 < len(meta) and c - 1 < len(meta[r - 1]) else None
+                        if info is not None:
+                            if info.fill:
+                                cell.fill = PatternFill("solid", fgColor=info.fill.lstrip("#").upper())
+                            elif r == 1:
+                                cell.fill = HEADER_FILL
+                            if info.font_size or info.font_name or info.bold or info.italic or info.color:
+                                cell.font = Font(
+                                    name=info.font_name or None,
+                                    size=info.font_size or None,
+                                    bold=info.bold or (r == 1 and not info.font_size),
+                                    italic=info.italic,
+                                    color=(info.color or "").lstrip("#").upper() or None,
+                                )
+                            elif r == 1:
+                                cell.font = HEADER_FONT
+                            if info.align in ("left", "center", "right"):
+                                cell.alignment = Alignment(horizontal=info.align, vertical="center", wrap_text=False)
+                        elif r == 1:
+                            cell.fill, cell.font = HEADER_FILL, HEADER_FONT
                 for c in range(1, ws.max_column + 1):
-                    ws.cell(row=1, column=c).fill = HEADER_FILL
-                    ws.cell(row=1, column=c).font = HEADER_FONT
                     width = max((len(str(ws.cell(row=r, column=c).value or "")) for r in range(1, ws.max_row + 1)), default=8)
                     ws.column_dimensions[get_column_letter(c)].width = min(max(width + 2, 10), 60)
                 ws.freeze_panes = "A2"
-                label = f"{len(block.table.rows)}x{block.table.n_cols} table"
+                label = f"{len(table.rows)}x{table.n_cols} table"
             elif block.kind == "image" and block.image:
                 label = f"image {block.image.width}x{block.image.height}"
             else:
