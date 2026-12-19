@@ -3,12 +3,14 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
 use std::fs;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 const API_PORT: u16 = 8765;
@@ -16,7 +18,22 @@ const ENGINE_PACK_VERSION: &str = "1.0.2";
 const ENGINE_PACK_URL: &str =
     "https://github.com/vkust/PdfToAll/releases/download/v0.1.22/pdftoall-engines-1.0.2-windows-x64.zip";
 
-struct BackendProcess(Mutex<Option<Child>>);
+#[derive(Default)]
+struct BackendInner {
+    child: Option<Child>,
+    error: Option<String>,
+}
+
+struct BackendProcess(Mutex<BackendInner>);
+
+#[derive(Clone, Serialize)]
+struct BackendStatus {
+    ok: bool,
+    port: u16,
+    sidecar: Option<String>,
+    error: Option<String>,
+    log_path: Option<String>,
+}
 
 #[derive(Clone, Serialize)]
 struct EnginePackStatus {
@@ -95,6 +112,29 @@ fn find_sidecar() -> Option<PathBuf> {
     None
 }
 
+fn log_root() -> Option<PathBuf> {
+    if let Some(base) = std::env::var_os("LOCALAPPDATA") {
+        return Some(PathBuf::from(base).join("PdfToAll").join("logs"));
+    }
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share/PdfToAll/logs"))
+}
+
+fn log_line(message: &str) {
+    let Some(dir) = log_root() else {
+        return;
+    };
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(dir.join("api.log")) {
+        let _ = writeln!(file, "[{secs}] {message}");
+    }
+}
+
 fn engine_root() -> Option<PathBuf> {
     if let Ok(custom) = std::env::var("PDFTOALL_ENGINE_PACK_DIR") {
         let trimmed = custom.trim();
@@ -147,9 +187,10 @@ fn engine_pack_status_inner() -> EnginePackStatus {
     }
 }
 
-fn start_backend() -> Option<Child> {
+fn start_backend() -> Result<Option<Child>, String> {
     if api_reachable(API_PORT) {
-        return None; // user already runs a local API (e.g. pdftoall serve)
+        log_line("port 8765 already reachable; using the existing local API");
+        return Ok(None); // user already runs a local API (e.g. pdftoall serve)
     }
     let port = API_PORT.to_string();
     if let Some(pack) = engine_pack_dir() {
@@ -169,25 +210,70 @@ fn start_backend() -> Option<Child> {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         hide_window(&mut command);
-        if let Ok(child) = command.spawn() {
-            return Some(child);
+        match command.spawn() {
+            Ok(child) => {
+                log_line(&format!(
+                    "started engine-pack backend pid={} python={}",
+                    child.id(),
+                    python.display()
+                ));
+                return Ok(Some(child));
+            }
+            Err(err) => {
+                log_line(&format!(
+                    "failed to start engine-pack python {}: {err}; falling back to sidecar",
+                    python.display()
+                ));
+            }
         }
         // Fall through to the bundled native sidecar if the pack cannot start.
     }
-    let path = find_sidecar()?;
+    let path = find_sidecar().ok_or_else(|| {
+        let exe = std::env::current_exe()
+            .map(|value| value.display().to_string())
+            .unwrap_or_else(|_| "?".to_string());
+        format!("pdftoall-api.exe not found next to {exe}")
+    })?;
     let mut command = Command::new(&path);
     command
         .args(["serve", "--host", "127.0.0.1", "--port", &port])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // Keep sidecar output in a log file so a failed first start can be diagnosed.
+    if let Some(dir) = log_root() {
+        let _ = fs::create_dir_all(&dir);
+        if let Ok(file) = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(dir.join("api-server.log"))
+        {
+            if let Ok(stderr) = file.try_clone() {
+                command.stdout(Stdio::from(file)).stderr(Stdio::from(stderr));
+            }
+        }
+    }
+    if !path.is_file() {
+        return Err(format!("sidecar does not exist: {}", path.display()));
+    }
     hide_window(&mut command);
-    command.spawn().ok()
+    match command.spawn() {
+        Ok(child) => {
+            log_line(&format!("started native sidecar pid={} path={}", child.id(), path.display()));
+            Ok(Some(child))
+        }
+        Err(err) => {
+            let message = format!("cannot start {}: {err}", path.display());
+            log_line(&message);
+            Err(message)
+        }
+    }
 }
 
 fn stop_backend(state: &BackendProcess) {
     if let Ok(mut guard) = state.0.lock() {
-        if let Some(mut child) = guard.take() {
+        if let Some(mut child) = guard.child.take() {
             // PyInstaller --onefile is a bootloader parent + Python child; kill the whole
             // tree on Windows, otherwise the child keeps port 8765 alive after the app exits.
             #[cfg(windows)]
@@ -220,9 +306,16 @@ fn restart_backend(app: &AppHandle) {
     if api_reachable(API_PORT) {
         return; // an external API keeps the port; do not touch it
     }
-    let child = start_backend();
+    let (child, error) = match start_backend() {
+        Ok(child) => (child, None),
+        Err(err) => {
+            log_line(&format!("backend restart failed: {err}"));
+            (None, Some(err))
+        }
+    };
     if let Ok(mut guard) = state.0.lock() {
-        *guard = child;
+        guard.child = child;
+        guard.error = error;
     };
 }
 
@@ -383,9 +476,16 @@ fn remove_engine_pack_blocking(app: &AppHandle) -> Result<EnginePackStatus, Stri
     for name in [".installing", ".old"] {
         let _ = fs::remove_dir_all(root.join(name));
     }
-    let child = start_backend();
+    let (child, error) = match start_backend() {
+        Ok(child) => (child, None),
+        Err(err) => {
+            log_line(&format!("backend restart after pack removal failed: {err}"));
+            (None, Some(err))
+        }
+    };
     if let Ok(mut guard) = state.0.lock() {
-        *guard = child;
+        guard.child = child;
+        guard.error = error;
     };
     Ok(engine_pack_status_inner())
 }
@@ -398,18 +498,51 @@ async fn remove_engine_pack(app: AppHandle) -> Result<EnginePackStatus, String> 
     }
 }
 
+#[tauri::command]
+fn backend_status(state: tauri::State<BackendProcess>) -> BackendStatus {
+    let mut stored_error = None;
+    if let Ok(mut guard) = state.0.lock() {
+        if let Some(child) = guard.child.as_mut() {
+            if let Ok(Some(status)) = child.try_wait() {
+                let message = format!("local API process exited: {status}");
+                log_line(&message);
+                guard.child = None;
+                guard.error = Some(message);
+            }
+        }
+        stored_error = guard.error.clone();
+    }
+    let sidecar = find_sidecar().map(|path| path.to_string_lossy().to_string());
+    let log_path = log_root().map(|path| path.join("api.log").to_string_lossy().to_string());
+    BackendStatus {
+        ok: api_reachable(API_PORT),
+        port: API_PORT,
+        sidecar,
+        error: stored_error,
+        log_path,
+    }
+}
+
 fn main() {
+    log_line("starting PdfToAll desktop shell");
     let app = tauri::Builder::default()
         .setup(|app| {
-            let child = start_backend();
-            app.manage(BackendProcess(Mutex::new(child)));
+            let (child, error) = match start_backend() {
+                Ok(child) => (child, None),
+                Err(err) => {
+                    log_line(&format!("initial backend start failed: {err}"));
+                    (None, Some(err))
+                }
+            };
+            app.manage(BackendProcess(Mutex::new(BackendInner { child, error })));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             save_file,
             engine_pack_status,
             install_engine_pack,
-            remove_engine_pack
+            remove_engine_pack,
+            backend_status
         ])
         .build(tauri::generate_context!())
         .expect("error while building PdfToAll desktop shell");

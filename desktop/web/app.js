@@ -37,6 +37,9 @@ const state = {
   enginePackInstalling: false,
   dragDepth: 0,
   idSeq: 0,
+  bootedAt: Date.now(),
+  apiEverOnline: false,
+  apiLastOnlineAt: 0,
 };
 
 const stored = readSettings();
@@ -287,6 +290,8 @@ async function checkHealth(silent = false) {
     if (!response.ok) throw new Error(`${response.status}`);
     const data = await response.json();
     state.apiOnline = true;
+    state.apiEverOnline = true;
+    state.apiLastOnlineAt = Date.now();
     $('api-status').className = 'api-pill api-online';
     const engines = Object.entries(data.engines || {}).filter(([, ok]) => ok).map(([name]) => name).join(', ');
     $('api-status-text').textContent = `API на связи · ${data.version || ''}`;
@@ -297,10 +302,36 @@ async function checkHealth(silent = false) {
     return true;
   } catch (error) {
     state.apiOnline = false;
+    // Cold start: PyInstaller unpacks the sidecar and Windows/AV may scan it;
+    // keep showing "starting" instead of a scary offline error for a while.
+    const recentlyOnline = state.apiEverOnline && Date.now() - state.apiLastOnlineAt < 15000;
+    const starting = (!state.apiEverOnline && Date.now() - state.bootedAt < 25000) || recentlyOnline;
+    if (starting) {
+      $('api-status').className = 'api-pill api-checking';
+      $('api-status-text').textContent = state.apiEverOnline ? 'Перезапускаем локальный API…' : 'Запускаем локальный API…';
+      $('api-status').title = String(error);
+      $('api-hint').textContent = 'Первый запуск локального сервиса может занять несколько секунд, подождите…';
+      window.setTimeout(() => {
+        if (!state.apiOnline) checkHealth(true);
+      }, 500);
+      return false;
+    }
     $('api-status').className = 'api-pill api-offline';
     $('api-status-text').textContent = 'API недоступен';
     $('api-status').title = String(error);
-    $('api-hint').innerHTML = 'Запустите сервис: <code>pdftoall serve --port 8765</code> (или <code>uvicorn pdftoall.api:app --port 8765</code>)';
+    let hint = 'Запустите сервис: pdftoall serve --port 8765 (или uvicorn pdftoall.api:app --port 8765)';
+    try {
+      const invoke = tauriInvoke();
+      if (invoke) {
+        const info = await invoke('backend_status');
+        const details = [];
+        if (info?.error) details.push(`Ошибка запуска: ${info.error}`);
+        else if (info && !info.sidecar) details.push('Рядом с приложением не найден pdftoall-api.exe');
+        if (info?.log_path) details.push(`Лог: ${info.log_path}`);
+        if (details.length) hint += ` ${details.join(' · ')}`;
+      }
+    } catch { /* diagnostics are best-effort */ }
+    $('api-hint').textContent = hint;
     if (!silent) toast('Локальный API не отвечает — проверьте, что он запущен', 'error');
     // The bundled Tauri sidecar can take a second to unpack/start; retry quietly.
     window.setTimeout(() => {
