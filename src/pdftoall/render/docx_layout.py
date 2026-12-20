@@ -14,6 +14,7 @@ block bbox and text wraps inside a box of the original bbox size.
 
 from __future__ import annotations
 
+import contextlib
 import math
 from io import BytesIO
 from xml.sax.saxutils import escape
@@ -304,6 +305,86 @@ def _line_run_xml(line: TextLine, block: Block, default_font: str, body_size: fl
     )
 
 
+def _bullet_marker_shape(block: Block) -> tuple[float, float, float, float] | None:
+    """Page-space oval (x, top, width, height) for native symbol-font circle bullets.
+
+    ZapfDingbats `l` is a black circle. Word's Arial substitute for U+25CF is
+    smaller, so draw the original glyph geometry as a filled VML oval instead.
+    """
+    if block.kind != "bullet" or not block.marker_bbox or not block.marker_body_bbox:
+        return None
+    if block.marker not in ("\u25cf", "\u2022"):
+        return None
+    font = (block.marker_font or "").lower()
+    if "dingbat" not in font and "symbol" not in font:
+        return None
+    size = block.marker_size or 12.0
+    x0, top, _x1, _bottom = block.marker_bbox
+    diameter = 0.722 * size
+    return (x0 + 0.053 * size, top + 0.274 * size, diameter, diameter)
+
+
+def _bullet_marker_xml(block: Block, shape_id: int) -> str:
+    shape = _bullet_marker_shape(block)
+    if shape is None:
+        return ""
+    x, y, width, height = shape
+    style = (
+        f"position:absolute;margin-left:{x:.2f}pt;margin-top:{y:.2f}pt;"
+        f"width:{width:.2f}pt;height:{height:.2f}pt;z-index:50;"
+        "mso-wrap-style:none;mso-position-horizontal-relative:page;"
+        "mso-position-vertical-relative:page"
+    )
+    return (
+        f"<w:r {XML_NS}><w:pict>"
+        f'<v:oval id="PdfToAllBullet{shape_id}" o:spid="_x0000_s{4096 + shape_id}" '
+        f'style="{style}" filled="t" fillcolor="#000000" stroked="f"/>'
+        "</w:pict></w:r>"
+    )
+
+
+def _strip_marker_from_line(line: TextLine, block: Block) -> TextLine:
+    """Return the line without its synthetic bullet text (the marker is a shape)."""
+    marker = sanitize_text(block.marker or "\u25cf").strip() or "\u25cf"
+    runs: list[TextRun] = []
+    removed = False
+    for run in line.runs:
+        text = run.text
+        if not removed:
+            stripped = text.lstrip()
+            if stripped.startswith(marker):
+                removed = True
+                text = stripped[len(marker):].lstrip()
+            elif not stripped:
+                continue
+        if not text:
+            continue
+        runs.append(
+            TextRun(
+                text=text,
+                font_name=run.font_name,
+                font_size=run.font_size,
+                bold=run.bold,
+                italic=run.italic,
+                underline=run.underline,
+                color=run.color,
+            )
+        )
+    body_text = "".join(run.text for run in runs).strip()
+    if not body_text:
+        body_text = sanitize_text(block.text or "")
+    return TextLine(
+        text=body_text,
+        bbox=block.marker_body_bbox or line.bbox,
+        font_size=line.font_size,
+        font_name=line.font_name,
+        bold=line.bold,
+        italic=line.italic,
+        color=line.color,
+        runs=runs,
+    )
+
+
 def _block_textbox_xml(
     block: Block,
     page_width: float,
@@ -314,7 +395,10 @@ def _block_textbox_xml(
     include_shapetype: bool,
 ) -> tuple[str, float, float, float, float] | None:
     x0, top, x1, bottom = (float(v) for v in block.bbox)
+    marker_shape = _bullet_marker_shape(block)
     text_lines = [line for line in block.lines if line.text.strip()]
+    if marker_shape is not None and text_lines:
+        text_lines = [_strip_marker_from_line(text_lines[0], block), *text_lines[1:]]
     if text_lines:
         lines = text_lines
         first_top = min(line.bbox[1] for line in lines)
@@ -324,8 +408,13 @@ def _block_textbox_xml(
         if bottom <= top:
             top, bottom = first_top, last_bottom
         # Wide box + explicit PDF line breaks => lines never reflow unexpectedly.
-        box_x = min(x0 if x1 > x0 else left, left)
-        box_y = min(top, first_top)
+        if marker_shape is not None:
+            # The marker is a separate shape; the text box starts at the body text.
+            box_x = left
+            box_y = first_top
+        else:
+            box_x = min(x0 if x1 > x0 else left, left)
+            box_y = min(top, first_top)
         natural_w = max(right - box_x, 1.0)
         box_w = max(page_width - box_x + 12.0, natural_w * 1.18 + 12.0)
         box_h = max(bottom - box_y, last_bottom - box_y + lines[-1].font_size * 0.35)
@@ -532,6 +621,7 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
         )
 
     rows_xml: list[str] = []
+    first_left_mar: float | None = None
     for r in range(n_rows):
         cells_xml: list[str] = []
         c = 0
@@ -590,6 +680,8 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
                     right_mar = 0.0
             else:
                 left_mar = right_mar = 2.0
+            if r == 0 and c == 0:
+                first_left_mar = left_mar
             tc_mar = (
                 '<w:tcMar><w:top w:w="0" w:type="dxa"/>'
                 f'<w:left w:w="{_twips(left_mar)}" w:type="dxa"/>'
@@ -621,13 +713,17 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
             + "</w:tr>"
         )
 
+    # Word places the first cell's content edge at tblpX (the left border sits
+    # one cell margin further left); compensate the first cell's left padding
+    # plus a measured 0.6pt rounding bias so Word/PDF coordinates agree.
+    word_table_x = table_x + (first_left_mar or 0.0) + 0.6
     table_xml = (
         f'<w:tbl {nsdecls("w")}>'
         "<w:tblPr>"
         '<w:tblStyle w:val="TableGrid"/>'
         f'<w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="0" '
         f'w:bottomFromText="0" w:vertAnchor="page" w:horzAnchor="page" '
-        f'w:tblpX="{_twips(table_x)}" w:tblpY="{_twips(table_y)}"/>'
+        f'w:tblpX="{_twips(word_table_x)}" w:tblpY="{_twips(table_y)}"/>'
         '<w:tblOverlap w:val="overlap"/>'
         f'<w:tblW w:w="{total_twips}" w:type="dxa"/>'
         '<w:jc w:val="left"/>'
@@ -784,6 +880,10 @@ def render_layout_docx(doc: Document, out_path: str) -> str:
             if not (block.text or block.lines):
                 continue
             shape_id += 1
+            marker_xml = _bullet_marker_xml(block, shape_id)
+            if marker_xml:
+                with contextlib.suppress(Exception):
+                    anchor_par._p.append(parse_xml(marker_xml))
             result = _block_textbox_xml(
                 block,
                 page_w,

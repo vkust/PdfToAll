@@ -122,6 +122,10 @@ class _Line:
     italic: bool = False
     color: str = ""
     runs: list[TextRun] = field(default_factory=list)
+    marker_bbox: tuple[float, float, float, float] | None = None
+    marker_body_bbox: tuple[float, float, float, float] | None = None
+    marker_font: str = ""
+    marker_size: float = 0.0
 
 
 def _trim_runs(runs: list[TextRun]) -> tuple[str, list[TextRun], bool, bool, str, bool]:
@@ -243,6 +247,10 @@ def _merge_markers(lines: list[_Line]) -> list[_Line]:
             marker = BULLET_GLYPH_MAP.get(raw_marker, raw_marker if raw_marker in BULLET_PREFIXES else "•")
             if marker in ("-", "*", "\u2014", "\u2013"):
                 marker = "•"
+            nxt.marker_bbox = (line.x0, line.top, line.x1, line.bottom)
+            nxt.marker_body_bbox = (nxt.x0, nxt.top, nxt.x1, nxt.bottom)
+            nxt.marker_font = line.font_name
+            nxt.marker_size = line.size
             nxt.text = f"{marker} {nxt.text}"
             nxt.x0 = min(nxt.x0, line.x0)
             nxt.top = min(nxt.top, line.top)
@@ -489,6 +497,10 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
         size = statistics.median([ln.size for ln in cur])
         bold = all(ln.bold for ln in cur)
         marker = ""
+        marker_bbox = None
+        marker_body_bbox = None
+        marker_font = ""
+        marker_size = 0.0
         marked = _match_list_marker(text)
         if size >= body_size * HEADING_RATIO:
             ratio = size / body_size
@@ -496,6 +508,11 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
         elif marked:
             marker, text = marked
             kind, level = "bullet", 0
+            first = cur[0]
+            marker_bbox = first.marker_bbox
+            marker_body_bbox = first.marker_body_bbox
+            marker_font = first.marker_font
+            marker_size = first.marker_size
         elif size < body_size * 0.9 and len(text) < 80 and text.lower().startswith(("figure", "fig.", "table", "рис", "табл")):
             kind, level = "caption", 0
         else:
@@ -529,6 +546,10 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
                 color=block_color,
                 align=_block_alignment(cur),
                 lines=text_lines,
+                marker_bbox=marker_bbox,
+                marker_body_bbox=marker_body_bbox,
+                marker_font=marker_font,
+                marker_size=marker_size,
             )
         )
 
@@ -1141,6 +1162,10 @@ def parse_pdf(path: str, engine: str = "native") -> Document:
                 [
                     tuple(float(v) for v in b)
                     for b in [*[block.bbox for block in images], *vector_boxes]
+                ]
+                + [
+                    (float(b[0]) - 1.0, float(b[1]) - 1.0, float(b[2]) + 1.0, float(b[3]) + 1.0)
+                    for b in table_boxes
                 ],
             )
             raw_pages.append(

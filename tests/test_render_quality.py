@@ -243,7 +243,9 @@ def test_docx_layout_page_setup_textboxes_floating_table(tmp_path):
     table_obj = d.tables[0]
     assert table_obj.cell(0, 0).text == "Region"
     assert table_obj.cell(1, 1).text == "12400"
-    assert 'w:tblpX="2960" w:tblpY="6000"' in xml
+    # Word positions the first cell content edge at tblpX; add the 4pt first-cell
+    # padding and 0.6pt rounding compensation (148 + 4 + 0.6 = 152.6pt = 3052 twips).
+    assert 'w:tblpX="3052" w:tblpY="6000"' in xml
     assert '<w:gridCol w:w="2000"/>' in xml and '<w:gridCol w:w="4000"/>' in xml
     assert 'w:fill="1F2937"' in xml
     assert '<w:color w:val="FFFFFF"/>' in xml
@@ -322,21 +324,27 @@ def test_docx_layout_native_fidelity_and_flow_mode(sample_pdf, tmp_path):
     text = _docx_text(d)
     assert "Quarterly Operations Review" in text
     assert "Order volume up 18 percent year over year." in text
-    assert "● Order volume" in text  # ZapfDingbats bullet mapped to a visible symbol
+    assert "● Order volume" not in text  # symbol bullet is drawn as a VML oval
     assert len(d.tables) == 2
     assert d.tables[0].cell(0, 0).text.strip() == "Region"
     assert len(d.sections) == 3
     xml = d.element.xml
     assert xml.count("<w:txbxContent") >= 10
+    assert xml.count("<v:oval") == 3
+    # ZapfDingbats bullet ink geometry and text start after the marker.
+    assert 'margin-left:63.33pt;margin-top:233.98pt;width:8.66pt;height:8.66pt' in xml
+    assert 'margin-left:80.69pt;margin-top:232.76pt' in xml
     assert xml.count("<w:tblpPr ") == 2
     assert 'w:fill="1F2937"' in xml
     assert '<w:color w:val="FFFFFF"/>' in xml
     assert 'w:color="94A3B8"' in xml
     assert '<w:jc w:val="right"/>' in xml
-    # table top-left is (99.2, 336.7) pt -> twips ~1984, 6734
-    assert 'w:tblpX="1984"' in xml and 'w:tblpY="6734"' in xml
+    # Word positions cell content at tblpX: 99.21 + 6pt cell padding + 0.6pt = 105.81pt.
+    assert 'w:tblpX="2116"' in xml and 'w:tblpY="6734"' in xml
+    assert 'w:tblpX="3250"' in xml and 'w:tblpY="2494"' in xml
     assert d.styles["Normal"].font.name == "Arial"
-    assert len(_anchors(d)) == 2  # vector decoration layers for pages 1-2 tables
+    # Native tables render their own borders/fills; no duplicated decoration layer.
+    assert len(_anchors(d)) == 0
 
     flow_path = convert(sample_pdf, str(tmp_path), ("docx",), stem="sample-flow", docx_mode="flow")["docx"]
     flow = Docx(flow_path)
@@ -379,7 +387,13 @@ def test_native_lines_and_table_styles_extracted(sample_pdf):
     data = table.cells[1][1]
     assert data and data.align == "right" and data.color == "#000000"
     assert data.text == "12 400" and 0.0 <= data.pad_right < 8.0
-    assert doc.pages[0].background is not None  # table rules/fill extracted as decoration layer
+    # Native table borders/fills live in the table itself, not in a background layer.
+    assert doc.pages[0].background is None
+    bullet = next(b for b in doc.pages[0].blocks if b.kind == "bullet")
+    assert bullet.marker == "●" and bullet.marker_font == "ZapfDingbats"
+    assert bullet.marker_size == pytest.approx(12.0)
+    assert bullet.marker_bbox == pytest.approx((62.69, 230.69, 71.81, 242.69), abs=0.1)
+    assert bullet.marker_body_bbox == pytest.approx((80.69, 232.76, 274.66, 242.76), abs=0.1)
 
 
 def test_docx_native_font_names_extracted(sample_pdf):
@@ -572,6 +586,22 @@ def test_table_borders_are_not_vector_images(sample_pdf):
     doc = parse(sample_pdf)
     images = [block for page in doc.pages for block in page.blocks if block.kind == "image"]
     assert images == []
+
+
+def test_form_lines_still_render_as_background_decoration(tmp_path):
+    from reportlab.lib import colors
+    from reportlab.pdfgen import canvas
+
+    path = tmp_path / "form-lines.pdf"
+    c = canvas.Canvas(str(path), pagesize=(595.0, 842.0))
+    c.setStrokeColor(colors.HexColor("#1F2937"))
+    c.setLineWidth(0.8)
+    c.rect(60, 500, 300, 80, stroke=1, fill=0)
+    c.line(60, 450, 360, 450)
+    c.save()
+    doc = parse(str(path), engine="native")
+    assert doc.pages[0].background is not None
+    assert doc.pages[0].background.width >= 100
 
 
 def test_image_only_scan_keeps_image_and_scanned_flag(image_only_pdf, tmp_path):

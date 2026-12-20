@@ -278,6 +278,16 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `version.py --check --tag 0.1.24` прошёл; в Rust проверка занятого порта заменена на `/health`-идентификацию
   `api_is_pdftoall`, автовыбор свободного порта 8766–8799 и `api_port` для фронтенда; локальная установка
   v0.1.24 и сценарий с чужим процессом на 8765 на этой машине ещё не перепроверялись.
+- **DOCX в Microsoft Word 16 (проверено 20.12.2026):** `samples/quarterly-review.pdf` и `quarterly-review.docx`
+  открыты в Яндекс PDF-просмотрщике и Word (скилл `agent-desktop`, светлый режим просмотра); pdfium-рендер
+  при ширине 990 px сравнивался со снимками Word. Исправлены три Word-расхождения: `tblpX` теперь
+  `table_x + left_margin первой ячейки + 0.6pt` (обе таблицы совпали с исходником ≤1 px), native-таблицы
+  исключены из `Page.background` (не дублируют рамки; фон форм вне таблиц сохранён), символ ● ZapfDingbats
+  рисуется VML `v:oval` по `marker_bbox`/`marker_body_bbox`, текст списка начинается с `80.69pt` без
+  маркера (`layout-preview.js` тоже рисует `v:oval`). Итог: 3 страницы, позиции/цвета/таблицы/списки
+  совпадают визуально; средняя абсолютная разница RGB с pdfium: стр. 1 — 4.99, стр. 2 — 2.57, стр. 3 —
+  0.74 (остаток — растеризация Arial vs Helvetica); тесты `tests/test_render_quality.py` обновлены
+  (116 passed, 1 skipped; `ruff` и `node --check` чистые).
 - **v0.1.22 layout-DOCX (проверено запуском 19.12.2026):** DOCX→PDF через LibreOffice 26.8.3 headless
   (`%TEMP%\opencode\lo-extract\program\soffice.com`, профиль в temp) и сравнение с исходным PDF, отрендеренным
   pdfium при 1.5× (средняя абсолютная разница по каналам 0–255): `samples/quarterly-review.pdf` native —
@@ -762,12 +772,16 @@ API marker, проверенное в версии 2.2.1:
   (`Get-NetTCPConnection`), запустить sidecar вручную; диагностические команды — в `desktop/README.md`.
 - **DOCX: с v0.1.22 по умолчанию абсолютная вёрстка (layout), flow остался опцией.** `render/docx.py`
   диспетчеризует `layout` (default) в `render/docx_layout.py` и `flow` в `_render_flow_docx`. VML-текстовые
-  поля (`w:txbxContent`) реально работают в Word/LibreOffice (проверено рендером LibreOffice 26.8.3 и
-  сравнением с PDF), плавающие таблицы `w:tblpPr` и `wp:anchor`-картинки рендерятся на местах; фоновый
-  векторный слой (`Page.background`) даёт линии форм/плашек. НО: в настоящем Microsoft Word визуально не
-  проверялось (только LibreOffice + python-docx/XML-тесты); docling/marker на сканах не дают шрифт/кегль
-  (Arial + оценка); повёрнутый вертикальный текст не поворачивается; `docx-preview` не понимает VML/плавающие
-  таблицы — для десктопа сделан `layout-preview.js`; для pixel-faithful по-прежнему можно `--libreoffice`.
+  поля (`w:txbxContent`) реально работают в Word/LibreOffice (проверено рендером LibreOffice 26.8.3,
+  сравнением с PDF и 20.12.2026 — открытием DOCX в Microsoft Word 16: `docs/layout_fidelity.md`);
+  плавающие таблицы `w:tblpPr` и `wp:anchor`-картинки рендерятся на местах; фоновый векторный слой
+  (`Page.background`) даёт линии форм/плашек. **Word-фиксы 20.12.2026:** `tblpX` сдвинут на
+  `first_cell_left_margin + 0.6pt` (Word позиционирует по краю содержимого первой ячейки); native-таблицы
+  исключены из `Page.background` (не дублируют рамки; линии форм вне таблиц остаются); маркер ●
+  ZapfDingbats рисуется VML `v:oval` по `Block.marker_bbox`/`marker_body_bbox`, текст переносится на
+  `marker_body_bbox[0]`, `layout-preview.js` рисует `v:oval`. Остаётся: шрифты docling/marker на сканах
+  оцениваются (Arial), повёрнутый вертикальный текст не поворачивается; для pixel-faithful можно
+  `--libreoffice`; тёмная тема Word инвертирует экранные цвета (Вид → Переключение режима).
 - **VML-текстовые поля и таблицы в DOCX — грабли:**
   - `d.element.xml` в тестах содержит `<w:txbxContent>`, а не `<v:txbxContent>`; цвет запуска —
     `<w:color w:val="FFFFFF"/>`, цвет границы таблицы — атрибут `w:color="94A3B8"` на `w:top/left/...`.
@@ -1165,7 +1179,14 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     `tests/test_ocr_quality.py` (11 быстрых + 1 интеграционный marker); итог: Indra остаётся основным
     CPU-OCR, docling — только fallback для многоколоночных цифровых PDF. Следующие шаги по желанию —
     Surya VLM на GPU/vLLM, предобработка сканов, автоязык docling, отдельный asset модели.
-26. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+26. **[сделано]** Проверка DOCX в Microsoft Word (20.12.2026): точная вёрстка проверена как пользователь
+    (Word 16 + Яндекс PDF, снимки через `agent-desktop`); исправлены смещение плавающих таблиц
+    (`tblpX + left_margin + 0.6pt`), дублирование native-таблиц в `Page.background` и маркер ●
+    (VML `v:oval` по геометрии ZapfDingbats + текст с `marker_body_bbox[0]`), `layout-preview.js` рисует
+    `v:oval`; отчёт — `docs/layout_fidelity.md`, тесты `tests/test_render_quality.py` (116 passed, 1 skipped).
+    Осталось: точное пиксельное совпадение шрифтов Helvetica vs Arial невозможно без встраивания шрифта;
+    docling/marker на сканах — оценка кегля/шрифта; повернутый текст.
+27. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине; при желании — поворот вертикального текста в layout-DOCX и дальнейшее
     улучшение docling/marker на формах/сканах.
 

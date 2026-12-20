@@ -274,6 +274,33 @@ async function addDrawings(pEl, pageEl, loader) {
   }
 }
 
+function addBulletOvals(pEl, pageEl) {
+  const ovals = pEl.getElementsByTagNameNS(NS.v, 'oval');
+  for (const oval of ovals) {
+    const style = parseStyleAttr(oval.getAttribute('style'));
+    const x = num(style['margin-left']);
+    const y = num(style['margin-top']);
+    const width = num(style.width, 1);
+    const height = num(style.height, 1);
+    if (oval.getAttribute('filled') !== 't') continue;
+    const fill = hexColor(oval.getAttribute('fillcolor'), '#000000');
+    if (!fill) continue;
+    const dot = document.createElement('div');
+    dot.className = 'lp-shape lp-bullet';
+    dot.style.left = `${x * PX_PER_PT}px`;
+    dot.style.top = `${y * PX_PER_PT}px`;
+    dot.style.width = `${Math.max(width, 0.5) * PX_PER_PT}px`;
+    dot.style.height = `${Math.max(height, 0.5) * PX_PER_PT}px`;
+    dot.style.borderRadius = '50%';
+    dot.style.background = fill;
+    const zIndex = parseInt(style['z-index'] || '50', 10);
+    dot.style.zIndex = String(Number.isFinite(zIndex) ? zIndex : 50);
+    dot.style.pointerEvents = 'none';
+    dot.style.userSelect = 'none';
+    pageEl.appendChild(dot);
+  }
+}
+
 function addTextboxes(pEl, pageEl) {
   const shapes = pEl.getElementsByTagNameNS(NS.v, 'shape');
   for (const shape of shapes) {
@@ -490,6 +517,7 @@ async function renderLayoutDocument(xmlDoc, zip, container) {
       if (name === 'p') {
         await addDrawings(item, pageEl, loader);
         addTextboxes(item, pageEl);
+        addBulletOvals(item, pageEl);
       } else if (name === 'tbl') {
         const table = renderTable(item);
         if (table) pageEl.appendChild(table);
