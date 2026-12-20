@@ -812,6 +812,20 @@ def _cell_paragraph_xml(cell: TableCell, fallback_font: str, fallback_size: floa
         fallback_italic=cell.italic,
         fallback_color=cell.color,
     )
+    if "\n" in (cell.text or "") and not cell.runs:
+        # OCR-reconstructed table cells keep original visual line breaks.
+        pieces = []
+        for part in sanitize_text(cell.text).split("\n"):
+            piece = _run_xml(
+                part,
+                font=cell.font_name or fallback_font,
+                size=cell.font_size or fallback_size,
+                bold=cell.bold,
+                italic=cell.italic,
+                color=cell.color,
+            )
+            pieces.append(piece)
+        runs_xml = "<w:br/>".join(pieces)
     if not cell.text and not runs_xml:
         runs_xml = ""
     return _paragraph_xml(runs_xml, align=align, line_height=0.0, line_rule="auto")

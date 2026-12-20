@@ -24,6 +24,7 @@ from html.parser import HTMLParser
 
 from .ingest import attach_digital_images, attach_page_decorations
 from .model import Block, Document, ImageAsset, Page, Table, sanitize_text
+from .ocr_layout import estimate_scan_font_size, reconstruct_ocr_page
 
 DEFAULT_PAGE = (595.0, 842.0)
 LIST_MARKERS = "\u2022\u25cf\u25aa\u25e6"
@@ -458,6 +459,23 @@ def _marker_blocks(block: dict, sx: float, sy: float, ox: float, oy: float) -> l
     return [Block(kind="paragraph", text=text, bbox=bbox)] if text else []
 
 
+def _append_marker_json_page(page_raw: dict, page: Page) -> None:
+    if not isinstance(page_raw, dict):
+        return
+    raw_bbox = page_raw.get("bbox") or [0.0, 0.0, page.width, page.height]
+    try:
+        bw = float(raw_bbox[2]) - float(raw_bbox[0])
+        bh = float(raw_bbox[3]) - float(raw_bbox[1])
+        ox, oy = float(raw_bbox[0]), float(raw_bbox[1])
+    except (TypeError, ValueError, IndexError):
+        bw, bh, ox, oy = page.width, page.height, 0.0, 0.0
+    sx = page.width / bw if bw > 0 else 1.0
+    sy = page.height / bh if bh > 0 else 1.0
+    for block_raw in page_raw.get("children") or []:
+        if isinstance(block_raw, dict):
+            page.blocks.extend(_marker_blocks(block_raw, sx, sy, ox, oy))
+
+
 def _document_from_marker_pages(
     page_dicts: list[dict],
     path: str,
@@ -478,25 +496,138 @@ def _document_from_marker_pages(
         pages.append(Page(number=index + 1, width=width, height=height))
 
     for index, page_raw in enumerate(page_dicts):
-        if index >= len(pages) or not isinstance(page_raw, dict):
-            continue
-        page = pages[index]
-        raw_bbox = page_raw.get("bbox") or [0.0, 0.0, page.width, page.height]
-        try:
-            bw = float(raw_bbox[2]) - float(raw_bbox[0])
-            bh = float(raw_bbox[3]) - float(raw_bbox[1])
-            ox, oy = float(raw_bbox[0]), float(raw_bbox[1])
-        except (TypeError, ValueError, IndexError):
-            bw, bh, ox, oy = page.width, page.height, 0.0, 0.0
-        sx = page.width / bw if bw > 0 else 1.0
-        sy = page.height / bh if bh > 0 else 1.0
-        for block_raw in page_raw.get("children") or []:
-            if isinstance(block_raw, dict):
-                page.blocks.extend(_marker_blocks(block_raw, sx, sy, ox, oy))
+        if index < len(pages):
+            _append_marker_json_page(page_raw, pages[index])
 
     doc = Document(pages=pages, source=path, engine="marker", title=sanitize_text(title))
     doc.scanned = doc.char_count < 40 * max(1, doc.page_count)
     return doc
+
+
+def _document_from_marker_capture(
+    page_dicts: list[dict],
+    captured: list[tuple[object, float, float, object]],
+    path: str,
+    page_sizes: list[tuple[float, float]] | None,
+    title: str,
+    work_path: str | None = None,
+) -> Document:
+    """Rebuild OCR pages from raw Indra lines + detected table rules."""
+    page_sizes = page_sizes or []
+    page_count = max(len(page_dicts), len(page_sizes), 1)
+    pages: list[Page] = []
+    for index in range(page_count):
+        if index < len(page_sizes):
+            width, height = page_sizes[index]
+        else:
+            raw_bbox = (page_dicts[index].get("bbox") if index < len(page_dicts) else None) or [0, 0, *DEFAULT_PAGE]
+            width = float(raw_bbox[2]) - float(raw_bbox[0]) if len(raw_bbox) >= 4 else DEFAULT_PAGE[0]
+            height = float(raw_bbox[3]) - float(raw_bbox[1]) if len(raw_bbox) >= 4 else DEFAULT_PAGE[1]
+        pages.append(Page(number=index + 1, width=width, height=height))
+
+    body_size = estimate_scan_font_size(captured)
+    pdf_doc = None
+    try:
+        import numpy as np  # type: ignore
+        import pypdfium2 as pdfium  # type: ignore
+
+        pdf_doc = pdfium.PdfDocument(str(work_path or path))
+    except Exception:
+        np = None  # type: ignore[assignment]
+        pdf_doc = None
+
+    try:
+        for index in range(page_count):
+            page = pages[index]
+            used_ocr = False
+            if index < len(captured):
+                raw_page, orig_w, orig_h, _result = captured[index]
+                source = str(getattr(raw_page, "source", "") or "").lower()
+                if source and source not in ("text", "hybrid"):
+                    gray = None
+                    if pdf_doc is not None and np is not None and index < len(pdf_doc):
+                        try:
+                            rendered = pdf_doc[index].render(scale=192.0 / 72.0).to_pil().convert("L")
+                            gray = np.asarray(rendered)
+                        except Exception:
+                            gray = None
+                    blocks = reconstruct_ocr_page(
+                        raw_page,
+                        float(orig_w),
+                        float(orig_h),
+                        page,
+                        gray,
+                        dpi=192.0,
+                        body_size=body_size,
+                    )
+                    if blocks is not None:
+                        page.blocks.extend(blocks)
+                        used_ocr = True
+            if not used_ocr and index < len(page_dicts):
+                _append_marker_json_page(page_dicts[index], page)
+    finally:
+        if pdf_doc is not None:
+            with contextlib.suppress(Exception):
+                pdf_doc.close()
+
+    doc = Document(pages=pages, source=path, engine="marker", title=sanitize_text(title))
+    doc.scanned = doc.char_count < 40 * max(1, doc.page_count)
+    return doc
+
+
+def _pdf_scan_flags(path: str) -> list[bool]:
+    try:
+        import pdfplumber
+
+        with pdfplumber.open(path) as pdf:
+            return [len(p.chars or []) < 40 for p in pdf.pages]
+    except Exception:
+        return []
+
+
+def _prepare_scan_pdf(path: str) -> tuple[str, str | None]:
+    """Preprocess fully scanned PDFs for OCR and return (input_path, temp_path).
+
+    The blue channel suppresses blue ink stamps/signatures while keeping black
+    text dark; autocontrast cleans the scanned paper background. Marker then
+    sees a clean scan instead of a colored stamp overlapping the header text.
+    """
+    flags = _pdf_scan_flags(path)
+    if not flags or not all(flags) or len(flags) > 100:
+        return path, None
+    temp_path: str | None = None
+    try:
+        import tempfile
+
+        import pypdfium2 as pdfium  # type: ignore
+        from PIL import ImageOps  # type: ignore
+
+        pdf = pdfium.PdfDocument(str(path))
+        pages = []
+        try:
+            for index in range(len(pdf)):
+                rendered = pdf[index].render(scale=300.0 / 72.0).to_pil().convert("RGB")
+                _red, _green, blue = rendered.split()
+                pages.append(ImageOps.autocontrast(blue))
+        finally:
+            pdf.close()
+        if not pages:
+            return path, None
+        with tempfile.NamedTemporaryFile(prefix="pdftoall-scan-", suffix=".pdf", delete=False) as tmp:
+            temp_path = tmp.name
+        pages[0].save(
+            temp_path,
+            "PDF",
+            save_all=True,
+            append_images=pages[1:],
+            resolution=300.0,
+        )
+        return temp_path, temp_path
+    except Exception:
+        if temp_path:
+            with contextlib.suppress(Exception):
+                os.unlink(temp_path)
+        return path, None
 
 
 def _parse_marker(path: str) -> Document:
@@ -507,15 +638,45 @@ def _parse_marker(path: str) -> Document:
     except Exception as exc:  # pragma: no cover - optional dep
         raise EngineError("marker not installed: pip install 'pdftoall[marker]'") from exc
 
+    captured: list[tuple[object, float, float, object]] = []
+    patched_cls = None
+    original_method = None
+    try:
+        from marker.ocr.indra import IndraRecognitionPredictor  # type: ignore
+
+        original_method = IndraRecognitionPredictor._page_to_ocr_result
+
+        def _capture_method(self, page, orig_w, orig_h):
+            result = original_method(self, page, orig_w, orig_h)
+            captured.append((page, float(orig_w), float(orig_h), result))
+            return result
+
+        IndraRecognitionPredictor._page_to_ocr_result = _capture_method
+        patched_cls = IndraRecognitionPredictor
+    except Exception:
+        captured = []
+        patched_cls = None
+        original_method = None
+
+    input_path, temp_path = _prepare_scan_pdf(path)
     try:
         page_sizes, title = _pdf_page_info(path)
         converter = PdfConverter(artifact_dict=create_model_dict(), renderer="marker.renderers.json.JSONRenderer")
-        rendered = converter(path)
+        try:
+            rendered = converter(input_path)
+        finally:
+            if patched_cls is not None and original_method is not None:
+                patched_cls._page_to_ocr_result = original_method
         pages_raw = getattr(rendered, "children", None) or []
         page_dicts = [page.model_dump() if hasattr(page, "model_dump") else page for page in pages_raw]
         if not page_dicts:
             raise EngineError("marker returned no pages")
-        doc = _document_from_marker_pages(page_dicts, path, page_sizes, title)
+        if captured and len(captured) == len(page_dicts):
+            doc = _document_from_marker_capture(
+                page_dicts, captured, path, page_sizes, title, work_path=input_path
+            )
+        else:
+            doc = _document_from_marker_pages(page_dicts, path, page_sizes, title)
         attach_digital_images(doc, path)
         skip = [
             [block.bbox for block in page.blocks if block.kind == "image" and block.bbox]
@@ -526,6 +687,10 @@ def _parse_marker(path: str) -> Document:
         raise
     except Exception as exc:
         raise EngineError(f"marker failed to parse PDF: {exc}") from exc
+    finally:
+        if temp_path:
+            with contextlib.suppress(Exception):
+                os.unlink(temp_path)
 
 
 # ---------------------------------------------------------------- registry
