@@ -10,6 +10,7 @@ import subprocess
 import sys
 from io import BytesIO
 from itertools import pairwise
+from pathlib import Path
 
 import pytest
 from docx import Document as Docx
@@ -586,6 +587,143 @@ def test_table_borders_are_not_vector_images(sample_pdf):
     doc = parse(sample_pdf)
     images = [block for page in doc.pages for block in page.blocks if block.kind == "image"]
     assert images == []
+
+
+def test_native_font_aliases_and_cid_bullets():
+    from pdftoall.ingest import _char_text, _clean_font_name, _is_bold_font, _is_italic_font
+
+    assert _clean_font_name("ABCDEF+NimbusRomNo9L-Regu") == "Times New Roman"
+    assert _clean_font_name("ABCDEF+HelveticaNeueLTStd-Roman") == "Arial"
+    assert _clean_font_name("ABCDEF+HelveticaNeueLTStd-BlkCn") == "Arial Narrow"
+    assert _clean_font_name("ABCDEF+ITCFranklinGothicStd-Demi") == "Arial"
+    assert _clean_font_name("XEXHSJ+SFTT1000") == "Arial"
+    assert _clean_font_name("BAAAAA+SegoeUI") == "Segoe UI"
+    assert _clean_font_name("NPFFIL+ArialUnicodeMS+1") == "Arial"
+    assert _clean_font_name("ABCDEF+CMSY7") == "Cambria Math"
+    assert _is_bold_font("NimbusRomNo9L-Medi") and _is_bold_font("HelveticaNeueLTStd-Bd")
+    assert _is_italic_font("NimbusRomNo9L-ReguItal") and _is_italic_font("HelveticaNeueLTStd-It")
+    assert _is_italic_font("HelveticaNeueLTStd-BdIt")
+    assert _char_text("(cid:127)") == "\u2022"
+    assert _char_text("\u2217") == "*"
+
+
+def test_corpus_cid_bullets_and_chromium_thin_rect_table_borders(tmp_path):
+    corpus = Path(__file__).resolve().parent.parent / "benchmarks" / "corpus"
+    report = parse(str(corpus / "01_digital_report.pdf"), engine="native")
+    bullets = [block for block in report.pages[0].blocks if block.kind == "bullet"]
+    assert len(bullets) == 3
+    assert all(block.marker == "\u2022" and block.marker_body_bbox for block in bullets)
+    out = convert(str(corpus / "01_digital_report.pdf"), str(tmp_path), ("docx",))["docx"]
+    xml = Docx(out).element.xml
+    assert "<w:tab/>" in xml and "<w:tabs>" in xml
+
+    cyr = parse(str(corpus / "04_cyrillic_digital.pdf"), engine="native")
+    table = cyr.pages[0].tables[0]
+    assert table.border_color == "#475569"
+    assert table.border_width == pytest.approx(0.8, abs=0.2)
+    assert cyr.pages[0].background is None
+
+
+def test_docx_layout_justified_indented_paragraph(tmp_path):
+    from reportlab.lib.enums import TA_JUSTIFY
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Paragraph, SimpleDocTemplate
+
+    pdf = tmp_path / "justified.pdf"
+    style = ParagraphStyle(
+        "Justified",
+        fontName="Helvetica",
+        fontSize=10,
+        leading=12,
+        alignment=TA_JUSTIFY,
+        firstLineIndent=24,
+    )
+    text = (
+        "Throughput grew in every region for the fourth consecutive quarter while regional teams "
+        "reviewed capacity plans and resolved open incidents without delaying any scheduled delivery. "
+        "The next period focuses on maintaining service levels and improving response times across "
+        "all support queues and warehouse locations. "
+        "Final short line."
+    )
+    SimpleDocTemplate(str(pdf), pagesize=(400, 400), leftMargin=30, rightMargin=30, topMargin=30).build(
+        [Paragraph(text, style)]
+    )
+    doc = parse(str(pdf), engine="native")
+    block = next(block for block in doc.pages[0].blocks if block.kind == "paragraph")
+    assert block.align == "justify" and len(block.lines) >= 3
+    assert block.lines[0].bbox[0] > block.lines[1].bbox[0] + 10
+    out = convert(str(pdf), str(tmp_path), ("docx",))["docx"]
+    xml = Docx(out).element.xml
+    assert '<w:jc w:val="both"/>' in xml
+    assert "<w:br/>" in xml
+    assert 'w:firstLine="480"' in xml  # 24pt first-line indent in twips
+
+
+def test_docx_layout_rotated_text_becomes_anchored_image(tmp_path):
+    from reportlab.pdfgen import canvas
+
+    pdf = tmp_path / "rotated.pdf"
+    c = canvas.Canvas(str(pdf), pagesize=(300, 300))
+    c.setFont("Helvetica", 12)
+    c.saveState()
+    c.translate(40, 60)
+    c.rotate(90)
+    c.drawString(0, 0, "Vertical stamp 123")
+    c.restoreState()
+    c.drawString(100, 240, "Normal body text")
+    c.save()
+    doc = parse(str(pdf), engine="native")
+    page = doc.pages[0]
+    rotated_images = [block for block in page.blocks if block.kind == "image"]
+    assert len(rotated_images) == 1
+    image = rotated_images[0]
+    assert image.bbox[3] - image.bbox[1] > image.bbox[2] - image.bbox[0]
+    assert image.image is not None and image.image.data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert "Normal body text" in page.text
+    assert not any(block.rotation for block in page.blocks)
+    out = convert(str(pdf), str(tmp_path), ("docx",))["docx"]
+    d = Docx(out)
+    assert len(_anchors(d)) == 1
+    assert "Normal body text" in _docx_text(d)
+
+
+def test_docx_layout_line_width_fit_and_star_footnote(monkeypatch, tmp_path):
+    from reportlab.pdfgen import canvas
+
+    from pdftoall.ingest import _match_list_marker
+    from pdftoall.render import docx_layout
+
+    # A footnote star glued to text is not a list bullet; "* item" still is.
+    assert _match_list_marker("*Equal contribution.") is None
+    assert _match_list_marker("* item") is not None
+
+    line = TextLine(
+        text="Wide measured line",
+        bbox=(20.0, 20.0, 100.0, 30.0),
+        font_name="Arial",
+        font_size=10.0,
+        runs=[TextRun(text="Wide measured line", font_name="Arial", font_size=10.0)],
+    )
+    block = Block(kind="paragraph", bbox=(20.0, 20.0, 100.0, 30.0), lines=[line])
+    monkeypatch.setattr(docx_layout, "_measure_line_width", lambda *args: 120.0)
+    spacing = docx_layout._fit_line_spacing(line, block, "Arial", 10.0, 80.0)
+    assert spacing == round((80.0 - 120.0) * 20.0 / len(line.text))
+    assert spacing < 0
+
+    pdf = tmp_path / "fit.pdf"
+    c = canvas.Canvas(str(pdf), pagesize=(300, 120))
+    c.setFont("Helvetica", 10)
+    c.drawString(20, 80, "Wide measured line")
+    c.save()
+    out = convert(str(pdf), str(tmp_path), ("docx",))["docx"]
+    d = Docx(out)
+    run_spacings = [
+        node.get(qn("w:val"))
+        for node in d.element.body.iter(qn("w:spacing"))
+        if node.get(qn("w:val")) is not None
+    ]
+    assert any(int(value) < 0 for value in run_spacings)
+    assert "Wide measured line" in _docx_text(d)
 
 
 def test_form_lines_still_render_as_background_decoration(tmp_path):

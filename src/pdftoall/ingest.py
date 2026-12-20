@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import logging
+import math
 import re
 import statistics
 from dataclasses import dataclass, field
@@ -41,24 +42,42 @@ PAGE_NUMBER_RE = re.compile(
 
 def _clean_font_name(name: str) -> str:
     """Map common PDF PostScript font names to familiar Word font families."""
-    raw = name.split("+")[-1].strip()
+    raw = name.split("+", 1)[-1].strip()
     low = raw.lower()
     if not raw:
         return ""
-    if "times" in low:
+    if any(token in low for token in ("times", "nimbusrom", "liberationserif", "freeserif", "tinos")):
         return "Times New Roman"
-    if "arial" in low or "helvetica" in low:
+    if any(
+        token in low
+        for token in (
+            "arial",
+            "helvetica",
+            "nimbussans",
+            "liberationsans",
+            "freesans",
+            "arimo",
+            "franklingothic",
+            "sftt",
+        )
+    ):
+        if any(token in low for token in ("narrow", "condensed", "-cn", "blkcn")):
+            return "Arial Narrow"
         return "Arial"
-    if "calibri" in low:
+    if any(token in low for token in ("segoeui", "segoe ui")):
+        return "Segoe UI"
+    if any(token in low for token in ("calibri",)):
         return "Calibri"
-    if "cambria" in low:
+    if any(token in low for token in ("cambria",)):
         return "Cambria"
-    if "georgia" in low:
+    if any(token in low for token in ("georgia",)):
         return "Georgia"
-    if "verdana" in low:
+    if any(token in low for token in ("verdana",)):
         return "Verdana"
-    if "courier" in low:
+    if any(token in low for token in ("courier", "nimbusmono", "nimbusmonl", "liberationmono")):
         return "Courier New"
+    if low.startswith(("cmsy", "cmmi", "cmr", "cmbx", "cmex", "cmsl", "cmtt")):
+        return "Cambria Math"
     return raw.split("-")[0] or raw
 
 
@@ -91,12 +110,15 @@ def _color_hex(value) -> str:
 
 def _is_bold_font(font: str) -> bool:
     low = font.lower()
-    return any(token in low for token in ("bold", "black", "heavy", "semibold", "demi"))
+    return any(
+        token in low
+        for token in ("bold", "black", "heavy", "semibold", "demi", "medi", "-bd", "bdit", "blk")
+    )
 
 
 def _is_italic_font(font: str) -> bool:
     low = font.lower()
-    return "italic" in low or "oblique" in low
+    return any(token in low for token in ("italic", "oblique", "ital", "-it", "bdit"))
 
 
 def _dominant(values: list[str]) -> str:
@@ -126,6 +148,7 @@ class _Line:
     marker_body_bbox: tuple[float, float, float, float] | None = None
     marker_font: str = ""
     marker_size: float = 0.0
+    rotation: float = 0.0
 
 
 def _trim_runs(runs: list[TextRun]) -> tuple[str, list[TextRun], bool, bool, str, bool]:
@@ -152,6 +175,16 @@ def _trim_runs(runs: list[TextRun]) -> tuple[str, list[TextRun], bool, bool, str
     return text, runs, bold, italic, color, font_name
 
 
+def _char_text(value) -> str:
+    """Normalize PDF glyph placeholders we can map to visible Unicode."""
+    text = str(value if value is not None else "")
+    if text in ("(cid:127)", "\x7f"):
+        return "\u2022"
+    if text == "\u2217":
+        return "*"
+    return text
+
+
 def _line_from_chars(row: list[dict]) -> _Line | None:
     row.sort(key=lambda c: c["x0"])
     runs: list[TextRun] = []
@@ -159,11 +192,11 @@ def _line_from_chars(row: list[dict]) -> _Line | None:
         if i:
             prev = row[i - 1]
             gap = ch["x0"] - prev["x1"]
-            if gap > max(1.0, ch["size"] * 0.22) and runs and not runs[-1].text.endswith(" "):
+            if gap > max(0.8, ch["size"] * 0.16) and runs and not runs[-1].text.endswith(" "):
                 runs[-1].text += " "
         raw_font = str(ch.get("fontname", "") or "")
         style = TextRun(
-            text=sanitize_text(str(ch.get("text", ""))),
+            text=sanitize_text(_char_text(ch.get("text", ""))),
             font_name=_clean_font_name(raw_font),
             font_size=round(float(ch.get("size", 0.0) or 0.0), 1),
             bold=_is_bold_font(raw_font),
@@ -199,10 +232,111 @@ def _line_from_chars(row: list[dict]) -> _Line | None:
     )
 
 
+def _char_rotation(ch: dict) -> float:
+    """Return the snapped visual rotation (0/90/180/270) of a PDF character."""
+    if ch.get("upright", True):
+        return 0.0
+    matrix = ch.get("matrix") or ()
+    try:
+        a, b = float(matrix[0]), float(matrix[1])
+    except (TypeError, ValueError, IndexError):
+        return 90.0
+    if abs(a) < 1e-6 and abs(b) < 1e-6:
+        return 90.0
+    deg = math.degrees(math.atan2(b, a))
+    snapped = round(deg / 90.0) * 90.0
+    if abs(deg - snapped) <= 20.0:
+        return float(snapped % 360)
+    return 90.0
+
+
+def _rotated_lines_from_chars(chars: list[dict]) -> list[_Line]:
+    """Build vertical/rotated text lines (90 or 270 degrees) with font size from glyph thickness."""
+    if not chars:
+        return []
+    groups: list[tuple[float, list[dict]]] = []
+    for ch in sorted(chars, key=lambda c: (c["x0"], c["x1"], c["top"])):
+        width = float(ch["x1"]) - float(ch["x0"])
+        font_size = width if width > 1.0 else float(ch.get("size", 10.0) or 10.0)
+        center = (float(ch["x0"]) + float(ch["x1"])) / 2.0
+        for index, (group_center, items) in enumerate(groups):
+            if abs(center - group_center) <= max(3.0, font_size * 0.55):
+                items.append(ch)
+                groups[index] = (
+                    (group_center * len(items) + center) / (len(items) + 1),
+                    items,
+                )
+                break
+        else:
+            groups.append((center, [ch]))
+    out: list[_Line] = []
+    for _center, items in groups:
+        angle = float(round(statistics.median([_char_rotation(c) for c in items]) / 90.0) * 90 % 360)
+        if angle == 90.0:
+            items.sort(key=lambda c: (float(c["top"]) + float(c["bottom"])) / 2.0, reverse=True)
+            gap_fn = lambda prev, nxt: float(prev["top"]) - float(nxt["bottom"])  # noqa: E731
+        else:
+            items.sort(key=lambda c: (float(c["top"]) + float(c["bottom"])) / 2.0)
+            gap_fn = lambda prev, nxt: float(nxt["top"]) - float(prev["bottom"])  # noqa: E731
+        runs: list[TextRun] = []
+        sizes: list[float] = []
+        for index, ch in enumerate(items):
+            width = float(ch["x1"]) - float(ch["x0"])
+            font_size = round(width if width > 1.0 else float(ch.get("size", 0.0) or 0.0), 1)
+            raw_font = str(ch.get("fontname", "") or "")
+            if index:
+                gap = gap_fn(items[index - 1], ch)
+                if gap > max(0.8, font_size * 0.16) and runs and not runs[-1].text.endswith(" "):
+                    runs[-1].text += " "
+            style = TextRun(
+                text=sanitize_text(_char_text(ch.get("text", ""))),
+                font_name=_clean_font_name(raw_font),
+                font_size=font_size,
+                bold=_is_bold_font(raw_font),
+                italic=_is_italic_font(raw_font),
+                color=_color_hex(ch.get("non_stroking_color")),
+            )
+            if (
+                runs
+                and runs[-1].font_name == style.font_name
+                and runs[-1].font_size == style.font_size
+                and runs[-1].bold == style.bold
+                and runs[-1].italic == style.italic
+                and runs[-1].color == style.color
+            ):
+                runs[-1].text += style.text
+            else:
+                runs.append(style)
+            if font_size > 0:
+                sizes.append(font_size)
+        text, runs, bold, italic, color, font_name = _trim_runs(runs)
+        if not text:
+            continue
+        out.append(
+            _Line(
+                text=text,
+                x0=min(float(c["x0"]) for c in items),
+                x1=max(float(c["x1"]) for c in items),
+                top=min(float(c["top"]) for c in items),
+                bottom=max(float(c["bottom"]) for c in items),
+                size=round(statistics.median(sizes), 1) if sizes else 10.0,
+                bold=bold,
+                font_name=font_name,
+                italic=italic,
+                color=color,
+                runs=runs,
+                rotation=angle,
+            )
+        )
+    return out
+
+
 def _lines_from_chars(chars: list[dict], y_tol: float = 2.0) -> list[_Line]:
     """Group characters into visual lines, splitting columns/far segments."""
+    upright = [ch for ch in chars if _char_rotation(ch) == 0.0]
+    rotated = [ch for ch in chars if _char_rotation(ch) != 0.0]
     rows: list[list[dict]] = []
-    for ch in sorted(chars, key=lambda c: (round(c["top"], 1), c["x0"])):
+    for ch in sorted(upright, key=lambda c: (round(c["top"], 1), c["x0"])):
         if not ch.get("text", "").strip():
             continue
         for row in rows:
@@ -219,8 +353,10 @@ def _lines_from_chars(chars: list[dict], y_tol: float = 2.0) -> list[_Line]:
         for ch in row[1:]:
             prev = segments[-1][-1]
             gap = ch["x0"] - prev["x1"]
-            # Large horizontal gaps separate columns / header sides / page numbers.
-            if gap > max(24.0, max(ch["size"], prev["size"]) * 3.0):
+            # Large horizontal gaps separate columns / author grids / header
+            # sides / page numbers. Normal word spaces are far narrower; an
+            # em-scale gap separates layout segments.
+            if gap > max(8.0, max(ch["size"], prev["size"]) * 1.25):
                 segments.append([ch])
             else:
                 segments[-1].append(ch)
@@ -228,9 +364,11 @@ def _lines_from_chars(chars: list[dict], y_tol: float = 2.0) -> list[_Line]:
             line = _line_from_chars(segment)
             if line is not None:
                 lines.append(line)
-    lines.sort(key=lambda ln: (ln.top, ln.x0))
+    lines.extend(_rotated_lines_from_chars(rotated))
     for line in lines:
-        if len(line.text) <= 2 and (line.text in BULLET_GLYPHS or "dingbat" in line.text.lower()):
+        if line.rotation == 0.0 and len(line.text) <= 2 and (
+            line.text in BULLET_GLYPHS or "dingbat" in line.text.lower()
+        ):
             line.marker = True
     return _merge_markers(lines)
 
@@ -242,7 +380,13 @@ def _merge_markers(lines: list[_Line]) -> list[_Line]:
     while i < len(lines):
         line = lines[i]
         nxt = lines[i + 1] if i + 1 < len(lines) else None
-        if line.marker and nxt is not None and abs(nxt.top - line.top) <= max(line.size, nxt.size) * 0.9:
+        if (
+            line.rotation == 0.0
+            and line.marker
+            and nxt is not None
+            and nxt.rotation == 0.0
+            and abs(nxt.top - line.top) <= max(line.size, nxt.size) * 0.9
+        ):
             raw_marker = line.text.strip()
             marker = BULLET_GLYPH_MAP.get(raw_marker, raw_marker if raw_marker in BULLET_PREFIXES else "•")
             if marker in ("-", "*", "\u2014", "\u2013"):
@@ -287,7 +431,7 @@ def _body_size(lines: list[_Line]) -> float:
     """Most common font size weighted by how much text it carries."""
     weight: dict[float, int] = {}
     for line in lines:
-        if line.marker:
+        if line.marker or line.rotation != 0.0:
             continue
         weight[round(line.size, 1)] = weight.get(round(line.size, 1), 0) + len(line.text)
     return max(weight.items(), key=lambda kv: kv[1])[0] if weight else 10.0
@@ -305,8 +449,9 @@ def _match_list_marker(text: str) -> tuple[str, str] | None:
     if ch not in BULLET_PREFIXES:
         return None
     rest = t[1:]
-    if ch in DASH_MARKERS:
-        # "-5 градусов" is a negative number, not a bullet.
+    if ch in DASH_MARKERS or ch == "*":
+        # "-5 градусов" is a negative number and "*Equal contribution" is a
+        # footnote marker, not a list item, unless whitespace follows.
         if not rest[:1].isspace():
             return None
         rest = rest.lstrip()
@@ -444,17 +589,19 @@ def _block_alignment(lines: list[_Line]) -> str:
     lefts = [ln.x0 for ln in lines]
     rights = [ln.x1 for ln in lines]
     widths = [ln.x1 - ln.x0 for ln in lines]
-    if max(centers) - min(centers) <= 3.0 and max(widths) - min(widths) > 4.0:
-        return "center"
-    if max(rights) - min(rights) <= 3.0 and max(widths) - min(widths) > 4.0:
-        return "right"
+    # Justified paragraphs commonly have an indented first line, so compare
+    # continuation lines' left edges rather than all lines including the first.
     if (
         len(lines) >= 3
-        and max(lefts) - min(lefts) <= 2.0
+        and max(lefts[1:]) - min(lefts[1:]) <= 2.0
         and max(rights[:-1]) - min(rights[:-1]) <= 2.0
         and rights[-1] < max(rights[:-1]) - 3.0
     ):
         return "justify"
+    if max(centers) - min(centers) <= 3.0 and max(widths) - min(widths) > 4.0:
+        return "center"
+    if max(rights) - min(rights) <= 3.0 and max(widths) - min(widths) > 4.0:
+        return "right"
     return "left"
 
 
@@ -487,9 +634,11 @@ def _text_lines_from(cur: list[_Line]) -> list[TextLine]:
 
 def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
     blocks: list[Block] = []
-    cur: list[_Line] = []
 
-    def flush() -> None:
+    # Keep separate open blocks so parallel columns / same-row segments (author
+    # grids, headers, footers, two-column pages) never get stacked as one
+    # paragraph's sequential lines.
+    def flush(cur: list[_Line]) -> None:
         if not cur:
             return
         text = " ".join(ln.text for ln in cur).strip()
@@ -550,29 +699,40 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
                 marker_body_bbox=marker_body_bbox,
                 marker_font=marker_font,
                 marker_size=marker_size,
+                rotation=cur[0].rotation
+                if cur and all(abs(ln.rotation - cur[0].rotation) < 1.0 for ln in cur)
+                else 0.0,
             )
         )
 
+    open_blocks: list[list[_Line]] = []
     for line in lines:
-        if not cur:
-            cur = [line]
-            continue
-        prev = cur[-1]
-        gap = line.top - prev.bottom
-        line_gap_ok = gap <= max(prev.size, line.size) * 0.95
-        same_style = abs(line.size - prev.size) <= 0.6
-        same_para = (
-            line_gap_ok
-            and same_style
-            and not _is_bullet(line.text)
-            and not prev.text.endswith(("!", "?"))
-        )
-        if same_para:
-            cur.append(line)
+        target: list[_Line] | None = None
+        for group in reversed(open_blocks):
+            prev = group[-1]
+            if line.top - prev.top <= max(0.5, min(prev.size, line.size) * 0.4):
+                continue
+            gap = line.top - prev.bottom
+            if gap > max(prev.size, line.size) * 0.95:
+                continue
+            # Continuation lines must share a horizontal column; disjoint
+            # segments on the same/other columns start their own blocks.
+            overlap = min(line.x1, prev.x1) - max(line.x0, prev.x0)
+            narrower = max(1.0, min(line.x1 - line.x0, prev.x1 - prev.x0))
+            if overlap < 0.35 * narrower:
+                continue
+            if abs(line.size - prev.size) > 0.6:
+                continue
+            if _is_bullet(line.text) or prev.text.endswith(("!", "?")):
+                continue
+            target = group
+            break
+        if target is None:
+            open_blocks.append([line])
         else:
-            flush()
-            cur = [line]
-    flush()
+            target.append(line)
+    for group in open_blocks:
+        flush(group)
     return blocks
 
 
@@ -863,15 +1023,29 @@ def _extract_table(page, found, rows: list[list[str]]) -> Table:
                 continue
             if ix0 < bbox[0] - 3 or ix1 > bbox[2] + 3 or itop < bbox[1] - 3 or ibottom > bbox[3] + 3:
                 continue
-            if kind != "line" and not item.get("stroke"):
-                continue
-            color = _color_hex(item.get("stroking_color"))
+            if kind == "line":
+                color = _color_hex(item.get("stroking_color"))
+                width = item.get("linewidth")
+                if isinstance(width, (int, float)) and width > 0:
+                    border_widths.append(float(width))
+            elif kind == "rect" and not item.get("stroke") and _color_hex(item.get("non_stroking_color")):
+                # Chromium/Word-style PDFs paint thin table rules as filled
+                # strips (0.5-1pt wide rects) with no stroking color.
+                rw, rh = ix1 - ix0, ibottom - itop
+                if min(rw, rh) > 3.0:
+                    continue
+                color = _color_hex(item.get("non_stroking_color"))
+                border_widths.append(min(rw, rh))
+            else:
+                if kind != "line" and not item.get("stroke"):
+                    continue
+                color = _color_hex(item.get("stroking_color"))
+                width = item.get("linewidth")
+                if isinstance(width, (int, float)) and width > 0:
+                    border_widths.append(float(width))
             if not color:
                 continue
             border_colors.append(color)
-            width = item.get("linewidth")
-            if isinstance(width, (int, float)) and width > 0:
-                border_widths.append(float(width))
     border_color = _dominant(border_colors)
     border_width = statistics.median(border_widths) if border_widths else 0.0
     return Table(
@@ -887,6 +1061,38 @@ def _extract_table(page, found, rows: list[list[str]]) -> Table:
 
 def _inside_any(x: float, y: float, boxes: list[tuple[float, float, float, float]], pad: float = 2.0) -> bool:
     return any(bx0 - pad <= x <= bx1 + pad and by0 - pad <= y <= by1 + pad for bx0, by0, bx1, by1 in boxes)
+
+
+def _region_image(page, bbox: tuple[float, float, float, float]) -> ImageAsset | None:
+    """Render one PDF region to PNG (used for rotated text Word cannot orient in VML)."""
+    try:
+        x0, top, x1, bottom = (float(v) for v in bbox)
+        if x1 - x0 < 1.0 or bottom - top < 1.0:
+            return None
+        resolution = 300 if max(x1 - x0, bottom - top) <= 400.0 else 200
+        rendered = page.crop((x0, top, x1, bottom)).to_image(resolution=resolution).original
+        buffer = io.BytesIO()
+        rendered.save(buffer, format="PNG", optimize=True)
+        data = buffer.getvalue()
+        if not data:
+            return None
+        return ImageAsset(data=data, ext="png", width=int(rendered.width), height=int(rendered.height))
+    except Exception:
+        return None
+
+
+def _rotated_line_blocks(page, lines: list[_Line]) -> list[Block]:
+    """Convert rotated text lines to image blocks so Word shows them in correct orientation."""
+    blocks: list[Block] = []
+    for line in lines:
+        if line.rotation == 0.0:
+            continue
+        pad = 0.5
+        bbox = (line.x0 - pad, line.top - pad, line.x1 + pad, line.bottom + pad)
+        asset = _region_image(page, bbox)
+        if asset is not None:
+            blocks.append(Block(kind="image", bbox=bbox, image=asset))
+    return blocks
 
 
 def _extract_page_decorations(page, skip_boxes: list[tuple[float, float, float, float]]):
@@ -1028,6 +1234,31 @@ def attach_page_decorations(
                     native_lines = _lines_from_chars(page.chars or [])
                 except Exception:
                     native_lines = []
+                rotated_lines = [ln for ln in native_lines if ln.rotation != 0.0]
+                native_lines = [ln for ln in native_lines if ln.rotation == 0.0]
+                if rotated_lines:
+                    rotated_blocks: list[Block] = []
+                    for line in rotated_lines:
+                        pad = 0.5
+                        bbox = (line.x0 - pad, line.top - pad, line.x1 + pad, line.bottom + pad)
+                        asset = _region_image(page, bbox)
+                        if asset is None:
+                            continue
+                        rotated_blocks.append(Block(kind="image", bbox=bbox, image=asset))
+                        rx0, rtop, rx1, rbottom = bbox
+                        r_area = max(1.0, (rx1 - rx0) * (rbottom - rtop))
+                        kept: list[Block] = []
+                        for block in target.blocks:
+                            bx0, btop, bx1, bbottom = block.bbox
+                            ix = max(0.0, min(bx1, rx1) - max(bx0, rx0))
+                            iy = max(0.0, min(bbottom, rbottom) - max(btop, rtop))
+                            if ix * iy >= 0.25 * min(
+                                r_area, max(1.0, (bx1 - bx0) * (bbottom - btop))
+                            ):
+                                continue
+                            kept.append(block)
+                        target.blocks = kept
+                    target.blocks.extend(rotated_blocks)
                 if native_lines:
                     for block in target.blocks:
                         if block.kind in ("image", "table") or block.lines:
@@ -1045,6 +1276,8 @@ def attach_page_decorations(
                             continue
                         matched.sort(key=lambda ln: (ln.top, ln.x0))
                         block.lines = _text_lines_from(matched)
+                        if matched and all(abs(ln.rotation - matched[0].rotation) < 1.0 for ln in matched):
+                            block.rotation = matched[0].rotation
                         sizes = [ln.size for ln in matched]
                         if sizes:
                             block.font_size = round(statistics.median(sizes), 1)
@@ -1168,14 +1401,17 @@ def parse_pdf(path: str, engine: str = "native") -> Document:
                     for b in table_boxes
                 ],
             )
+            all_lines = _lines_from_chars(words)
+            rotated_blocks = _rotated_line_blocks(page, all_lines)
+            lines_for_blocks = [line for line in all_lines if line.rotation == 0.0]
             raw_pages.append(
                 (
                     pno,
                     float(page.width),
                     float(page.height),
-                    _lines_from_chars(words),
+                    lines_for_blocks,
                     tables,
-                    images + vector_blocks,
+                    images + vector_blocks + rotated_blocks,
                     decoration,
                 )
             )

@@ -4,6 +4,15 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 20.12.2026 (вечер) на Windows-машине: расширенный Word-аудит публичного корпуса через
+реальный невидимый экспорт Microsoft Word 16 → PDF и pdfium-сравнение; исправлены justify с красной
+строкой, bullet `(cid:127)`/таб, пробелы/разбиение строк, склейка колонок, тонкие границы таблиц,
+алиасы шрифтов (`SegoeUI`→`Segoe UI`, `SFTT1000`→Arial, `BdIt`, `CMSY`→Cambria Math и др.),
+трекинг строк под метрики Word-шрифтов; повёрнутый текст (штамп arXiv, подписи IRS W-9) вставляется
+PNG-блоком по bbox; W-9 docling с фоновым векторным слоем визуально близок (diff 16.50).
+DeskDive 0.4.1 установлен (`%LOCALAPPDATA%\DeskDive\bin\deskdive.exe`, `doctor` ok, MCP
+`deskdive` в `~/.config/opencode/opencode.json`). Тесты: 121 passed, 1 skipped.
+
 Обновлено 19.12.2026 на Windows-машине: DOCX по умолчанию собирается в **точном layout-режиме** по
 координатам PDF (VML-текстовые поля с реальными абзацами/запусками Word, плавающие таблицы `w:tblpPr` с
 сеткой/заливками/границами, привязанные DrawingML-картинки, фоновый векторный слой линий/плашек,
@@ -288,6 +297,19 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   совпадают визуально; средняя абсолютная разница RGB с pdfium: стр. 1 — 4.99, стр. 2 — 2.57, стр. 3 —
   0.74 (остаток — растеризация Arial vs Helvetica); тесты `tests/test_render_quality.py` обновлены
   (116 passed, 1 skipped; `ruff` и `node --check` чистые).
+- **Расширенный Word-аудит (проверено 20.12.2026):** реальный экспорт DOCX→PDF невидимым Microsoft Word 16
+  (`Documents.Open(readOnly)` → `ExportAsFixedFormat(pdf, 17)`), исходники и экспорт рендерятся pdfium при
+  ширине 990 px, сравнение в `%TEMP%\opencode\visual-check` (`audit_convert.py`, `run_word_audit.py`,
+  `compare_pdfs.py`). Средняя абсолютная разница RGB (0–255): `samples/quarterly-review.pdf` — 1.89/0.72/0.11
+  (3 стр.); `un_udhr_ru` — 7.06/4.63 (justify с красной строкой, `<w:br/>`, right indent от ширины страницы);
+  `digital_report` — 2.36/0.24 (`(cid:127)`→`•`, таб маркера); `cyrillic_digital` — 2.62 (тонкие заливки-полоски
+  как границы таблиц, `SegoeUI`→`Segoe UI`); `two_column` — 0.33; `three_column` — 1.04; `arxiv_attention` —
+  9.23 (вертикальный штамп arXiv PNG-блоком, abstract/justify, трекинг строк, `∗`→`*`, email Arial);
+  `irs_w9` docling — 16.50 (повёрнутые подписи PNG, фон-вектор даёт линии/чекбоксы, трекинг строк; `auto`
+  выбирает docling — native W-9 смешивает ячейки формы). Тесты `tests/test_render_quality.py` дополнены
+  (алиасы/`∗`/BdIt, звёздочка-сноска не список, `_fit_line_spacing` и реальный `<w:spacing>` в DOCX,
+  повёрнутый текст как anchor-картинка); итого 121 passed, 1 skipped, `ruff` и `node --check` чистые.
+  Отчёт — `docs/layout_fidelity.md`.
 - **v0.1.22 layout-DOCX (проверено запуском 19.12.2026):** DOCX→PDF через LibreOffice 26.8.3 headless
   (`%TEMP%\opencode\lo-extract\program\soffice.com`, профиль в temp) и сравнение с исходным PDF, отрендеренным
   pdfium при 1.5× (средняя абсолютная разница по каналам 0–255): `samples/quarterly-review.pdf` native —
@@ -779,9 +801,18 @@ API marker, проверенное в версии 2.2.1:
   `first_cell_left_margin + 0.6pt` (Word позиционирует по краю содержимого первой ячейки); native-таблицы
   исключены из `Page.background` (не дублируют рамки; линии форм вне таблиц остаются); маркер ●
   ZapfDingbats рисуется VML `v:oval` по `Block.marker_bbox`/`marker_body_bbox`, текст переносится на
-  `marker_body_bbox[0]`, `layout-preview.js` рисует `v:oval`. Остаётся: шрифты docling/marker на сканах
-  оцениваются (Arial), повёрнутый вертикальный текст не поворачивается; для pixel-faithful можно
-  `--libreoffice`; тёмная тема Word инвертирует экранные цвета (Вид → Переключение режима).
+  `marker_body_bbox[0]`, `layout-preview.js` рисует `v:oval`. **Word-фиксы 20.12.2026 (вечер):** пробелы
+  `max(0.8pt,0.16em)` и разрывы строк `max(8pt,1.25×кегля)`, группировка абзацев только при вертикальном
+  продолжении и горизонтальном пересечении (колонки/колонтитулы не склеиваются), justify с первой строкой-
+  отступом, тонкие filled-rect (`linewidth=0`) как границы таблиц, `(cid:127)`→`•`/`(cid:127)`, `∗`→`*`,
+  алиасы (`SegoeUI`→`Segoe UI`, `SFTT1000`→Arial, `BdIt` курсив, `NimbusRom`→TNR, condensed→Arial Narrow),
+  трекинг `w:spacing` по ширине строки через TTF-метрики Word (`_measure_line_width`/`_fit_line_spacing`,
+  для неизвестного символа оценка 0.5em), повёрнутые строки (`_char_rotation`, `_rotated_lines_from_chars`)
+  → PNG по bbox (`_region_image`) и исключение перекрытых блоков docling/marker; `*Equal contribution` не
+  список без пробела. Остаётся: шрифты docling/marker на сканах оцениваются (Arial); повёрнутый текст —
+  картинка, не редактируемый текст; точное совпадение шрифтов PDF без установленного шрифта невозможно
+  (Nimbus/Helvetica Neue → TNR/Arial); для pixel-faithful можно `--libreoffice`; тёмная тема Word
+  инвертирует экранные цвета (Вид → Переключение режима).
 - **VML-текстовые поля и таблицы в DOCX — грабли:**
   - `d.element.xml` в тестах содержит `<w:txbxContent>`, а не `<v:txbxContent>`; цвет запуска —
     `<w:color w:val="FFFFFF"/>`, цвет границы таблицы — атрибут `w:color="94A3B8"` на `w:top/left/...`.
@@ -1039,6 +1070,13 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   установлен v0.1.23 (`%LOCALAPPDATA%\PdfToAll`, без engine pack, процессы закрыты); убрать —
   `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`. Локальный ZIP pack 1.0.2 из dev venv (старый, 1.26 ГБ)
   и временные дистрибутивы/логи тестов удалены для экономии места.
+- DeskDive 0.4.1: `C:\Users\vkust\AppData\Local\DeskDive\bin\deskdive.exe` (добавлен в user PATH),
+  `deskdive doctor --json` → `status=ok` (DISPLAY1 1920×1080 120 DPI), MCP-сервер `deskdive` прописан в
+  `C:\Users\vkust\.config\opencode\opencode.json` (`mcp.servers.deskdive`, тип local) без изменения
+  провайдеров/моделей/ключей; скилл скопирован в `~/.config/opencode/skills/deskdive/SKILL.md`.
+- Word-аудит (20.12.2026): скрипты и результаты в `%TEMP%\opencode\visual-check` (`word_export.ps1` —
+  невидимый Word COM `ExportAsFixedFormat` в PDF; `compare_pdfs.py` — pdfium-рендер 990 px и diff;
+  `audit_convert.py`, `run_word_audit.py`; `audit\` — docx/PDF/срезы/композиты). В репозиторий не входят.
 - Сборку Python-exe запускайте из чистой venv `pdftoall-build` и с выводом вне папки репозитория:
   `powershell -File packaging\build-windows.ps1 -Version 0.1.4 -OutputRoot "$env:TEMP\pdftoall-build"`
   (на GitHub Actions используется `pwsh`; локально скрипт проверен и в Windows PowerShell 5.1). Смоук-тест —
@@ -1186,9 +1224,18 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     `v:oval`; отчёт — `docs/layout_fidelity.md`, тесты `tests/test_render_quality.py` (116 passed, 1 skipped).
     Осталось: точное пиксельное совпадение шрифтов Helvetica vs Arial невозможно без встраивания шрифта;
     docling/marker на сканах — оценка кегля/шрифта; повернутый текст.
-27. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
-    MSI с admin/на чистой машине; при желании — поворот вертикального текста в layout-DOCX и дальнейшее
-    улучшение docling/marker на формах/сканах.
+27. **[сделано]** Расширенный Word-аудит (20.12.2026, вечер): реальный Word-COM экспорт в PDF и pdfium-сравнение
+    публичного корпуса; исправлены justify/красная строка/`<w:br/>`, пробелы/разбиение строк, склейка
+    колонок, `(cid:127)`→`•` и bullet-таб, тонкие границы таблиц, алиасы (`SegoeUI`→`Segoe UI`,
+    `SFTT1000`→Arial, `BdIt`, `NimbusRom`→TNR и др.), трекинг строк под метрики TTF-шрифтов Word,
+    повёрнутые строки → PNG-блок по bbox (arXiv-штамп, подписи W-9), исключение перекрытых блоков
+    docling/marker, `∗`→`*`, `*Equal contribution` не список. Diff: sample 1.89/0.72/0.11, un_udhr_ru
+    7.06/4.63, digital_report 2.36/0.24, cyrillic_digital 2.62, two_column 0.33, three_column 1.04,
+    arxiv_attention 9.23, irs_w9 docling 16.50 (auto → docling); 121 passed, 1 skipped, ruff/node чистые.
+    Отчёт — `docs/layout_fidelity.md`. Осталось: точное совпадение шрифтов без установленных PDF-шрифтов,
+    повёрнутый текст как картинка (не редактируемый), дальнейшее улучшение docling/marker на сканах.
+28. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+    MSI с admin/на чистой машине; при желании — дальнейшее улучшение docling/marker на формах/сканах.
 
 ## Как передать мне работу обратно
 

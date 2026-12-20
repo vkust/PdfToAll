@@ -164,6 +164,7 @@ class Block:
     marker_body_bbox: BBox | None = None  # native bullet text without the marker glyph
     marker_font: str = ""    # original marker font (e.g. ZapfDingbats)
     marker_size: float = 0.0
+    rotation: float = 0.0    # visual text rotation in degrees (0/90/180/270)
 
 
 @dataclass
