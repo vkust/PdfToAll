@@ -95,10 +95,10 @@ def _alignment(block: Block, page_width: float, left_margin: float, right_margin
     content_w = max(1.0, content_right - content_left)
     block_w = x1 - x0
     center = (x0 + x1) / 2.0
-    page_center = page_width / 2.0
-    if x1 >= content_right - 12.0 and x0 > content_left + 0.35 * content_w and center > page_center + 15.0:
+    content_center = (content_left + content_right) / 2.0
+    if x1 >= content_right - 12.0 and x0 > content_left + 0.35 * content_w and center > content_center + 15.0:
         return WD_ALIGN_PARAGRAPH.RIGHT
-    if abs(center - page_center) <= 12.0 and block_w < content_w * 0.88 and x0 > content_left + 12.0:
+    if abs(center - content_center) <= max(12.0, content_w * 0.035) and block_w < content_w * 0.88 and x0 > content_left + 12.0:
         return WD_ALIGN_PARAGRAPH.CENTER
     return WD_ALIGN_PARAGRAPH.LEFT
 
@@ -161,6 +161,7 @@ def _fill_flow_cell(
     fallback_font: str,
     fallback_size: float,
     header_bold: bool = False,
+    font_scale: float = 1.0,
 ) -> None:
     paragraphs = list(cell_obj.paragraphs)
     paragraph = paragraphs[0]
@@ -176,8 +177,13 @@ def _fill_flow_cell(
     }[align]
     paragraph.paragraph_format.space_before = Pt(0)
     paragraph.paragraph_format.space_after = Pt(0)
-    paragraph.paragraph_format.line_spacing = 1.0
-    size = cell.font_size if 4.0 <= (cell.font_size or 0.0) <= 72.0 else fallback_size
+    size = (
+        cell.font_size if 4.0 <= (cell.font_size or 0.0) <= 72.0 else fallback_size
+    ) * font_scale
+    if font_scale < 1.0:
+        paragraph.paragraph_format.line_spacing = Pt(round(size * 1.16, 1))
+    else:
+        paragraph.paragraph_format.line_spacing = 1.0
     parts = sanitize_text(cell.text or "").split("\n")
     for index, part in enumerate(parts):
         run = paragraph.add_run(part)
@@ -270,6 +276,20 @@ def _render_flow_table(
         tr_pr = row_obj._tr.get_or_add_trPr()
         if tr_pr.find(qn("w:cantSplit")) is None:
             tr_pr.append(OxmlElement("w:cantSplit"))
+        row_edges = (
+            [float(v) for v in table_data.row_edges]
+            if len(table_data.row_edges) == n_rows + 1
+            else []
+        )
+        if row_edges and all(row_edges[i + 1] > row_edges[i] for i in range(n_rows)):
+            row_h = row_edges[r + 1] - row_edges[r]
+            if getattr(block, "ocr_line", False):
+                row_h = max(4.0, row_h - 0.8)
+            if row_h > 4.0:
+                tr_height = OxmlElement("w:trHeight")
+                tr_height.set(qn("w:val"), str(round(row_h * 20)))
+                tr_height.set(qn("w:hRule"), "atLeast")
+                tr_pr.append(tr_height)
         for c in range(n_cols):
             if owner[r][c] != (r, c):
                 continue
@@ -292,6 +312,7 @@ def _render_flow_table(
                 fallback_font=cell.font_name or block.font_name or default_font,
                 fallback_size=fallback_size,
                 header_bold=(r == 0 and not native_meta),
+                font_scale=0.90 if getattr(block, "ocr_line", False) else 1.0,
             )
             left_pad = cell.pad_left if native_meta and cell.pad_left > 0 else 2.0
             right_pad = cell.pad_right if native_meta and cell.pad_right > 0 else 2.0
@@ -320,31 +341,59 @@ def _group_ocr_lines(run: list[Block], content_w: float) -> list[Block]:
                 last.append(block)
                 continue
         row_groups.append([block])
-    ordered: list[Block] = []
+
+    merged: list[Block] = []
     for row_group in row_groups:
         row_group.sort(key=lambda b: b.bbox[0])
-        ordered.extend(row_group)
-    merged: list[Block] = []
-    for block in ordered:
-        if merged:
-            prev = merged[-1]
-            prev_cy = (prev.bbox[1] + prev.bbox[3]) / 2.0
-            cur_cy = (block.bbox[1] + block.bbox[3]) / 2.0
-            gap = block.bbox[0] - prev.bbox[2]
+        fragments: list[Block] = []
+        for block in row_group:
+            if fragments:
+                prev = fragments[-1]
+                gap = block.bbox[0] - prev.bbox[2]
+                if (
+                    gap <= max(48.0, med_h * 5.0)
+                    and bool(block.bold) == bool(prev.bold)
+                ):
+                    bbox = (
+                        min(prev.bbox[0], block.bbox[0]),
+                        min(prev.bbox[1], block.bbox[1]),
+                        max(prev.bbox[2], block.bbox[2]),
+                        max(prev.bbox[3], block.bbox[3]),
+                    )
+                    fragments[-1] = replace(
+                        prev, text=f"{prev.text.rstrip()} {block.text.lstrip()}", bbox=bbox
+                    )
+                    continue
+            fragments.append(block)
+        # Two distant fragments on one visual row (date / number, signature
+        # columns) become one editable line with a tab stop instead of two
+        # stacked lines.
+        if len(fragments) == 2:
+            left, right = fragments
             if (
-                abs(cur_cy - prev_cy) <= row_tol
-                and gap <= max(48.0, med_h * 5.0)
-                and bool(block.bold) == bool(prev.bold)
+                left.kind == right.kind == "paragraph"
+                and bool(left.bold) == bool(right.bold)
+                and bool(left.italic) == bool(right.italic)
+                and abs((left.font_size or 0.0) - (right.font_size or 0.0)) <= 1.0
+                and not _OCR_BULLET_RE.match(left.text)
+                and not _OCR_BULLET_RE.match(right.text)
             ):
                 bbox = (
-                    min(prev.bbox[0], block.bbox[0]),
-                    min(prev.bbox[1], block.bbox[1]),
-                    max(prev.bbox[2], block.bbox[2]),
-                    max(prev.bbox[3], block.bbox[3]),
+                    min(left.bbox[0], right.bbox[0]),
+                    min(left.bbox[1], right.bbox[1]),
+                    max(left.bbox[2], right.bbox[2]),
+                    max(left.bbox[3], right.bbox[3]),
                 )
-                merged[-1] = replace(prev, text=f"{prev.text.rstrip()} {block.text.lstrip()}", bbox=bbox)
+                merged.append(
+                    replace(
+                        left,
+                        text=f"{left.text.rstrip()}\t{right.text.lstrip()}",
+                        bbox=bbox,
+                        tab_stop=right.bbox[0],
+                    )
+                )
                 continue
-        merged.append(block)
+        merged.extend(fragments)
 
     if not merged:
         return []
@@ -353,7 +402,7 @@ def _group_ocr_lines(run: list[Block], content_w: float) -> list[Block]:
     index = 0
     while index < len(merged):
         first = merged[index]
-        if first.kind == "heading":
+        if first.kind == "heading" or "\t" in first.text:
             out.append(first)
             index += 1
             continue
@@ -366,6 +415,8 @@ def _group_ocr_lines(run: list[Block], content_w: float) -> list[Block]:
             nxt = merged[j]
             prev = group[-1]
             if nxt.kind == "heading" or (nxt.text and _OCR_BULLET_RE.match(nxt.text)):
+                break
+            if "\t" in prev.text or "\t" in nxt.text:
                 break
             if bool(prev.bold) != bool(nxt.bold) or bool(prev.italic) != bool(nxt.italic):
                 break
@@ -409,9 +460,33 @@ def _group_ocr_lines(run: list[Block], content_w: float) -> list[Block]:
                     text = text[:-1] + part
                 else:
                     text += " " + part
-            out.append(replace(first, text=text, bbox=bbox))
+            first_line_indent = 0.0
+            if len(group) > 1:
+                first_x = group[0].bbox[0]
+                continuation_x = min(b.bbox[0] for b in group[1:])
+                indent = first_x - continuation_x
+                if 4.0 <= indent <= 72.0:
+                    first_line_indent = indent
+            out.append(
+                replace(
+                    first,
+                    text=text,
+                    bbox=bbox,
+                    first_line_indent=first_line_indent,
+                    space_before=0.0,
+                    space_after=0.0,
+                )
+            )
         index = j
     return out
+
+
+def _bbox_valid(block: Block) -> bool:
+    return (
+        len(block.bbox) == 4
+        and block.bbox[2] > block.bbox[0]
+        and block.bbox[3] > block.bbox[1]
+    )
 
 
 def _prepare_flow_blocks(page, content_w: float) -> list[Block]:
@@ -429,9 +504,72 @@ def _prepare_flow_blocks(page, content_w: float) -> list[Block]:
             ocr_run.append(block)
         else:
             flush()
+            if (
+                getattr(block, "ocr_line", False)
+                and block.kind == "heading"
+                and result
+                and getattr(result[-1], "ocr_line", False)
+                and result[-1].kind in ("paragraph", "bullet")
+                and _bbox_valid(block)
+                and _bbox_valid(result[-1])
+            ):
+                prev = result[-1]
+                prev_cy = (prev.bbox[1] + prev.bbox[3]) / 2.0
+                nxt_cy = (block.bbox[1] + block.bbox[3]) / 2.0
+                pitch = nxt_cy - prev_cy
+                line_h = max(prev.bbox[3] - prev.bbox[1], block.bbox[3] - block.bbox[1])
+                if (
+                    0.4 * line_h <= pitch <= max(2.4 * line_h, 28.0)
+                    and block.bbox[0] <= prev.bbox[0] + max(22.0, 0.055 * content_w)
+                    and prev.bbox[0] - block.bbox[0] <= max(60.0, 0.15 * content_w)
+                    and not re.search(r"[.;:!?]\s*$", prev.text.strip())
+                ):
+                    bbox = (
+                        min(prev.bbox[0], block.bbox[0]),
+                        min(prev.bbox[1], block.bbox[1]),
+                        max(prev.bbox[2], block.bbox[2]),
+                        max(prev.bbox[3], block.bbox[3]),
+                    )
+                    result[-1] = replace(
+                        prev,
+                        text=f"{prev.text.rstrip()} {block.text.strip()}",
+                        bbox=bbox,
+                        bold=bool(prev.bold or block.bold),
+                        italic=bool(prev.italic or block.italic),
+                    )
+                    continue
             result.append(block)
     flush()
-    return result
+
+    # Preserve source vertical rhythm and paragraph indents for editable OCR
+    # blocks while still letting Word reflow the text normally.
+    annotated: list[Block] = []
+    for index, block in enumerate(result):
+        if getattr(block, "ocr_line", False) and block.kind in (
+            "paragraph",
+            "heading",
+            "bullet",
+            "caption",
+        ):
+            before = 0.0
+            after = 0.0
+            if index > 0 and _bbox_valid(block) and _bbox_valid(result[index - 1]):
+                gap = block.bbox[1] - result[index - 1].bbox[3]
+                if 0.0 < gap < 120.0:
+                    before = max(0.0, min(48.0, gap - 2.2))
+            if (
+                index + 1 < len(result)
+                and result[index + 1].kind in ("table", "image")
+                and _bbox_valid(block)
+                and _bbox_valid(result[index + 1])
+            ):
+                gap = result[index + 1].bbox[1] - block.bbox[3]
+                if 0.0 < gap < 120.0:
+                    after = max(0.0, min(36.0, gap - 2.2))
+            if before or after or getattr(block, "first_line_indent", 0.0):
+                block = replace(block, space_before=before, space_after=after)
+        annotated.append(block)
+    return annotated
 
 
 
@@ -450,6 +588,44 @@ def render_docx(doc: Document, out_path: str, mode: str = "layout") -> str:
 
         return render_layout_docx(doc, out_path)
     return _render_flow_docx(doc, out_path)
+
+
+def _add_styled_text(
+    paragraph,
+    text: str,
+    block: Block,
+    body_size: float,
+    default_font: str,
+    *,
+    use_block_size: bool = True,
+    italic: bool | None = None,
+):
+    parts = sanitize_text(text).split("\t")
+    first_run = None
+    for index, part in enumerate(parts):
+        if index:
+            tab_run = paragraph.add_run()
+            tab_run._r.append(OxmlElement("w:tab"))
+        run = paragraph.add_run(part)
+        _style_run(run, block, body_size, default_font, use_block_size=use_block_size)
+        if italic is not None:
+            run.italic = italic
+        if first_run is None:
+            first_run = run
+    return first_run
+
+
+def _apply_ocr_flow_format(block: Block, paragraph, left: float) -> bool:
+    if not getattr(block, "ocr_line", False):
+        return False
+    paragraph.paragraph_format.space_before = Pt(max(0.0, block.space_before))
+    paragraph.paragraph_format.space_after = Pt(max(0.0, block.space_after))
+    if block.first_line_indent > 0.5:
+        paragraph.paragraph_format.first_line_indent = Pt(block.first_line_indent)
+    if block.tab_stop > 0.0:
+        stop = max(10.0, block.tab_stop - left)
+        paragraph.paragraph_format.tab_stops.add_tab_stop(Pt(stop))
+    return True
 
 
 def _render_flow_docx(doc: Document, out_path: str) -> str:
@@ -481,18 +657,26 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
     for page_index, page in enumerate(doc.pages):
         page_pw = float(page.width) if page.width > 0 else page_w
         page_ph = float(page.height) if page.height > 0 else page_h
-        if page_index > 0:
-            if abs(page_pw - current_size[0]) > 2.0 or abs(page_ph - current_size[1]) > 2.0:
-                section = d.add_section(WD_SECTION.NEW_PAGE)
-                _configure_page(section, page_pw, page_ph, (left, right, top, bottom))
-                current_size = (page_pw, page_ph)
-            else:
-                d.add_page_break()
         page_content_w = max(72.0, page_pw - left - right)
         page_content_h = max(72.0, page_ph - top - bottom)
         page_content_w = min(content_w, page_content_w)
         page_content_h = min(content_h, page_content_h)
-        for block in _prepare_flow_blocks(page, page_content_w):
+        prepared_blocks = _prepare_flow_blocks(page, page_content_w)
+        if page_index > 0 and (
+            abs(page_pw - current_size[0]) > 2.0 or abs(page_ph - current_size[1]) > 2.0
+        ):
+            section = d.add_section(WD_SECTION.NEW_PAGE)
+            _configure_page(section, page_pw, page_ph, (left, right, top, bottom))
+            current_size = (page_pw, page_ph)
+        elif page_index > 0 and prepared_blocks:
+            # Break before the page's first block without a full-height empty
+            # paragraph (which can create an extra blank page after a table).
+            break_paragraph = d.add_paragraph()
+            break_paragraph.paragraph_format.page_break_before = True
+            break_paragraph.paragraph_format.space_before = Pt(0)
+            break_paragraph.paragraph_format.space_after = Pt(0)
+            break_paragraph.paragraph_format.line_spacing = Pt(1)
+        for block in prepared_blocks:
             text = sanitize_text(block.text)
             alignment = _alignment(block, page_pw, left, right)
             if block.kind == "heading":
@@ -500,24 +684,37 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
                 p = d.add_paragraph(style=f"Heading {level}")
                 p.alignment = alignment
                 p.paragraph_format.keep_with_next = True
-                p.paragraph_format.space_before = Pt(6)
-                p.paragraph_format.space_after = Pt(3)
-                run = p.add_run(text)
-                _style_run(run, block, body_size, default_font, use_block_size=5.0 <= block.font_size <= 72.0)
+                if not _apply_ocr_flow_format(block, p, left):
+                    p.paragraph_format.space_before = Pt(6)
+                    p.paragraph_format.space_after = Pt(3)
+                _add_styled_text(
+                    p,
+                    text,
+                    block,
+                    body_size,
+                    default_font,
+                    use_block_size=5.0 <= block.font_size <= 72.0,
+                )
             elif block.kind == "bullet":
                 style = "List Number" if block.marker[:1].isdigit() else "List Bullet"
                 p = d.add_paragraph(style=style)
                 p.alignment = alignment
-                p.paragraph_format.space_after = Pt(2)
-                run = p.add_run(text)
-                _style_run(run, block, body_size, default_font)
+                if not _apply_ocr_flow_format(block, p, left):
+                    p.paragraph_format.space_after = Pt(2)
+                _add_styled_text(p, text, block, body_size, default_font)
             elif block.kind == "caption":
                 p = d.add_paragraph()
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p.paragraph_format.space_after = Pt(4)
-                run = p.add_run(text)
-                run.italic = True
-                _style_run(run, block, max(8.0, body_size - 1.0), default_font)
+                if not _apply_ocr_flow_format(block, p, left):
+                    p.paragraph_format.space_after = Pt(4)
+                _add_styled_text(
+                    p,
+                    text,
+                    block,
+                    max(8.0, body_size - 1.0),
+                    default_font,
+                    italic=True,
+                )
             elif block.kind == "image" and block.image and block.image.data:
                 width_pt = block.bbox[2] - block.bbox[0] or float(block.image.width or 200)
                 height_pt = block.bbox[3] - block.bbox[1] or float(block.image.height or 120)
@@ -536,8 +733,9 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
             elif text:
                 p = d.add_paragraph()
                 p.alignment = alignment
-                run = p.add_run(text)
-                _style_run(run, block, body_size, default_font)
+                if not _apply_ocr_flow_format(block, p, left):
+                    p.paragraph_format.space_after = Pt(3)
+                _add_styled_text(p, text, block, body_size, default_font)
 
     d.save(out_path)
     return out_path

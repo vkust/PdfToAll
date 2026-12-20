@@ -166,6 +166,10 @@ class Block:
     marker_size: float = 0.0
     rotation: float = 0.0    # visual text rotation in degrees (0/90/180/270)
     ocr_line: bool = False   # single reconstructed OCR line (flow mode merges them into paragraphs)
+    space_before: float = 0.0   # flow-mode spacing hint from source bbox gap (points)
+    space_after: float = 0.0
+    first_line_indent: float = 0.0
+    tab_stop: float = 0.0       # absolute page x for a second column/tab fragment
 
 
 @dataclass

@@ -421,6 +421,7 @@ def reconstruct_ocr_page(
                     table=table,
                     font_size=body_size,
                     font_name=default_font,
+                    ocr_line=True,
                 )
             )
     if has_table_block and not tables:
@@ -437,6 +438,7 @@ def reconstruct_ocr_page(
             continue
         text = re.sub(r"№\s*З\b", "№3", text)  # noqa: RUF001
         text = re.sub(r"(?<=\s)З(?=\s+(?:работ|работа|работы|лет|мест))", "3", text)  # noqa: RUF001
+        text = re.sub(r"^N\s+(\d+)$", r"№ \1", text)
         try:
             box = [float(v) for v in getattr(line, "box", [])[:4]]
         except Exception:
@@ -467,7 +469,7 @@ def reconstruct_ocr_page(
                 if area < best_area:
                     best_area = area
                     is_heading = label in ("section-header", "section_header", "title")
-                    bold = is_heading or label in ("page-header", "page_header", "page-footer", "page_footer")
+                    bold = is_heading
         candidates.append(
             (lx0 * sx_pt, ly0 * sy_pt, lx1 * sx_pt, ly1 * sy_pt, text, bold, is_heading)
         )
