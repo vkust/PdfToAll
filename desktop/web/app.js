@@ -53,6 +53,7 @@ state.apiCustom = stored.apiCustom === true
 state.autoApiUrl = 'http://127.0.0.1:8765';
 apiInput.value = state.apiCustom && storedApiUrl ? storedApiUrl : state.autoApiUrl;
 $('engine-select').value = stored.engine || 'auto';
+$('docx-mode-select').value = stored.docxMode === 'layout' ? 'layout' : 'flow';
 for (const fmt of FORMATS) {
   const box = $(`fmt-${fmt}`);
   if (box && typeof stored.formats?.[fmt] === 'boolean') box.checked = stored.formats[fmt];
@@ -74,7 +75,13 @@ function saveSettings() {
   const value = apiInput.value.trim().replace(/\/+$/, '');
   const custom = Boolean(value) && value !== state.autoApiUrl;
   state.apiCustom = custom;
-  const settings = { apiUrl: value, apiCustom: custom, engine: $('engine-select').value, formats };
+  const settings = {
+    apiUrl: value,
+    apiCustom: custom,
+    engine: $('engine-select').value,
+    docxMode: $('docx-mode-select').value,
+    formats,
+  };
   try { localStorage.setItem('pdftoall.settings', JSON.stringify(settings)); } catch { /* ignore */ }
 }
 
@@ -690,7 +697,7 @@ function ensurePolling() {
   state.pollTimer = window.setInterval(pollJobs, 350);
 }
 
-async function startItem(item, formats, engine) {
+async function startItem(item, formats, engine, docxMode) {
   item.status = 'uploading';
   item.progress = 0.01;
   item.stage = 'Отправка на локальный API…';
@@ -700,6 +707,7 @@ async function startItem(item, formats, engine) {
   item.jobId = null;
   item.formats = formats;
   item.engine = engine;
+  item.docxMode = docxMode;
   item.pollFailures = 0;
   updateQueueCard(item);
   renderToolbarAndSelection(item);
@@ -709,6 +717,7 @@ async function startItem(item, formats, engine) {
     fd.append('files', item.file, item.file.name);
     fd.append('formats', formats.join(','));
     fd.append('engine', engine);
+    fd.append('docx_mode', docxMode);
     const response = await fetch(`${apiUrl()}/jobs`, { method: 'POST', body: fd });
     if (!response.ok) throw new Error(await errorDetail(response));
     const job = await response.json();
@@ -825,11 +834,12 @@ async function startAll() {
     }
   }
   const engine = $('engine-select').value;
+  const docxMode = $('docx-mode-select').value;
   const targets = state.items.filter((item) => ['ready', 'failed', 'cancelled'].includes(item.status));
   if (!targets.length) return;
   saveSettings();
   for (const item of targets) {
-    startItem(item, formats, engine);
+    startItem(item, formats, engine, docxMode);
   }
 }
 

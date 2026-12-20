@@ -49,6 +49,15 @@
       </section>
 
       <section class="side-block">
+        <label class="side-label" for="docx-mode-select">DOCX</label>
+        <select id="docx-mode-select" class="select-input">
+          <option value="flow">Редактируемый текст — обычные абзацы</option>
+          <option value="layout">Точная вёрстка — блоки по координатам</option>
+        </select>
+        <p class="hint">Редактируемый режим удобнее для правок; точная вёрстка сохраняет координаты PDF.</p>
+      </section>
+
+      <section class="side-block">
         <label class="side-label" for="engine-select">Движок разбора</label>
         <select id="engine-select" class="select-input">
           <option value="native">native — цифровой текст</option>

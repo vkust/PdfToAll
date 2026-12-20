@@ -104,6 +104,68 @@ def test_marker_cell_paragraph_emits_break_for_newline():
     assert "Первая" in xml and "Вторая" in xml
 
 
+def test_flow_mode_merges_ocr_lines_into_editable_paragraphs_and_table_cells(tmp_path):
+    from docx import Document as Docx
+
+    from pdftoall.model import Block, Document, Page, Table, TableCell, TextLine
+    from pdftoall.render import render_docx
+
+    def ocr_block(text: str, bbox, kind: str = "paragraph") -> Block:
+        return Block(
+            kind=kind,
+            text=text,
+            bbox=bbox,
+            font_size=12.0,
+            font_name="Arial",
+            lines=[TextLine(text=text, bbox=bbox, font_size=12.0, font_name="Arial")],
+            ocr_line=True,
+        )
+
+    table = Table(
+        rows=[["Заголовок", "", ""], ["Первая", "", "Третья"]],
+        bbox=(20, 100, 320, 150),
+        col_edges=[20, 120, 220, 320],
+        row_edges=[100, 125, 150],
+        cells=[
+            [
+                TableCell(text="Заголовок", colspan=3, font_size=12.0, align="center", bold=True),
+                None,
+                None,
+            ],
+            [
+                TableCell(text="Первая\nстрока", font_size=12.0),
+                TableCell(text="", font_size=12.0),
+                TableCell(text="Третья", font_size=12.0),
+            ],
+        ],
+    )
+    blocks = [
+        ocr_block("Первая", (20, 20, 140, 30)),
+        ocr_block("строка", (150, 20, 220, 30)),
+        ocr_block("продолжение", (20, 34, 200, 44)),
+        ocr_block("– пункт списка", (20, 55, 160, 65)),
+        Block(kind="table", bbox=(20, 100, 320, 150), table=table),
+    ]
+    doc = Document(pages=[Page(number=1, width=595.0, height=842.0, blocks=blocks)])
+    out = tmp_path / "flow-ocr.docx"
+    render_docx(doc, str(out), mode="flow")
+    d = Docx(out)
+    assert "txbxContent" not in d.element.xml
+    paragraph_texts = [p.text for p in d.paragraphs if p.text.strip()]
+    assert paragraph_texts[0] == "Первая строка продолжение"
+    assert paragraph_texts[1] == "пункт списка"
+    styles = {p.style.name for p in d.paragraphs}
+    assert "List Bullet" in styles
+    assert len(d.tables) == 1
+    t = d.tables[0]
+    assert len(t.rows) == 2
+    assert t.cell(0, 0).text == "Заголовок"
+    assert t.cell(1, 0).text == "Первая\nстрока"
+    # The header cell is merged across all 3 columns.
+    assert t.cell(0, 0)._tc is t.cell(0, 2)._tc
+    assert t.cell(1, 0)._tc is not t.cell(1, 1)._tc
+
+
 def test_processed_scan_pdf_keeps_pages_and_cleans_blue_stamp(tmp_path):
     """Blue-channel preprocessing turns a blue stamp bright and keeps text dark."""
     from PIL import Image, ImageDraw

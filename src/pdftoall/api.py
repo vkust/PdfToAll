@@ -55,7 +55,7 @@ def _parse_formats(formats: str) -> tuple[str, ...]:
 
 
 def _parse_docx_mode(mode: str) -> str:
-    value = (mode or "layout").strip().lower()
+    value = (mode or "flow").strip().lower()
     if value not in ("layout", "flow"):
         raise HTTPException(status_code=422, detail=f"unknown DOCX layout mode '{value}'; supported: layout, flow")
     return value
@@ -71,7 +71,7 @@ def _safe_name(name: str | None) -> str:
 
 
 def _run_convert(
-    src: str, tmp: str, wanted: tuple[str, ...], engine: str, libreoffice: bool, docx_mode: str = "layout"
+    src: str, tmp: str, wanted: tuple[str, ...], engine: str, libreoffice: bool, docx_mode: str = "flow"
 ) -> dict[str, str]:
     if libreoffice:
         return {f: convert_with_libreoffice(src, f, tmp) for f in wanted}
@@ -120,7 +120,7 @@ async def convert_endpoint(
     formats: str = Form("docx,pptx,xlsx"),
     engine: str = Form("native"),
     libreoffice: bool = Form(False),
-    docx_mode: str = Form("layout"),
+    docx_mode: str = Form("flow"),
 ):
     """Returns one Office file, or a zip when several formats are requested."""
     wanted = _parse_formats(formats)
@@ -163,7 +163,7 @@ async def create_job(
     formats: str = Form("docx,pptx,xlsx"),
     engine: str = Form("native"),
     libreoffice: bool = Form(False),
-    docx_mode: str = Form("layout"),
+    docx_mode: str = Form("flow"),
 ) -> dict:
     wanted = _parse_formats(formats)
     mode = _parse_docx_mode(docx_mode)

@@ -426,7 +426,7 @@ def reconstruct_ocr_page(
     if has_table_block and not tables:
         return None
 
-    candidates: list[tuple[float, float, float, float, str, bool]] = []
+    candidates: list[tuple[float, float, float, float, str, bool, bool]] = []
     fx_img = img_w / max(1.0, orig_w)
     fy_img = img_h / max(1.0, orig_h)
     sx_pt = page.width / max(1.0, orig_w)
@@ -435,6 +435,8 @@ def reconstruct_ocr_page(
         text = " ".join(str(getattr(line, "text", "") or "").split())
         if not text:
             continue
+        text = re.sub(r"№\s*З\b", "№3", text)  # noqa: RUF001
+        text = re.sub(r"(?<=\s)З(?=\s+(?:работ|работа|работы|лет|мест))", "3", text)  # noqa: RUF001
         try:
             box = [float(v) for v in getattr(line, "box", [])[:4]]
         except Exception:
@@ -448,6 +450,7 @@ def reconstruct_ocr_page(
         ):
             continue
         bold = False
+        is_heading = False
         best_area = float("inf")
         for raw_block in raw_blocks:
             label = str(raw_block.get("label", "") or "").lower()
@@ -463,27 +466,22 @@ def reconstruct_ocr_page(
                 area = max(1.0, (bx1 - bx0) * (by1 - by0))
                 if area < best_area:
                     best_area = area
-                    bold = label in (
-                        "section-header",
-                        "section_header",
-                        "title",
-                        "page-header",
-                        "page_header",
-                    )
+                    is_heading = label in ("section-header", "section_header", "title")
+                    bold = is_heading or label in ("page-header", "page_header", "page-footer", "page_footer")
         candidates.append(
-            (lx0 * sx_pt, ly0 * sy_pt, lx1 * sx_pt, ly1 * sy_pt, text, bold)
+            (lx0 * sx_pt, ly0 * sy_pt, lx1 * sx_pt, ly1 * sy_pt, text, bold, is_heading)
         )
 
     heights = [max(1.0, item[3] - item[1]) for item in candidates]
     med_h = statistics.median(heights) if heights else body_size * 0.8
     row_tol = max(1.5, med_h * 0.45)
     remaining = sorted(candidates, key=lambda item: (item[1] + item[3]) / 2.0)
-    ordered: list[tuple[float, float, float, float, str, bool]] = []
+    ordered: list[tuple[float, float, float, float, str, bool, bool]] = []
     while remaining:
         first = remaining.pop(0)
         center = (first[1] + first[3]) / 2.0
         row = [first]
-        rest: list[tuple[float, float, float, float, str, bool]] = []
+        rest: list[tuple[float, float, float, float, str, bool, bool]] = []
         for item in remaining:
             item_center = (item[1] + item[3]) / 2.0
             if abs(item_center - center) <= row_tol:
@@ -494,7 +492,7 @@ def reconstruct_ocr_page(
         row.sort(key=lambda item: item[0])
         ordered.extend(row)
 
-    for x0, top, x1, bottom, text, bold in ordered:
+    for x0, top, x1, bottom, text, bold, is_heading in ordered:
         line = TextLine(
             text=text,
             bbox=(x0, top, x1, bottom),
@@ -505,13 +503,14 @@ def reconstruct_ocr_page(
         )
         blocks.append(
             Block(
-                kind="heading" if bold else "paragraph",
+                kind="heading" if is_heading else "paragraph",
                 text=text,
                 bbox=(x0, top, x1, bottom),
                 font_size=body_size,
                 bold=bold,
                 font_name=default_font,
                 lines=[line],
+                ocr_line=True,
             )
         )
     blocks.sort(key=lambda block: (block.bbox[1], block.bbox[0]))

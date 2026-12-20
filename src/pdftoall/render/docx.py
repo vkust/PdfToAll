@@ -13,15 +13,20 @@ Both keep the document editable in Word/LibreOffice.
 
 from __future__ import annotations
 
+import re
+import statistics
+from dataclasses import replace
 from io import BytesIO
 
 from docx import Document as DocxDocument
 from docx.enum.section import WD_ORIENT, WD_SECTION
-from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
-from ..model import Block, Document, sanitize_text
+from ..model import Block, Document, TableCell, sanitize_text
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -128,6 +133,308 @@ def _configure_page(section, page_w: float, page_h: float, margins: tuple[float,
     section.bottom_margin = Pt(bottom)
 
 
+_OCR_BULLET_RE = re.compile(r"^\s*(\d{1,3}[.)]|[-\u2013\u2014\u2022\u25cf\u25aa\u25e6])\s*(.*)$", re.S)
+
+
+def _cell_from_plain(text: str) -> TableCell:
+    return TableCell(text=text)
+
+
+def _set_flow_cell_margins(cell, left: float, right: float) -> None:
+    tc_pr = cell._tc.get_or_add_tcPr()
+    existing = tc_pr.find(qn("w:tcMar"))
+    if existing is not None:
+        tc_pr.remove(existing)
+    margins = OxmlElement("w:tcMar")
+    for tag, value in (("w:top", 0.0), ("w:left", left), ("w:bottom", 0.0), ("w:right", right)):
+        node = OxmlElement(tag)
+        node.set(qn("w:w"), str(max(0, round(value * 20))))
+        node.set(qn("w:type"), "dxa")
+        margins.append(node)
+    tc_pr.append(margins)
+
+
+def _fill_flow_cell(
+    cell_obj,
+    cell: TableCell,
+    *,
+    fallback_font: str,
+    fallback_size: float,
+    header_bold: bool = False,
+) -> None:
+    paragraphs = list(cell_obj.paragraphs)
+    paragraph = paragraphs[0]
+    for extra in paragraphs[1:]:
+        extra._element.getparent().remove(extra._element)
+    for run in list(paragraph.runs):
+        run._element.getparent().remove(run._element)
+    align = cell.align if cell.align in ("left", "center", "right") else "left"
+    paragraph.alignment = {
+        "left": WD_ALIGN_PARAGRAPH.LEFT,
+        "center": WD_ALIGN_PARAGRAPH.CENTER,
+        "right": WD_ALIGN_PARAGRAPH.RIGHT,
+    }[align]
+    paragraph.paragraph_format.space_before = Pt(0)
+    paragraph.paragraph_format.space_after = Pt(0)
+    paragraph.paragraph_format.line_spacing = 1.0
+    size = cell.font_size if 4.0 <= (cell.font_size or 0.0) <= 72.0 else fallback_size
+    parts = sanitize_text(cell.text or "").split("\n")
+    for index, part in enumerate(parts):
+        run = paragraph.add_run(part)
+        run.font.size = Pt(size)
+        run.font.name = cell.font_name or fallback_font
+        run.bold = bool(cell.bold or header_bold)
+        run.italic = bool(cell.italic)
+        run.font.color.rgb = RGBColor(0, 0, 0)
+        if index < len(parts) - 1:
+            run.add_break()
+    cell_obj.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+
+
+def _render_flow_table(
+    d,
+    block: Block,
+    page_pw: float,
+    left: float,
+    right: float,
+    page_content_w: float,
+    body_size: float,
+    default_font: str,
+) -> None:
+    table_data = block.table
+    if table_data is None or not table_data.rows:
+        return
+    rows = table_data.normalized()
+    n_rows = len(rows)
+    n_cols = max(1, max(len(row) for row in rows))
+    meta = table_data.cell_grid()
+    native_meta = bool(meta)
+    if meta:
+        meta = [
+            (list(row[:n_cols]) + [None] * max(0, n_cols - len(row)))
+            for row in meta
+        ]
+    else:
+        meta = [[_cell_from_plain(rows[r][c] if c < len(rows[r]) else "") for c in range(n_cols)] for r in range(n_rows)]
+
+    # Column widths from layout metadata; fall back to equal widths.
+    table_w = float(block.bbox[2] - block.bbox[0]) if block.bbox[2] > block.bbox[0] else page_content_w
+    table_w = _clamp(table_w, 36.0, page_content_w)
+    col_ws: list[float] = []
+    edges = [float(v) for v in table_data.col_edges] if len(table_data.col_edges) == n_cols + 1 else []
+    if edges and all(edges[i + 1] > edges[i] for i in range(n_cols)):
+        col_ws = [edges[i + 1] - edges[i] for i in range(n_cols)]
+    else:
+        col_ws = [table_w / n_cols] * n_cols
+    total_w = sum(col_ws)
+    if total_w > page_content_w and total_w > 0:
+        scale = page_content_w / total_w
+        col_ws = [w * scale for w in col_ws]
+        total_w = page_content_w
+
+    table = d.add_table(rows=n_rows, cols=n_cols)
+    table.style = "Table Grid"
+    table.autofit = False
+    table.alignment = _table_alignment(_alignment(block, page_pw, left, right))
+    for column, width in zip(table.columns, col_ws, strict=True):
+        column.width = Pt(width)
+
+    # Merge spans first and remember owners.
+    owner: list[list[tuple[int, int]]] = [[(r, c) for c in range(n_cols)] for r in range(n_rows)]
+    for r in range(n_rows):
+        for c in range(n_cols):
+            cell = meta[r][c]
+            if cell is None:
+                continue
+            rs = max(1, int(cell.rowspan or 1))
+            cs = max(1, int(cell.colspan or 1))
+            if rs == 1 and cs == 1:
+                continue
+            for rr in range(r, min(n_rows, r + rs)):
+                for cc in range(c, min(n_cols, c + cs)):
+                    owner[rr][cc] = (r, c)
+    merged_origins: set[tuple[int, int]] = set()
+    for r in range(n_rows):
+        for c in range(n_cols):
+            cell = meta[r][c]
+            if cell is None:
+                continue
+            rs = max(1, int(cell.rowspan or 1))
+            cs = max(1, int(cell.colspan or 1))
+            if (rs > 1 or cs > 1) and (r, c) not in merged_origins:
+                table.cell(r, c).merge(table.cell(min(n_rows - 1, r + rs - 1), min(n_cols - 1, c + cs - 1)))
+                merged_origins.add((r, c))
+
+    for r in range(n_rows):
+        row_obj = table.rows[r]
+        tr_pr = row_obj._tr.get_or_add_trPr()
+        if tr_pr.find(qn("w:cantSplit")) is None:
+            tr_pr.append(OxmlElement("w:cantSplit"))
+        for c in range(n_cols):
+            if owner[r][c] != (r, c):
+                continue
+            cell = meta[r][c]
+            if cell is None:
+                cell = _cell_from_plain(rows[r][c] if c < len(rows[r]) else "")
+            if not cell.text and c < len(rows[r]):
+                cell.text = rows[r][c]
+            cell_obj = table.cell(r, c)
+            span_cols = max(1, int(cell.colspan or 1))
+            cell_obj.width = Pt(sum(col_ws[c : c + span_cols]))
+            fallback_size = (
+                cell.font_size
+                if 4.0 <= (cell.font_size or 0.0) <= 72.0
+                else (block.font_size if 4.0 <= (block.font_size or 0.0) <= 72.0 else body_size)
+            )
+            _fill_flow_cell(
+                cell_obj,
+                cell,
+                fallback_font=cell.font_name or block.font_name or default_font,
+                fallback_size=fallback_size,
+                header_bold=(r == 0 and not native_meta),
+            )
+            left_pad = cell.pad_left if native_meta and cell.pad_left > 0 else 2.0
+            right_pad = cell.pad_right if native_meta and cell.pad_right > 0 else 2.0
+            if cell.align == "center":
+                left_pad = right_pad = 2.0
+            _set_flow_cell_margins(cell_obj, min(12.0, left_pad), min(12.0, right_pad))
+
+
+def _group_ocr_lines(run: list[Block], content_w: float) -> list[Block]:
+    """Merge reconstructed OCR line fragments into editable paragraphs/lists."""
+    if not run:
+        return []
+    heights = [max(1.0, b.bbox[3] - b.bbox[1]) for b in run]
+    med_h = statistics.median(heights)
+    row_tol = max(2.0, med_h * 0.45)
+    # Cluster into visual rows first so tiny baseline height differences do not
+    # scramble left-to-right fragments of the same line.
+    remaining = sorted(run, key=lambda b: (b.bbox[1] + b.bbox[3]) / 2.0)
+    row_groups: list[list[Block]] = []
+    for block in remaining:
+        center = (block.bbox[1] + block.bbox[3]) / 2.0
+        if row_groups:
+            last = row_groups[-1]
+            last_center = sum((b.bbox[1] + b.bbox[3]) / 2.0 for b in last) / len(last)
+            if abs(center - last_center) <= row_tol:
+                last.append(block)
+                continue
+        row_groups.append([block])
+    ordered: list[Block] = []
+    for row_group in row_groups:
+        row_group.sort(key=lambda b: b.bbox[0])
+        ordered.extend(row_group)
+    merged: list[Block] = []
+    for block in ordered:
+        if merged:
+            prev = merged[-1]
+            prev_cy = (prev.bbox[1] + prev.bbox[3]) / 2.0
+            cur_cy = (block.bbox[1] + block.bbox[3]) / 2.0
+            gap = block.bbox[0] - prev.bbox[2]
+            if (
+                abs(cur_cy - prev_cy) <= row_tol
+                and gap <= max(48.0, med_h * 5.0)
+                and bool(block.bold) == bool(prev.bold)
+            ):
+                bbox = (
+                    min(prev.bbox[0], block.bbox[0]),
+                    min(prev.bbox[1], block.bbox[1]),
+                    max(prev.bbox[2], block.bbox[2]),
+                    max(prev.bbox[3], block.bbox[3]),
+                )
+                merged[-1] = replace(prev, text=f"{prev.text.rstrip()} {block.text.lstrip()}", bbox=bbox)
+                continue
+        merged.append(block)
+
+    if not merged:
+        return []
+    x_tol = max(22.0, 0.055 * content_w)
+    out: list[Block] = []
+    index = 0
+    while index < len(merged):
+        first = merged[index]
+        if first.kind == "heading":
+            out.append(first)
+            index += 1
+            continue
+        bullet_match = _OCR_BULLET_RE.match(first.text) if first.text else None
+        bullet_body = bullet_match.group(2).strip() if bullet_match else ""
+        is_bullet = bool(bullet_match and bullet_body)
+        group = [first]
+        j = index + 1
+        while j < len(merged):
+            nxt = merged[j]
+            prev = group[-1]
+            if nxt.kind == "heading" or (nxt.text and _OCR_BULLET_RE.match(nxt.text)):
+                break
+            if bool(prev.bold) != bool(nxt.bold) or bool(prev.italic) != bool(nxt.italic):
+                break
+            if abs((prev.font_size or 0.0) - (nxt.font_size or 0.0)) > 1.0:
+                break
+            prev_cy = (prev.bbox[1] + prev.bbox[3]) / 2.0
+            nxt_cy = (nxt.bbox[1] + nxt.bbox[3]) / 2.0
+            pitch = nxt_cy - prev_cy
+            line_h = max(prev.bbox[3] - prev.bbox[1], nxt.bbox[3] - nxt.bbox[1])
+            if pitch < line_h * 0.4 or pitch > max(line_h * 2.4, 28.0):
+                break
+            if nxt.bbox[0] > prev.bbox[0] + x_tol:
+                break
+            if prev.bbox[0] - nxt.bbox[0] > max(60.0, 0.15 * content_w):
+                break
+            if re.search(r"[.;:!?]\s*$", prev.text.strip()):
+                break
+            group.append(nxt)
+            j += 1
+
+        bbox = (
+            min(b.bbox[0] for b in group),
+            min(b.bbox[1] for b in group),
+            max(b.bbox[2] for b in group),
+            max(b.bbox[3] for b in group),
+        )
+        if is_bullet:
+            marker_raw = bullet_match.group(1) if bullet_match else "•"
+            marker = "•" if not marker_raw[:1].isdigit() else marker_raw
+            text = bullet_body
+            if marker_raw[:1].isdigit():
+                text = re.sub(r"^[-\u2013\u2014]\s*", "", text)
+            for nxt in group[1:]:
+                text += " " + nxt.text.strip()
+            out.append(replace(first, kind="bullet", text=text.strip(), bbox=bbox, marker=marker))
+        else:
+            text = first.text.strip()
+            for nxt in group[1:]:
+                part = nxt.text.strip()
+                if text.endswith("-") and part[:1].islower():
+                    text = text[:-1] + part
+                else:
+                    text += " " + part
+            out.append(replace(first, text=text, bbox=bbox))
+        index = j
+    return out
+
+
+def _prepare_flow_blocks(page, content_w: float) -> list[Block]:
+    result: list[Block] = []
+    ocr_run: list[Block] = []
+
+    def flush() -> None:
+        nonlocal ocr_run
+        if ocr_run:
+            result.extend(_group_ocr_lines(ocr_run, content_w))
+            ocr_run = []
+
+    for block in page.blocks:
+        if getattr(block, "ocr_line", False) and block.kind == "paragraph":
+            ocr_run.append(block)
+        else:
+            flush()
+            result.append(block)
+    flush()
+    return result
+
+
+
 def render_docx(doc: Document, out_path: str, mode: str = "layout") -> str:
     """Render DOCX.
 
@@ -185,7 +492,7 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
         page_content_h = max(72.0, page_ph - top - bottom)
         page_content_w = min(content_w, page_content_w)
         page_content_h = min(content_h, page_content_h)
-        for block in page.blocks:
+        for block in _prepare_flow_blocks(page, page_content_w):
             text = sanitize_text(block.text)
             alignment = _alignment(block, page_pw, left, right)
             if block.kind == "heading":
@@ -223,30 +530,9 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
                     BytesIO(block.image.data), width=Pt(width_pt * scale), height=Pt(height_pt * scale)
                 )
             elif block.kind == "table" and block.table and block.table.rows:
-                rows = block.table.normalized()
-                table_w = float(block.bbox[2] - block.bbox[0]) if block.bbox[2] > block.bbox[0] else page_content_w
-                table_w = _clamp(table_w, 36.0, page_content_w)
-                cols = max(1, len(rows[0]))
-                col_w = table_w / cols
-                table = d.add_table(rows=len(rows), cols=cols)
-                table.style = "Table Grid"
-                table.autofit = False
-                table.alignment = _table_alignment(_alignment(block, page_pw, left, right))
-                for column in table.columns:
-                    column.width = Pt(col_w)
-                cell_size = block.font_size if 5.0 <= block.font_size <= 72.0 else body_size
-                for r, row in enumerate(rows):
-                    for c, cell in enumerate(row):
-                        cell_obj = table.cell(r, c)
-                        cell_obj.width = Pt(col_w)
-                        cell_par = cell_obj.paragraphs[0]
-                        cell_par.paragraph_format.space_before = Pt(0)
-                        cell_par.paragraph_format.space_after = Pt(0)
-                        run = cell_par.add_run(sanitize_text(cell))
-                        run.font.size = Pt(cell_size)
-                        run.font.name = block.font_name or default_font
-                        if r == 0:
-                            run.bold = True
+                _render_flow_table(
+                    d, block, page_pw, left, right, page_content_w, body_size, default_font
+                )
             elif text:
                 p = d.add_paragraph()
                 p.alignment = alignment

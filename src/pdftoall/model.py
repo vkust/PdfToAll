@@ -165,6 +165,7 @@ class Block:
     marker_font: str = ""    # original marker font (e.g. ZapfDingbats)
     marker_size: float = 0.0
     rotation: float = 0.0    # visual text rotation in degrees (0/90/180/270)
+    ocr_line: bool = False   # single reconstructed OCR line (flow mode merges them into paragraphs)
 
 
 @dataclass

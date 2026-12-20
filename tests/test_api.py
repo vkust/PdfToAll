@@ -85,7 +85,7 @@ def test_convert_docx_mode_layout_and_flow(sample_pdf):
     layout = client.post(
         "/convert",
         files={"file": ("sample.pdf", io.BytesIO(data), "application/pdf")},
-        data={"formats": "docx"},
+        data={"formats": "docx", "docx_mode": "layout"},
     )
     assert layout.status_code == 200
     layout_doc = Docx(io.BytesIO(layout.content))
@@ -233,7 +233,7 @@ def test_jobs_validation_and_cancel_endpoint(tmp_path, monkeypatch):
     api_mod = importlib.import_module("pdftoall.api")
     started = threading.Event()
 
-    def slow_convert(src, out_dir, formats, engine, progress, cancel):
+    def slow_convert(src, out_dir, formats, engine, progress, cancel, docx_mode=None):
         progress(0.3, "parsing")
         started.set()
         while not cancel():
