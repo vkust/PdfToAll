@@ -373,10 +373,46 @@ def _detect_column_count(path: str, doc: Document) -> int:
     return best_columns
 
 
+def _has_dominant_merged_table(doc: Document) -> bool:
+    """True for born-digital form/table pages whose layout is a big merged grid.
+
+    Vertical form labels and right-side values look like two columns to the
+    occupancy projection, but `native` preserves the merged table geometry
+    while column-oriented engines rebuild (and break) the header grid.
+    """
+    for page in doc.pages:
+        page_w = float(page.width)
+        page_h = float(page.height)
+        if page_w <= 0 or page_h <= 0:
+            continue
+        for block in page.blocks:
+            if block.kind != "table" or block.table is None or not block.table.rows:
+                continue
+            table = block.table
+            bbox = table.bbox or block.bbox
+            if not bbox or len(bbox) != 4:
+                continue
+            width = float(bbox[2]) - float(bbox[0])
+            height = float(bbox[3]) - float(bbox[1])
+            if width < 0.80 * page_w or height < 0.25 * page_h:
+                continue
+            merged = any(
+                cell is not None
+                and ((cell.rowspan or 1) > 1 or (cell.colspan or 1) > 1)
+                for row in table.cells
+                for cell in row
+            )
+            if merged:
+                return True
+    return False
+
+
 def detect(path: str) -> dict:
     """Cheap pre-flight: scan (needs OCR), multi-column layout or simple digital PDF."""
     doc = parse(path, engine="native")
     columns = 1 if doc.scanned else _detect_column_count(path, doc)
+    if not doc.scanned and _has_dominant_merged_table(doc):
+        columns = 1
     multi_column = columns >= 2
     recommended = "marker" if doc.scanned else ("docling" if multi_column else "native")
     return {

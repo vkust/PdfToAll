@@ -66,6 +66,10 @@ def _clean_font_name(name: str) -> str:
         return "Arial"
     if any(token in low for token in ("segoeui", "segoe ui")):
         return "Segoe UI"
+    if any(token in low for token in ("notosans", "noto sans", "opensans", "open sans")):
+        return "Arial"
+    if any(token in low for token in ("notoserif", "noto serif")):
+        return "Times New Roman"
     if any(token in low for token in ("calibri",)):
         return "Calibri"
     if any(token in low for token in ("cambria",)):
@@ -779,6 +783,11 @@ def _extract_vector_graphics(
                 continue
             box_w, box_h = x1 - x0, bottom - top
             if box_w <= 0 and box_h <= 0:
+                continue
+            # Thin filled strips are underlines/form rules/table borders, not
+            # chart graphics: leave them to the decoration layer so the text
+            # above them stays editable instead of being baked into a PNG.
+            if kind == "rect" and min(box_w, box_h) <= 3.0:
                 continue
             # Page backgrounds and full-width/height rules are furniture, not graphics.
             if box_w >= 0.85 * width and box_h >= 0.85 * height:

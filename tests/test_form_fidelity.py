@@ -1,0 +1,191 @@
+"""Regression tests for form-like digital PDFs with merged header tables."""
+
+from __future__ import annotations
+
+import pytest
+from docx import Document as Docx
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml.ns import qn
+from openpyxl import load_workbook
+
+from pdftoall import detect, parse
+from pdftoall.convert import convert
+from pdftoall.model import Block, Document, Page, Table, TableCell, cell_visual_text
+from pdftoall.render import render_xlsx
+from pdftoall.render.xlsx import _pt_to_column_width
+
+
+def _doc(blocks: list[Block]) -> Document:
+    return Document(pages=[Page(number=1, width=720.0, height=420.0, blocks=blocks)])
+
+
+def test_dominant_merged_table_routes_auto_to_native(merged_form_pdf, monkeypatch):
+    import importlib
+
+    convert_mod = importlib.import_module("pdftoall.convert")
+    info = detect(merged_form_pdf)
+    assert info["recommended_engine"] == "native"
+    assert info["scanned"] is False
+    # Even if occupancy projection mistakes form columns for two text columns,
+    # a page-dominating merged grid is better preserved by the native engine.
+    monkeypatch.setattr(convert_mod, "_detect_column_count", lambda path, doc: 2)
+    info = detect(merged_form_pdf)
+    assert info["columns"] == 1
+    assert info["multi_column"] is False
+    assert info["recommended_engine"] == "native"
+
+
+def test_merged_form_ingest_keeps_form_text_and_table_metadata(merged_form_pdf):
+    doc = parse(merged_form_pdf, engine="native")
+    page = doc.pages[0]
+    assert page.background is not None  # underlines live in the decoration layer
+    assert not [block for block in page.blocks if block.kind == "image"]
+    assert "KUSTOVSKY" in page.text
+    assert "Employment" in page.text and "Centre" in page.text
+    table = page.tables[0]
+    assert table.border_color == "#000000"
+    assert table.border_width == pytest.approx(0.75, abs=0.05)
+    grid = table.cell_grid()
+    assert grid[0][0].rowspan == 3
+    assert grid[0][2].colspan == 4
+    assert grid[4][1].colspan == 1
+    assert "\n" in cell_visual_text(grid[4][1])
+    assert cell_visual_text(grid[4][1]).startswith("Employment")
+
+
+def test_flow_docx_preserves_form_positions_colors_and_table(merged_form_pdf, tmp_path):
+    out = convert(merged_form_pdf, str(tmp_path), ("docx",), engine="native", docx_mode="flow")[
+        "docx"
+    ]
+    d = Docx(out)
+    xml = d.element.xml
+    assert "txbxContent" not in xml
+    title = next(p for p in d.paragraphs if "Employment record summary" in p.text)
+    assert title.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    surname = next(p for p in d.paragraphs if p.text.startswith("Surname"))
+    assert "\t" in surname.text and "KUSTOVSKY" in surname.text
+    value_run = next(run for run in surname.runs if "KUSTOVSKY" in run.text)
+    assert str(value_run.font.color.rgb) == "1D6FB6"
+    app = next(p for p in d.paragraphs if p.text.startswith("Application"))
+    assert "17.07.2023" in app.text
+    assert len(d.tables) == 1
+    table = d.tables[0]
+    assert table.cell(0, 2).text == "Employment information"
+    assert table.cell(0, 2)._tc is table.cell(0, 5)._tc
+    assert table.cell(0, 0)._tc is table.cell(2, 0)._tc
+    assert table.cell(4, 1).text == "Employment\nCentre"
+    assert 'w:tblBorders' in xml and 'w:color="000000"' in xml and 'w:sz="6"' in xml
+    assert 'w:hRule="exact"' in xml
+    assert 'w:shd' not in xml  # no invented header fill when the PDF is white
+    assert 'w:trHeight w:val="1200" w:hRule="exact"' in xml
+    assert 'w:trHeight w:val="1600" w:hRule="exact"' in xml
+
+
+def test_layout_docx_form_decoration_and_cell_line_breaks(merged_form_pdf, tmp_path):
+    out = convert(merged_form_pdf, str(tmp_path), ("docx",), engine="native", docx_mode="layout")[
+        "docx"
+    ]
+    d = Docx(out)
+    xml = d.element.xml
+    assert xml.count("<w:txbxContent") >= 2
+    assert "KUSTOVSKY" in "".join(t.text or "" for t in d.element.body.iter(qn("w:t")))
+    assert 'w:tblpPr' in xml
+    assert 'w:gridSpan w:val="4"' in xml
+    assert 'w:vMerge w:val="restart"' in xml
+    assert "<w:br/>" in xml
+    assert xml.count("wp:anchor") >= 1  # decoration underlines behind text
+    assert 'w:color w:val="1D6FB6"' in xml
+
+
+def test_xlsx_native_table_keeps_merges_geometry_fonts_and_fills(tmp_path):
+    table = Table(
+        rows=[
+            ["Header", "", "Right"],
+            ["A", "12.5", "multi\nline"],
+            ["B", "2", ""],
+        ],
+        bbox=(10, 10, 210, 130),
+        col_edges=[10, 50, 110, 210],
+        row_edges=[10, 50, 90, 130],
+        cells=[
+            [
+                TableCell(
+                    text="Header",
+                    colspan=2,
+                    font_name="Arial",
+                    font_size=9,
+                    bold=True,
+                    color="#FFFFFF",
+                    fill="#1F2937",
+                    align="center",
+                ),
+                None,
+                TableCell(
+                    text="Right",
+                    font_name="Arial",
+                    font_size=9,
+                    align="right",
+                    color="#000000",
+                ),
+            ],
+            [
+                TableCell(text="A", font_name="Arial", font_size=8, align="left"),
+                TableCell(text="12.5", font_name="Times New Roman", font_size=9, align="center"),
+                TableCell(text="multi\nline", font_name="Arial", font_size=8, align="center"),
+            ],
+            [
+                TableCell(text="B", font_name="Arial", font_size=8, align="center"),
+                TableCell(text="2", font_name="Arial", font_size=8, align="center"),
+                TableCell(text="", font_name="Arial", font_size=8, align="center"),
+            ],
+        ],
+        border_color="#000000",
+        border_width=0.75,
+    )
+    out = tmp_path / "styled.xlsx"
+    render_xlsx(_doc([Block(kind="table", table=table, bbox=(10, 10, 210, 130))]), str(out))
+    wb = load_workbook(out)
+    ws = wb["P1_T1"]
+    assert {str(r) for r in ws.merged_cells.ranges} == {"A1:B1"}
+    assert ws["A1"].value == "Header"
+    assert ws["A1"].font.name == "Arial" and ws["A1"].font.size == pytest.approx(9)
+    assert ws["A1"].font.bold and str(ws["A1"].font.color.rgb).endswith("FFFFFF")
+    assert ws["A1"].fill.fgColor.rgb.endswith("1F2937")
+    assert ws["A1"].alignment.horizontal == "center"
+    assert ws["A1"].alignment.vertical == "center"
+    assert ws["A1"].alignment.wrap_text is True
+    assert ws["A1"].border.left.style == "thin"
+    assert str(ws["A1"].border.left.color.rgb).endswith("000000")
+    assert ws["B2"].value == pytest.approx(12.5)
+    assert ws["B2"].number_format == "0.0"
+    assert ws["C2"].value == "multi\nline"
+    assert ws["C2"].alignment.wrap_text is True
+    assert ws.column_dimensions["A"].width == pytest.approx(_pt_to_column_width(40), abs=0.05)
+    assert ws.column_dimensions["B"].width == pytest.approx(_pt_to_column_width(60), abs=0.05)
+    assert ws.column_dimensions["C"].width == pytest.approx(_pt_to_column_width(100), abs=0.05)
+    assert ws.row_dimensions[1].height == pytest.approx(40.0, abs=0.05)
+    assert ws.row_dimensions[2].height == pytest.approx(40.0, abs=0.05)
+    assert ws.row_dimensions[3].height == pytest.approx(40.0, abs=0.05)
+    assert ws.sheet_view.showGridLines is False
+
+
+def test_merged_form_xlsx_keeps_original_merges_and_sizes(merged_form_pdf, tmp_path):
+    out = convert(merged_form_pdf, str(tmp_path), ("xlsx",), engine="native")["xlsx"]
+    wb = load_workbook(out)
+    ws = wb["P1_T1"]
+    ranges = {str(r) for r in ws.merged_cells.ranges}
+    assert "A1:A3" in ranges
+    assert "C1:F1" in ranges
+    assert "G1:G3" in ranges
+    assert ws["A1"].value == "No"
+    assert ws["C1"].value == "Employment information"
+    assert ws["A1"].alignment.horizontal == "center"
+    assert ws["A1"].font.size == pytest.approx(6.0, abs=0.1)
+    assert ws["A1"].border.left.style == "thin"
+    assert ws.row_dimensions[3].height == pytest.approx(60.0, abs=1.5)
+    assert ws.column_dimensions["C"].width == pytest.approx(_pt_to_column_width(150), abs=0.2)
+    data_cell = ws["B5"]
+    assert "Employment" in data_cell.value and "\n" in data_cell.value
+    assert ws["A5"].value == 1
+    assert "Employer" in ws["B1"].value and "\n" in ws["B1"].value
+    assert "registration" in ws["B1"].value

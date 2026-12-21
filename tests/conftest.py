@@ -117,6 +117,99 @@ def sample_pdf(tmp_path_factory) -> str:
     return build_sample_pdf(str(path))
 
 
+def build_merged_form_pdf(path: str) -> str:
+    """Landscape digital form: thin underlines + wide grid table with merged header cells."""
+    c = canvas.Canvas(path, pagesize=(720, 420))
+    c.setTitle("Employment record summary")
+    c.setFillColor(colors.black)
+    c.setFont("Helvetica-Bold", 11.5)
+    c.drawCentredString(360, 390, "Employment record summary")
+    low = ParagraphStyle("Low", fontName="Helvetica", fontSize=6, leading=9)
+    head = ParagraphStyle(
+        "Head", fontName="Helvetica-Bold", fontSize=6, leading=9, alignment=1
+    )
+    form_style = ParagraphStyle("Form", fontName="Helvetica", fontSize=9.5, leading=12)
+    form_bold = ParagraphStyle(
+        "FormBold", fontName="Helvetica-Bold", fontSize=9.5, leading=12, textColor=colors.HexColor("#1d6fb6")
+    )
+    form_rows = [
+        ("Surname", "KUSTOVSKY"),
+        ("Given name", "VLADIMIR"),
+        ("Date of birth", "18 June 1986"),
+        ("Insurance no.", "127-139-807 61"),
+        ("Application", "17.07.2023"),
+    ]
+    y = 360
+    for label, value in form_rows:
+        c.setFillColor(colors.black)
+        c.setFont("Helvetica", 9.5)
+        c.drawString(24, y, label)
+        c.setFillColor(colors.HexColor("#1d6fb6"))
+        c.setFont("Helvetica-Bold", 9.5)
+        c.drawString(150, y, value)
+        # Thin filled strips are form underlines, not a chart image.
+        c.setFillColor(colors.black)
+        c.rect(150, y - 3, 520, 0.8, stroke=0, fill=1)
+        y -= 13
+    _ = (form_style, form_bold)
+
+    data = [
+        [
+            "No",
+            Paragraph("Employer (name),<br/>registration number", head),
+            Paragraph("Employment information", head),
+            "",
+            "",
+            "",
+            Paragraph("Cancellation mark", head),
+        ],
+        ["", "", Paragraph("Date", head), Paragraph("Event", head), Paragraph("Basis", head), "", ""],
+        ["", "", "", "", Paragraph("Document", head), Paragraph("Date", head), ""],
+        ["1", "2", "3", "4", "5", "6", "7"],
+        [
+            "1",
+            Paragraph("Employment<br/>Centre", low),
+            "01.11.2017",
+            "TRANSFER",
+            "system administrator",
+            "2522.4",
+            "note",
+        ],
+    ]
+    table = Table(
+        data,
+        colWidths=[20, 60, 150, 80, 120, 110, 140],
+        rowHeights=[20, 20, 60, 20, 80],
+        style=TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.75, colors.black),
+                ("SPAN", (0, 0), (0, 2)),
+                ("SPAN", (1, 0), (1, 2)),
+                ("SPAN", (2, 0), (5, 0)),
+                ("SPAN", (6, 0), (6, 2)),
+                ("SPAN", (2, 1), (2, 2)),
+                ("SPAN", (3, 1), (3, 2)),
+                ("SPAN", (4, 1), (5, 1)),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
+                ("FONTSIZE", (0, 0), (-1, -1), 6),
+            ]
+        ),
+    )
+    table.wrapOn(c, 680, 200)
+    table.drawOn(c, 20, 20)
+    c.showPage()
+    c.save()
+    return path
+
+
+@pytest.fixture(scope="session")
+def merged_form_pdf(tmp_path_factory) -> str:
+    path = tmp_path_factory.mktemp("fixtures") / "merged-form.pdf"
+    return build_merged_form_pdf(str(path))
+
+
 @pytest.fixture(scope="session")
 def out_dir(tmp_path_factory) -> str:
     return str(tmp_path_factory.mktemp("out"))

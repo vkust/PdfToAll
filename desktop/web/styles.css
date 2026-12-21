@@ -407,6 +407,11 @@ button { cursor: pointer; }
 .xlsx-table th { position: sticky; top: 0; z-index: 1; background: #1f2d27; color: #f2f8f4; font-weight: 600; text-align: left; }
 .xlsx-table tr:nth-child(even) td { background: #fbf9f4; }
 .xlsx-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.xlsx-styled-wrap { padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.xlsx-table.xlsx-styled { border-collapse: collapse; table-layout: fixed; min-width: 0; width: auto; font-size: inherit; background: #fff; }
+.xlsx-table.xlsx-styled td { padding: 0 2px; border: 1px solid #e5e5e5; white-space: pre-wrap; max-width: none; overflow: hidden; text-overflow: clip; vertical-align: middle; background: #fff; box-sizing: border-box; }
+.xlsx-table.xlsx-styled tr:nth-child(even) td { background: #fff; }
+.xlsx-table.xlsx-styled tr { break-inside: avoid; }
 .preview-caption { margin: 0 0 8px; font-size: 11px; color: var(--muted); }
 .pptx-slides { display: flex; flex-direction: column; gap: 10px; }
 .pptx-slide { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line-soft); background: var(--surface); box-shadow: 0 2px 5px rgba(24, 33, 28, .04); }

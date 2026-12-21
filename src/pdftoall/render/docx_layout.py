@@ -27,7 +27,18 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, nsmap, qn
 from docx.shared import Pt, RGBColor
 
-from ..model import Block, Document, Page, Table, TableCell, TextLine, TextRun, sanitize_text
+from ..model import (
+    Block,
+    Document,
+    Page,
+    Table,
+    TableCell,
+    TextLine,
+    TextRun,
+    cell_visual_lines,
+    is_visual_line_break,
+    sanitize_text,
+)
 
 EMU_PER_PT = 12700
 TWIPS_PER_PT = 20.0
@@ -199,6 +210,9 @@ def _styled_runs_xml(
         )
     pieces: list[str] = []
     for run in runs:
+        if is_visual_line_break(run):
+            pieces.append("<w:r><w:br/></w:r>")
+            continue
         pieces.append(
             _run_xml(
                 run.text,
@@ -801,6 +815,19 @@ def _block_textbox_xml(
 
 
 # --------------------------------------------------------------------------- floating tables
+def _layout_cell_line_pitch(cell: TableCell, n_lines: int, size: float) -> float | None:
+    if n_lines <= 1:
+        return None
+    if cell.bbox and len(cell.bbox) == 4:
+        cell_h = float(cell.bbox[3]) - float(cell.bbox[1])
+        avail = cell_h - float(cell.pad_top or 0.0) - float(cell.pad_bottom or 0.0)
+        if avail > 0:
+            pitch = (avail - size) / (n_lines - 1)
+            if size * 1.05 <= pitch <= size * 3.5:
+                return pitch
+    return round(size * 1.28, 2)
+
+
 def _cell_paragraph_xml(cell: TableCell, fallback_font: str, fallback_size: float) -> str:
     align = cell.align if cell.align in ("left", "center", "right") else "left"
     runs_xml = _styled_runs_xml(
@@ -825,9 +852,14 @@ def _cell_paragraph_xml(cell: TableCell, fallback_font: str, fallback_size: floa
                 color=cell.color,
             )
             pieces.append(piece)
-        runs_xml = "<w:br/>".join(pieces)
+        runs_xml = "<w:r><w:br/></w:r>".join(pieces)
     if not cell.text and not runs_xml:
         runs_xml = ""
+    size = cell.font_size or fallback_size
+    n_lines = len(cell_visual_lines(cell))
+    pitch = _layout_cell_line_pitch(cell, n_lines, size)
+    if pitch is not None:
+        return _paragraph_xml(runs_xml, align=align, line_height=pitch, line_rule="exact")
     return _paragraph_xml(runs_xml, align=align, line_height=0.0, line_rule="auto")
 
 

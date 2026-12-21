@@ -49,6 +49,61 @@ def clean_document(doc: Document) -> Document:
     return doc
 
 
+def is_visual_line_break(run: TextRun) -> bool:
+    """True for the zero-size spacer run native ingest puts between cell lines."""
+    return (
+        run.text == " "
+        and not run.font_name
+        and not run.font_size
+        and not run.bold
+        and not run.italic
+        and not run.underline
+        and not run.color
+    )
+
+
+def cell_visual_lines(cell: TableCell) -> list[list[TextRun]]:
+    """Split a table cell into its original visual lines (each a list of runs)."""
+    if cell.runs:
+        lines: list[list[TextRun]] = []
+        current: list[TextRun] = []
+        for run in cell.runs:
+            if is_visual_line_break(run):
+                if current:
+                    lines.append(current)
+                    current = []
+            elif run.text:
+                current.append(run)
+        if current:
+            lines.append(current)
+        if lines:
+            return lines
+    text = sanitize_text(cell.text or "")
+    if not text:
+        return []
+    return [
+        [
+            TextRun(
+                text=part,
+                font_name=cell.font_name,
+                font_size=cell.font_size,
+                bold=cell.bold,
+                italic=cell.italic,
+                color=cell.color,
+            )
+        ]
+        for part in text.split("\n")
+    ]
+
+
+def cell_visual_text(cell: TableCell) -> str:
+    """Cell text with PDF visual line breaks restored as newlines."""
+    lines = cell_visual_lines(cell)
+    if not lines:
+        return ""
+    return "\n".join("".join(run.text for run in line) for line in lines)
+
+
 @dataclass
 class TextRun:
     """A styled span inside a visual line or table cell."""

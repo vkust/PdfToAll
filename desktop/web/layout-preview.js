@@ -160,6 +160,11 @@ function parseRun(runEl) {
       const val = wAttr(color, 'val');
       if (val && val.toLowerCase() !== 'auto') style.color = hexColor(val, '#000000');
     }
+    const charSpacing = first(rPr, 'spacing');
+    if (charSpacing) {
+      const val = wAttr(charSpacing, 'val');
+      if (val && Math.abs(num(val)) > 0.01) style.letterSpacing = `${twipsPx(val)}px`;
+    }
     const size = first(rPr, 'sz');
     if (size && wAttr(size, 'val')) style.fontSize = `${num(wAttr(size, 'val')) / 2 * PX_PER_PT}px`;
   }
@@ -423,10 +428,14 @@ function renderTable(tblEl) {
     rawRows.push({ cells, height: rowHeight });
   }
   const cellAt = (r, c) => rawRows[r]?.cells.find((cell) => cell.col === c) || null;
-  for (let r = 0; r < rawRows.length; r += 1) {
-    for (const cell of rawRows[r].cells) {
+  for (const rawRow of rawRows) {
+    for (const cell of rawRow.cells) {
       cell.rowspan = 1;
       cell.skip = false;
+    }
+  }
+  for (let r = 0; r < rawRows.length; r += 1) {
+    for (const cell of rawRows[r].cells) {
       if (cell.vMerge === 'restart') {
         let rr = r + 1;
         while (rr < rawRows.length) {
@@ -450,7 +459,7 @@ function renderTable(tblEl) {
       if (cell.fill) td.style.background = cell.fill;
       if (cell.padLeft) td.style.paddingLeft = `${cell.padLeft}px`;
       if (cell.padRight) td.style.paddingRight = `${cell.padRight}px`;
-      td.style.verticalAlign = cell.vAlign;
+      td.style.verticalAlign = cell.vAlign === 'center' ? 'middle' : (cell.vAlign || 'middle');
       if (border) td.style.border = border;
       for (const pEl of cell.paragraphs) {
         td.appendChild(renderParagraph(pEl, { lineHeight: 'normal' }));

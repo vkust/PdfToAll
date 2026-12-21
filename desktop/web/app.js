@@ -1,5 +1,6 @@
 import * as pdfjsLib from './vendor/pdf.min.mjs';
 import { tryRenderLayoutDocx } from './layout-preview.js';
+import { parseXlsxWorkbook, renderXlsxSheet } from './xlsx-preview.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 const STANDARD_FONTS_URL = new URL('./vendor/standard_fonts/', import.meta.url).href;
@@ -1071,9 +1072,14 @@ async function renderResultContent(fmt, data, container, item, token) {
   }
 
   if (fmt === 'xlsx') {
-    if (!window.XLSX) throw new Error('SheetJS не загружен');
-    const wb = window.XLSX.read(data, { type: 'array' });
-    if (!wb.SheetNames.length) throw new Error('в книге нет листов');
+    if (!window.JSZip) throw new Error('JSZip не загружен');
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    let styledBook = null;
+    try {
+      styledBook = await parseXlsxWorkbook(bytes);
+    } catch (error) {
+      console.warn('styled XLSX preview failed, using SheetJS fallback', error);
+    }
     if (token !== state.resultRenderToken) return;
     const wrap = el('div', 'result-toolbar');
     const sheetTabs = el('div', 'sheet-tabs');
@@ -1083,6 +1089,28 @@ async function renderResultContent(fmt, data, container, item, token) {
     preview.appendChild(wrap);
     preview.appendChild(tableHost);
     container.replaceChildren(preview);
+
+    if (styledBook && styledBook.sheetNames.length) {
+      const renderStyledSheet = (name) => {
+        for (const btn of sheetTabs.children) btn.classList.toggle('active', btn.dataset.name === name);
+        renderXlsxSheet(styledBook, name, tableHost);
+      };
+      for (const name of styledBook.sheetNames) {
+        const btn = el('button', 'tab-btn', name);
+        btn.type = 'button';
+        btn.dataset.name = name;
+        btn.addEventListener('click', () => renderStyledSheet(name));
+        sheetTabs.appendChild(btn);
+      }
+      const initial =
+        styledBook.sheetNames.find((name) => !/^index$/i.test(name)) || styledBook.sheetNames[0];
+      renderStyledSheet(initial);
+      return;
+    }
+
+    if (!window.XLSX) throw new Error('SheetJS не загружен');
+    const wb = window.XLSX.read(data, { type: 'array' });
+    if (!wb.SheetNames.length) throw new Error('в книге нет листов');
 
     const renderSheet = (name) => {
       for (const btn of sheetTabs.children) btn.classList.toggle('active', btn.dataset.name === name);

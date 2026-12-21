@@ -1,0 +1,443 @@
+/* Styled XLSX preview without the SheetJS Pro style module.
+ *
+ * Reads the workbook XML straight from the ZIP (JSZip is already bundled) and
+ * renders each worksheet as an HTML table with the real column widths, row
+ * heights, merged cells, fonts, alignment, fills and borders found in the
+ * workbook's styles.xml. Falls back to the simple SheetJS table in app.js if
+ * the file cannot be parsed here.
+ */
+
+const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const NS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const PX_PER_PT = 96 / 72;
+
+const BUILTIN_FORMATS = {
+  0: 'General',
+  1: '0',
+  2: '0.00',
+  9: '0%',
+  10: '0.00%',
+  11: '0.00E+00',
+  14: 'mm-dd-yy',
+  49: '@',
+};
+
+function local(node) {
+  return node?.localName || node?.nodeName?.split(':').pop() || '';
+}
+
+function child(node, name) {
+  if (!node) return null;
+  for (const item of node.children) {
+    if (local(item) === name) return item;
+  }
+  return null;
+}
+
+function childrenNamed(node, name) {
+  const out = [];
+  if (!node) return out;
+  for (const item of node.children) {
+    if (local(item) === name) out.push(item);
+  }
+  return out;
+}
+
+function attr(node, name) {
+  if (!node) return null;
+  const value = node.getAttribute(name);
+  return value === null ? null : value;
+}
+
+function parseXml(text) {
+  return new DOMParser().parseFromString(text, 'application/xml');
+}
+
+function columnIndexFromLetters(letters) {
+  let value = 0;
+  for (const ch of letters.toUpperCase()) {
+    value = value * 26 + (ch.charCodeAt(0) - 64);
+  }
+  return value;
+}
+
+function parseRef(ref) {
+  const match = /^([A-Za-z]+)(\d+)$/.exec(String(ref || '').trim());
+  if (!match) return null;
+  return { col: columnIndexFromLetters(match[1]), row: parseInt(match[2], 10) };
+}
+
+function normalizeTarget(target) {
+  const value = String(target || '');
+  if (value.startsWith('/')) return value.slice(1);
+  if (value.startsWith('xl/')) return value;
+  return `xl/${value.replace(/^\.\//, '')}`;
+}
+
+function colorCss(node, fallback = '') {
+  if (!node) return fallback;
+  const rgb = attr(node, 'rgb');
+  if (rgb) {
+    let clean = rgb.trim().replace(/^#/, '').toUpperCase();
+    if (/^[0-9A-F]{8}$/.test(clean)) clean = clean.slice(2);
+    if (/^[0-9A-F]{6}$/.test(clean)) return `#${clean}`;
+    if (/^[0-9A-F]{3}$/.test(clean)) return `#${clean.split('').map((c) => c + c).join('')}`;
+  }
+  const theme = attr(node, 'theme');
+  if (theme !== null) {
+    // Our converter never emits themed cell fonts/fills; approximate theme 1 as black.
+    return fallback || '#000000';
+  }
+  return fallback;
+}
+
+function parseStyles(xmlText) {
+  const styles = {
+    numFmts: { ...BUILTIN_FORMATS },
+    fonts: [],
+    fills: [],
+    borders: [],
+    cellXfs: [],
+  };
+  if (!xmlText) return styles;
+  const doc = parseXml(xmlText);
+  const root = doc.documentElement;
+  const numFmts = child(root, 'numFmts');
+  if (numFmts) {
+    for (const fmt of childrenNamed(numFmts, 'numFmt')) {
+      const id = parseInt(attr(fmt, 'numFmtId') || '0', 10);
+      styles.numFmts[id] = attr(fmt, 'formatCode') || 'General';
+    }
+  }
+  const fontsEl = child(root, 'fonts');
+  for (const fontEl of childrenNamed(fontsEl, 'font')) {
+    const name = attr(child(fontEl, 'name'), 'val') || 'Calibri';
+    const size = parseFloat(attr(child(fontEl, 'sz'), 'val') || '11') || 11;
+    const boldEl = child(fontEl, 'b');
+    const italicEl = child(fontEl, 'i');
+    const underlineEl = child(fontEl, 'u');
+    styles.fonts.push({
+      name,
+      size,
+      bold: Boolean(boldEl) && !['0', 'false'].includes(String(attr(boldEl, 'val') || '').toLowerCase()),
+      italic: Boolean(italicEl) && !['0', 'false'].includes(String(attr(italicEl, 'val') || '').toLowerCase()),
+      underline: Boolean(underlineEl) && attr(underlineEl, 'val') !== 'none',
+      color: colorCss(child(fontEl, 'color'), '#000000'),
+    });
+  }
+  const fillsEl = child(root, 'fills');
+  for (const fillEl of childrenNamed(fillsEl, 'fill')) {
+    const pattern = child(fillEl, 'patternFill');
+    const type = attr(pattern, 'patternType') || 'none';
+    let color = '';
+    if (type === 'solid') {
+      color = colorCss(child(pattern, 'fgColor'), '') || colorCss(child(pattern, 'bgColor'), '');
+    }
+    styles.fills.push({ type, color });
+  }
+  const bordersEl = child(root, 'borders');
+  for (const borderEl of childrenNamed(bordersEl, 'border')) {
+    const border = {};
+    for (const sideName of ['left', 'right', 'top', 'bottom']) {
+      const sideEl = child(borderEl, sideName);
+      const style = attr(sideEl, 'style');
+      if (!sideEl || !style) {
+        border[sideName] = null;
+        continue;
+      }
+      let width = 1;
+      if (style === 'medium') width = 2;
+      else if (style === 'thick') width = 3;
+      else if (style === 'double') width = 3;
+      border[sideName] = { style, width, color: colorCss(child(sideEl, 'color'), '#000000') };
+    }
+    styles.borders.push(border);
+  }
+  const xfsEl = child(root, 'cellXfs');
+  for (const xf of childrenNamed(xfsEl, 'xf')) {
+    const alignmentEl = child(xf, 'alignment');
+    styles.cellXfs.push({
+      numFmtId: parseInt(attr(xf, 'numFmtId') || '0', 10),
+      fontId: parseInt(attr(xf, 'fontId') || '0', 10),
+      fillId: parseInt(attr(xf, 'fillId') || '0', 10),
+      borderId: parseInt(attr(xf, 'borderId') || '0', 10),
+      horizontal: attr(alignmentEl, 'horizontal') || '',
+      vertical: attr(alignmentEl, 'vertical') || '',
+      wrapText: ['1', 'true'].includes(String(attr(alignmentEl, 'wrapText') || '').toLowerCase()),
+      indent: parseInt(attr(alignmentEl, 'indent') || '0', 10) || 0,
+    });
+  }
+  if (!styles.fonts.length) styles.fonts.push({ name: 'Calibri', size: 11, bold: false, italic: false, underline: false, color: '#000000' });
+  if (!styles.cellXfs.length) styles.cellXfs.push({ numFmtId: 0, fontId: 0, fillId: 0, borderId: 0, horizontal: '', vertical: '', wrapText: false, indent: 0 });
+  return styles;
+}
+
+function parseSharedStrings(xmlText) {
+  if (!xmlText) return [];
+  const doc = parseXml(xmlText);
+  const out = [];
+  for (const si of childrenNamed(doc.documentElement, 'si')) {
+    const pieces = [];
+    for (const node of si.getElementsByTagNameNS('*', 't')) {
+      if (local(node) === 't') pieces.push(node.textContent || '');
+    }
+    out.push(pieces.join(''));
+  }
+  return out;
+}
+
+function parseSheet(xmlText, styles, sharedStrings) {
+  const doc = parseXml(xmlText);
+  const root = doc.documentElement;
+  const sheet = {
+    colWidths: new Map(),
+    defaultColWidth: 8.43,
+    defaultRowHeight: 15,
+    rows: new Map(),
+    merges: new Map(),
+    covered: new Set(),
+    maxRow: 1,
+    maxCol: 1,
+  };
+  const colsEl = child(root, 'cols');
+  for (const colEl of childrenNamed(colsEl, 'col')) {
+    const min = parseInt(attr(colEl, 'min') || '0', 10);
+    const max = parseInt(attr(colEl, 'max') || '0', 10);
+    const width = parseFloat(attr(colEl, 'width') || '0');
+    if (width > 0) {
+      for (let c = min; c <= max && c - min < 200; c += 1) sheet.colWidths.set(c, width);
+    }
+  }
+  const formatPr = child(root, 'sheetFormatPr');
+  if (formatPr) {
+    const defCol = parseFloat(attr(formatPr, 'defaultColWidth') || '0');
+    if (defCol > 0) sheet.defaultColWidth = defCol;
+    const defRow = parseFloat(attr(formatPr, 'defaultRowHeight') || '0');
+    if (defRow > 0) sheet.defaultRowHeight = defRow;
+  }
+  const dataEl = child(root, 'sheetData');
+  for (const rowEl of childrenNamed(dataEl, 'row')) {
+    const rowNumber = parseInt(attr(rowEl, 'r') || '0', 10);
+    if (!rowNumber) continue;
+    const height = parseFloat(attr(rowEl, 'ht') || '0');
+    const row = { height: height > 0 ? height : 0, cells: new Map() };
+    for (const cellEl of childrenNamed(rowEl, 'c')) {
+      const ref = parseRef(attr(cellEl, 'r'));
+      if (!ref) continue;
+      const type = attr(cellEl, 't') || '';
+      const styleIndex = parseInt(attr(cellEl, 's') || '0', 10) || 0;
+      let value = '';
+      if (type === 'inlineStr') {
+        const isEl = child(cellEl, 'is');
+        if (isEl) {
+          const pieces = [];
+          for (const node of isEl.getElementsByTagNameNS('*', 't')) {
+            if (local(node) === 't') pieces.push(node.textContent || '');
+          }
+          value = pieces.join('');
+        }
+      } else {
+        const v = child(cellEl, 'v');
+        const raw = v ? v.textContent || '' : '';
+        if (type === 's') value = sharedStrings[parseInt(raw, 10)] ?? '';
+        else if (type === 'b') value = raw === '1' ? 'ИСТИНА' : 'ЛОЖЬ';
+        else value = raw;
+      }
+      if (value !== '' && type !== 's' && type !== 'inlineStr' && type !== 'str' && type !== 'b' && type !== 'e') {
+        // Keep numeric cell values as display text; formatted on render.
+      }
+      row.cells.set(ref.col, { value, type: type || 'n', styleIndex });
+      sheet.maxRow = Math.max(sheet.maxRow, rowNumber);
+      sheet.maxCol = Math.max(sheet.maxCol, ref.col);
+    }
+    sheet.rows.set(rowNumber, row);
+  }
+  const mergeEls = child(root, 'mergeCells');
+  for (const mergeEl of childrenNamed(mergeEls, 'mergeCell')) {
+    const ref = attr(mergeEl, 'ref') || '';
+    const [startText, endText] = ref.split(':');
+    const start = parseRef(startText);
+    const end = parseRef(endText || startText);
+    if (!start || !end) continue;
+    const rowspan = end.row - start.row + 1;
+    const colspan = end.col - start.col + 1;
+    if (rowspan <= 1 && colspan <= 1) continue;
+    sheet.merges.set(`${start.row},${start.col}`, { rowspan, colspan });
+    for (let r = start.row; r <= end.row; r += 1) {
+      for (let c = start.col; c <= end.col; c += 1) {
+        if (r === start.row && c === start.col) continue;
+        sheet.covered.add(`${r},${c}`);
+      }
+    }
+    sheet.maxRow = Math.max(sheet.maxRow, end.row);
+    sheet.maxCol = Math.max(sheet.maxCol, end.col);
+  }
+  return sheet;
+}
+
+function formatCellValue(cell, styleDef, styles) {
+  if (!cell) return '';
+  let value = cell.value;
+  if (value === null || value === undefined) return '';
+  if (cell.type !== 'n' || value === '') return String(value);
+  const num = Number(value);
+  if (!Number.isFinite(num)) return String(value);
+  const fmt = styles.numFmts[styleDef?.numFmtId ?? 0] || 'General';
+  if (fmt === 'General' || fmt === '@') {
+    return Number.isInteger(num) ? String(num) : String(num);
+  }
+  const percent = fmt.includes('%');
+  const source = percent ? num * 100 : num;
+  const decimalPart = fmt.includes('.') ? fmt.slice(fmt.indexOf('.') + 1).replace(/[^0#]/g, '') : '';
+  const maxDecimals = decimalPart.length;
+  const grouped = fmt.includes(',');
+  let text;
+  if (grouped) {
+    text = source.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: maxDecimals });
+  } else if (maxDecimals > 0) {
+    text = source.toFixed(maxDecimals);
+  } else {
+    text = String(Math.round(source * 1e9) / 1e9);
+  }
+  if (percent) text += '%';
+  return text;
+}
+
+function fontCss(font) {
+  const name = (font?.name || 'Calibri').replace(/'/g, '');
+  let family = `'${name}', sans-serif`;
+  const lower = name.toLowerCase();
+  if (lower.includes('times') || lower.includes('serif')) family = `'${name}', 'Liberation Serif', serif`;
+  else if (lower.includes('courier') || lower.includes('mono')) family = `'${name}', monospace`;
+  return family;
+}
+
+function renderSheetTable(sheet, styles) {
+  const tableWrap = document.createElement('div');
+  tableWrap.className = 'xlsx-table-wrap xlsx-styled-wrap';
+  const table = document.createElement('table');
+  table.className = 'xlsx-table xlsx-styled';
+  const defaultRowPx = Math.round(sheet.defaultRowHeight * PX_PER_PT);
+  const defaultColPx = Math.max(12, Math.round(sheet.defaultColWidth * 7 + 5));
+  const colWidths = [];
+  let totalWidth = 0;
+  const colgroup = document.createElement('colgroup');
+  for (let c = 1; c <= sheet.maxCol; c += 1) {
+    const chars = sheet.colWidths.has(c) ? sheet.colWidths.get(c) : sheet.defaultColWidth;
+    const px = Math.max(8, Math.round(chars * 7 + 5));
+    colWidths[c] = px;
+    totalWidth += px;
+    const col = document.createElement('col');
+    col.style.width = `${px}px`;
+    colgroup.appendChild(col);
+  }
+  table.style.width = `${totalWidth}px`;
+  table.appendChild(colgroup);
+  const tbody = document.createElement('tbody');
+  for (let r = 1; r <= sheet.maxRow; r += 1) {
+    const row = sheet.rows.get(r);
+    const tr = document.createElement('tr');
+    const rowPx = row && row.height > 0 ? Math.round(row.height * PX_PER_PT) : defaultRowPx;
+    tr.style.height = `${rowPx}px`;
+    for (let c = 1; c <= sheet.maxCol; c += 1) {
+      if (sheet.covered.has(`${r},${c}`)) continue;
+      const cell = row?.cells.get(c) || null;
+      const styleDef = styles.cellXfs[cell?.styleIndex ?? 0] || styles.cellXfs[0];
+      const td = document.createElement('td');
+      const merge = sheet.merges.get(`${r},${c}`);
+      if (merge) {
+        if (merge.rowspan > 1) td.rowSpan = merge.rowspan;
+        if (merge.colspan > 1) td.colSpan = merge.colspan;
+      }
+      const font = styles.fonts[styleDef.fontId] || styles.fonts[0];
+      const fontPx = Math.max(1, font.size * PX_PER_PT);
+      td.style.fontFamily = fontCss(font);
+      td.style.fontSize = `${fontPx.toFixed(2)}px`;
+      td.style.fontWeight = font.bold ? '700' : '400';
+      td.style.fontStyle = font.italic ? 'italic' : 'normal';
+      td.style.textDecoration = font.underline ? 'underline' : 'none';
+      td.style.color = font.color || '#000000';
+      td.style.lineHeight = fontPx <= 9.5 ? '2.05' : '1.25';
+      const fill = styles.fills[styleDef.fillId];
+      td.style.backgroundColor = fill?.type === 'solid' && fill.color ? fill.color : '#FFFFFF';
+      if (styleDef.borderId && styles.borders[styleDef.borderId]) {
+        const border = styles.borders[styleDef.borderId];
+        for (const [side, cssSide] of [
+          ['top', 'borderTop'],
+          ['right', 'borderRight'],
+          ['bottom', 'borderBottom'],
+          ['left', 'borderLeft'],
+        ]) {
+          const b = border[side];
+          td.style[cssSide] = b ? `${b.width}px solid ${b.color}` : 'none';
+        }
+      }
+      const numeric = cell && cell.type === 'n' && cell.value !== '';
+      const horizontal = styleDef.horizontal || (numeric ? 'right' : 'left');
+      td.style.textAlign = horizontal === 'centerContinuous' ? 'center' : horizontal;
+      td.style.verticalAlign = styleDef.vertical || 'middle';
+      td.style.whiteSpace = styleDef.wrapText || String(cell?.value ?? '').includes('\n') ? 'pre-wrap' : 'pre';
+      if (styleDef.wrapText) td.style.wordBreak = 'break-word';
+      if (styleDef.indent > 0) td.style.paddingLeft = `${2 + styleDef.indent * 7}px`;
+      const text = formatCellValue(cell, styleDef, styles);
+      td.textContent = text;
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  tableWrap.appendChild(table);
+  return { tableWrap, table, totalWidth };
+}
+
+export async function parseXlsxWorkbook(bytes) {
+  if (!window.JSZip) throw new Error('JSZip не загружен');
+  const zip = await window.JSZip.loadAsync(bytes);
+  const workbookFile = zip.file('xl/workbook.xml');
+  if (!workbookFile) throw new Error('в книге нет workbook.xml');
+  const workbookXml = parseXml(await workbookFile.async('string'));
+  if (workbookXml.getElementsByTagName('parsererror').length) throw new Error('битый workbook.xml');
+  const relFile = zip.file('xl/_rels/workbook.xml.rels');
+  const rels = new Map();
+  if (relFile) {
+    const relXml = parseXml(await relFile.async('string'));
+    for (const rel of relXml.getElementsByTagNameNS('*', 'Relationship')) {
+      rels.set(rel.getAttribute('Id'), rel.getAttribute('Target'));
+    }
+  }
+  const stylesFile = zip.file('xl/styles.xml');
+  const styles = parseStyles(stylesFile ? await stylesFile.async('string') : '');
+  const sharedFile = zip.file('xl/sharedStrings.xml');
+  const sharedStrings = parseSharedStrings(sharedFile ? await sharedFile.async('string') : '');
+  const sheetEntries = [];
+  const sheetsEl = child(workbookXml.documentElement, 'sheets');
+  for (const sheetEl of childrenNamed(sheetsEl, 'sheet')) {
+    const name = attr(sheetEl, 'name') || 'Sheet';
+    const rid = sheetEl.getAttributeNS(NS_REL, 'id') || sheetEl.getAttribute('r:id');
+    const target = rels.get(rid);
+    const path = target ? normalizeTarget(target) : '';
+    const file = path ? zip.file(path) : null;
+    if (!file) continue;
+    const xml = parseXml(await file.async('string'));
+    if (xml.getElementsByTagName('parsererror').length) continue;
+    sheetEntries.push({ name, sheet: parseSheet(xml.documentElement.outerHTML, styles, sharedStrings) });
+  }
+  if (!sheetEntries.length) throw new Error('в книге нет листов');
+  return {
+    sheetNames: sheetEntries.map((entry) => entry.name),
+    styles,
+    sheets: new Map(sheetEntries.map((entry) => [entry.name, entry.sheet])),
+  };
+}
+
+export function renderXlsxSheet(workbook, name, host) {
+  const sheet = workbook.sheets.get(name);
+  if (!sheet) return;
+  const { tableWrap, table } = renderSheetTable(sheet, workbook.styles);
+  host.replaceChildren(tableWrap);
+  const available = Math.max(200, host.clientWidth || 0);
+  const width = table.scrollWidth || table.getBoundingClientRect().width || 0;
+  if (width > available && width > 0) {
+    table.style.zoom = String((available / width) * 0.98);
+  }
+}

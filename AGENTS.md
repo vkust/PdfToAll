@@ -15,6 +15,21 @@ API/desktop по умолчанию отдают `docx_mode=flow` (обычны�
 `stretchJustifiedBreaks` для justified-абзацев с `<w:br/>`; в генераторе стилям
 `Heading N Char` заданы шрифт/цвет/жирность заголовков. Проверено headless-рендером актуального
 `app.js` в Edge. Тесты 129 passed, 1 skipped.
+Обновлено 21.12.2026 (вечер, таблицы форм `document_1.pdf`): ландшафтный бланк ПФР (2 стр.,
+сложные таблицы 11 колонок с `rowspan=2/3`/`colspan=3/8`, подчёркивания полей, синяя подпись).
+Исправлено: `_extract_vector_graphics` больше не превращает тонкие rect-полосы (подчёркивания) в
+PNG и не вырезает значения полей; `NotoSans`/OpenSans → `Arial`; `detect()` через
+`_has_dominant_merged_table()` направляет `auto` в `native` (ширина таблицы ≥80%, высота ≥25%
+страницы, есть объединения), не меняя маршрутизацию arXiv/IRS W-9; flow-DOCX сохраняет строки и
+координаты формы табами, цвета, точные высоты строк и переносы/стили ячеек таблиц; layout-DOCX
+получает подчёркивания из `Page.background`, точный line pitch и `w:br` в ячейках; XLSX переносит
+ширины/высоты/объединения/шрифты/цвета/заливки/границы/выравнивание и форматы чисел; новый
+`desktop/web/xlsx-preview.js` рисует XLSX в предпросмотре оболочки по стилям из
+`styles.xml` (ширины/высоты/merges/границы/шрифты), `layout-preview.js` исправлен для
+`vMerge`-таблиц (`rowspan` больше не дублируется) и run `w:spacing`. Word-экспорт `document_1`:
+layout diff 12.45/10.41, flow 15.09/17.35 (2 стр.); проверено в реальной debug-оболочке через CDP
+(DOCX и XLSX `P1_T1`/`P2_T2`). `tests/test_form_fidelity.py` (+6), всего **135 passed,
+1 skipped**, `ruff`/`node --check` чистые. Подробности — `docs/layout_fidelity.md`.
 Обновлено 21.12.2026: исследованы внешние PDF→DOCX движки (Artifex pdf2docx, SecurityRonin/pdf2docx,
 PaddleOCR recovery_to_doc, pdf-to-docx-skill), ни один не дал точной вёрстки обычного текста на
 русском скане; в собственный движок добавлены inline-жирность/курсив по растру, мягкие переносы
@@ -152,15 +167,26 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `estimate_font_size`; `Page.background` (и `furniture`) кладутся на слайд (фон первым); таблицы получают
   ширины колонок/высоты строк из `col_edges`/`row_edges`, заливки/цвета/шрифты/выравнивание из `Table.cells`,
   при фоновом слое/метаданных пустые ячейки без заливки, чтобы был виден оригинальный векторный слой.
-- `render/xlsx.py` — лист на таблицу + Index; в v0.1.22 стили ячеек (заливка/шрифт/цвет/кегль/жирность/
-  курсив/выравнивание) берутся из `Table.cells` native, для таблиц без метаданных шапка стилизуется как раньше.
-- `desktop/web/layout-preview.js` (новый, ES-модуль) — офлайн-рендерер layout-DOCX для десктоп-предпросмотра:
+- `render/xlsx.py` — лист на таблицу + Index; для таблиц с метаданными (native/OCR) переносит
+  геометрию PDF: ширины колонок из `col_edges` (`(px-5)/7`), высоты строк из `row_edges` в пунктах,
+  `mergeCells` из `colspan/rowspan`, шрифты/кегли/цвета/жирность/курсив, заливки, выравнивание/перенос,
+  тонкие границы цвета ячейки, форматы чисел под исходную запись (`0.0` для `2522.4`) и `\n` в
+  многострочных ячейках (`cell_visual_lines`), без искусственной тёмной шапки; для таблиц без
+  метаданных — прежний fallback (тёмная шапка, ширины по тексту).
+- `desktop/web/layout-preview.js` (ES-модуль) — офлайн-рендерер layout-DOCX для десктоп-предпросмотра:
   читает `word/document.xml` + `document.xml.rels` + `word/media/*` через JSZip/DOMParser, разбирает секции
   страниц, `wp:anchor`-картинки (positionH/V/posOffset/extent/behindDoc), VML `v:shape`+`w:txbxContent`
-  (стили/кегли/цвета/отступы/выравнивание/justify), плавающие таблицы `w:tblpPr` (`tblpX/Y`, `tblGrid`,
-  `gridSpan`, `vMerge`, `shd`, `tcMar`, границы) и рисует абсолютно позиционированные HTML-страницы;
-  `app.js` сначала пробует `tryRenderLayoutDocx`, при false (flow-DOCX без VML/tblpPr/anchor) откатывается на
-  `docx-preview`; масштабирует `.lp-page` через zoom. CSS `.lp-*` в `desktop/web/styles.css`.
+  (стили/кегли/цвета/отступы/выравнивание/justify, run `w:spacing`), плавающие таблицы `w:tblpPr`
+  (`tblpX/Y`, `tblGrid`, `gridSpan`, `vMerge` с корректным пропуском continuation-ячеек, `shd`, `tcMar`,
+  границы) и рисует абсолютно позиционированные HTML-страницы; `app.js` сначала пробует
+  `tryRenderLayoutDocx`, при false (flow-DOCX без VML/tblpPr/anchor) откатывается на `docx-preview`;
+  масштабирует `.lp-page` через zoom. CSS `.lp-*` в `desktop/web/styles.css`.
+- `desktop/web/xlsx-preview.js` (ES-модуль) — стилевой предпросмотр XLSX: читает ZIP через JSZip,
+  `xl/workbook.xml`, `xl/_rels/workbook.xml.rels`, `xl/styles.xml` (`numFmts`/fonts/fills/borders/
+  cellXfs), листы и `sharedStrings`, рисует HTML-таблицу с реальными ширинами колонок, высотами строк,
+  `rowspan/colspan`, шрифтами, цветами, заливками, границами, выравниванием/переносом; `app.js`
+  открывает первый лист-таблицу (не `Index`), масштабирует таблицу под панель; при ошибке парсера —
+  fallback на простой SheetJS-предпросмотр.
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
   `ENGINE_PACK_VERSION=1.0.2`, `ENGINE_PACK_URL` → `v0.1.22/pdftoall-engines-1.0.2-windows-x64.zip`.
@@ -237,7 +263,7 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   останавливает дерево процессов, пишет логи в `%LOCALAPPDATA%\PdfToAll\logs\api.log` и `api-server.log`
   (`log_root`/`log_line`), отдаёт `backend_status` (`ok`, `sidecar`, `error` из spawn/try_wait, `log_path`);
   `web/` — статический офлайн-фронтенд без сборщика (`index.html`, `styles.css`, `app.js`, `layout-preview.js`,
-  вендорные pdf.js/docx-preview/JSZip/SheetJS/fflate + лицензии); `app.js` при 25 с/15 с grace показывает
+  `xlsx-preview.js`, вендорные pdf.js/docx-preview/JSZip/SheetJS/fflate + лицензии); `app.js` при 25 с/15 с grace показывает
   «Запускаем локальный API…»/«Перезапускаем локальный API…» и повторяет health каждые 0.5 с без offline-тоста,
   после grace показывает ошибку/лог из `backend_status`. `package.json` только с `@tauri-apps/cli`; `README.md`
   с требованиями, сборкой, workflow engine pack и диагностикой API. CORS в `api.py` разрешает
@@ -295,6 +321,33 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   последнего), а генератор DOCX задаёт стилям `Heading 1..4 Char` шрифт/цвет `#000`/жирность.
   Headless Edge-рендер актуального `app.js` совпал с файлом Word (чёрные заголовки,
   таб «дата/№», justify-строки, таблицы).
+- **Таблицы форм `document_1.pdf` (проверено 21.12.2026):** цифровой ландшафтный бланк ПФР
+  (2 стр. 842×595, iText pdfHTML; таблицы 11 колонок с `rowspan=2/3`, `colspan=3/8`, поля с
+  подчёркиваниями, синяя подпись). `_extract_vector_graphics` теперь пропускает `rect` с
+  `min(w,h)<=3pt` — 6 тонких полос подчёркивания больше не становятся PNG и не удаляют текст
+  значений (`ВЛАДИМИР`/`СЕРГЕЕВИЧ`/даты/СНИЛС извлекаются); они идут в `Page.background` (layout).
+  `_clean_font_name`: `NotoSans`/`Noto Sans`/Open Sans → `Arial`, Noto Serif → `Times New Roman`;
+  `_render_flow_docx` для нативных страниц (без `ocr_line`) собирает визуальные строки в абзацы:
+  фрагменты одной строки (подписи/значения формы) соединяются табами на исходных x, центрированные
+  однострочные блоки центрируются, обоснованные абзацы остаются одним justify-абзацем с шагом
+  строк из bbox, цвета запусков сохраняются (синяя подпись `#1D6FB6`), кегли округляются до
+  полупунктов, `w:spacing` подбирается по ширине строк; таблицы получают `col_edges`/`row_edges`
+  (`trHeight exact`), `gridSpan`/`vMerge`, `tblBorders` цвета/толщины (`#000000`, `sz=6`),
+  заливки, отступы/выравнивание и явные переносы визуальных строк ячейки (`cell_visual_lines`,
+  точный line pitch). Flow Word-экспорт — 2 стр. без разрыва таблицы (diff 15.09/17.35), layout —
+  12.45/10.41 (layout сохраняет подчёркивания/рамку подписи и `w:br` в ячейках).
+  `detect()` (`_has_dominant_merged_table`): таблица шириной ≥80% и высотой ≥25% страницы с
+  объединениями → `columns=1, multi_column=False, recommended_engine="native"`, `auto` → `native`
+  для `document_1`; `irs_w9`/arXiv по-прежнему `docling`. XLSX: объединения, ширины колонок,
+  высоты строк, шрифты/цвета/границы/выравнивание/переносы, числа с исходным форматом.
+  Предпросмотр: `xlsx-preview.js` (XLSX `P1_T1`/`P2_T2` как оригинал; ширины/высоты/merges/
+  границы/шрифты), `layout-preview.js` исправлен (не сбрасывает `skip` у `vMerge`-продолжений,
+  читает run `w:spacing`), flow-DOCX предпросмотр через `docx-preview` с таблицами/merges.
+  Проверено в debug-оболочке WebView2 через CDP: `auto` → `native`, DOCX 2 стр., 2 таблицы,
+  XLSX 3 листа, скриншоты совпадают с PDF; Word COM diff и pdfium-сравнение. Тесты
+  `tests/test_form_fidelity.py` (6), всего **135 passed, 1 skipped**, `ruff`/`node --check` чистые.
+  Остаточное: flow не переносит декоративные подчёркивания/рамку подписи (это делает layout);
+  Arial вместо Noto Sans и округление кеглей Word дают небольшую разницу метрик.
 - **Внешние движки и inline-стили OCR (проверено 21.12.2026):** исследованы ArtifexSoftware/pdf2docx
   (sample: 3 стр., 0 текстовых полей, diff 6.51/2.64/0.34, но все `Normal`, bullet `G`; OCR-overlay
   теряет пробелы/пунктуацию), SecurityRonin/pdf2docx (семантические заголовки, но faithful
