@@ -79,6 +79,12 @@ def test_flow_docx_preserves_form_positions_colors_and_table(merged_form_pdf, tm
     assert 'w:shd' not in xml  # no invented header fill when the PDF is white
     assert 'w:trHeight w:val="1200" w:hRule="exact"' in xml
     assert 'w:trHeight w:val="1600" w:hRule="exact"' in xml
+    # Page decoration layer (form underlines) is anchored behind flow text.
+    assert xml.count("wp:anchor") >= 1
+    # Continuation cells of rowspan-merged header cells keep the real column width.
+    grid_cols = [el.get(qn("w:w")) for el in table._tbl.iter(qn("w:gridCol"))]
+    widths = [el.get(qn("w:w")) for el in table._tbl.iter(qn("w:tcW"))]
+    assert widths.count(grid_cols[0]) >= 3  # origin row + 2 vertical continuations
 
 
 def test_layout_docx_form_decoration_and_cell_line_breaks(merged_form_pdf, tmp_path):
@@ -189,3 +195,53 @@ def test_merged_form_xlsx_keeps_original_merges_and_sizes(merged_form_pdf, tmp_p
     assert ws["A5"].value == 1
     assert "Employer" in ws["B1"].value and "\n" in ws["B1"].value
     assert "registration" in ws["B1"].value
+
+
+def test_xlsx_printable_document_sheet_has_all_pages_text_and_tables(
+    sample_pdf, merged_form_pdf, tmp_path
+):
+    sample_xlsx = convert(sample_pdf, str(tmp_path), ("xlsx",), engine="native", stem="sample-x")[
+        "xlsx"
+    ]
+    wb = load_workbook(sample_xlsx)
+    assert wb.sheetnames[-1] == "Документ"
+    ws = wb["Документ"]
+    text = "\n".join(
+        str(cell.value)
+        for row in ws.iter_rows()
+        for cell in row
+        if cell.value not in (None, "")
+    )
+    assert "Quarterly Operations Review" in text
+    assert "Region" in text and "EMEA" in text
+    assert "Appendix" in text
+    assert len(ws.row_breaks.brk) == 2  # three PDF pages -> two print page breaks
+    assert ws.page_setup.orientation == "portrait"
+    assert ws.page_setup.fitToWidth == 1 and ws.page_setup.fitToHeight == 0
+    assert ws.sheet_view.showGridLines is False
+    assert ws.print_area and "$A$1" in ws.print_area
+    assert ws.merged_cells.ranges
+
+    form_xlsx = convert(
+        merged_form_pdf, str(tmp_path), ("xlsx",), engine="native", stem="form-x"
+    )["xlsx"]
+    wb = load_workbook(form_xlsx)
+    assert wb.sheetnames[-1] == "Документ"
+    ws = wb["Документ"]
+    values = [
+        str(cell.value)
+        for row in ws.iter_rows()
+        for cell in row
+        if cell.value not in (None, "")
+    ]
+    joined = "\n".join(values)
+    assert "Employment record summary" in joined
+    assert "KUSTOVSKY" in joined
+    assert "Employment information" in joined
+    assert "Employment\nCentre" in joined
+    assert ws.page_setup.orientation == "landscape"
+    assert ws.page_setup.fitToWidth == 1
+    assert "$A$1" in ws.print_area
+    assert len(ws.row_breaks.brk) == 0
+    blue_cells = [c for row in ws.iter_rows() for c in row if "KUSTOVSKY" in str(c.value)]
+    assert blue_cells and str(blue_cells[0].font.color.rgb).endswith("1D6FB6")

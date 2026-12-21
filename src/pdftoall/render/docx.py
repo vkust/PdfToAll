@@ -624,6 +624,31 @@ def _render_flow_table(
                 _set_flow_cell_shading(cell_obj, cell.fill)
             elif not native_meta and r == 0:
                 _set_flow_cell_shading(cell_obj, "1F2937")
+    _set_flow_table_cell_widths(table, col_ws)
+
+
+def _set_flow_table_cell_widths(table, col_ws: list[float]) -> None:
+    """Give every tc (including vMerge/hMerge continuation slots) its grid width.
+
+    python-docx merge() leaves continuation cells with the default equal
+    table width; Word uses tblGrid for fixed layout, but other viewers and
+    copy/paste can rely on tcW and mis-place the merged header.
+    """
+    for tr in table._tbl.findall(qn("w:tr")):
+        col = 0
+        for tc in tr.findall(qn("w:tc")):
+            tc_pr = tc.get_or_add_tcPr()
+            span_el = tc_pr.find(qn("w:gridSpan"))
+            span = max(1, int(span_el.get(qn("w:val")) or 1)) if span_el is not None else 1
+            width_pt = sum(col_ws[col : col + span]) if col < len(col_ws) else 0.0
+            if width_pt > 0:
+                tc_w = tc_pr.find(qn("w:tcW"))
+                if tc_w is None:
+                    tc_w = OxmlElement("w:tcW")
+                    tc_pr.insert(0, tc_w)
+                tc_w.set(qn("w:w"), str(max(1, round(width_pt * 20))))
+                tc_w.set(qn("w:type"), "dxa")
+            col += span
 
 
 def _runs_of(block: Block) -> list[TextRun]:
@@ -1206,6 +1231,22 @@ def _is_visual_heading_block(block: Block, body_size: float) -> bool:
     )
 
 
+def _add_page_background_anchor(paragraph, page, page_w: float, page_h: float, rel_height: int) -> bool:
+    """Anchor the transparent vector decoration layer behind flow text."""
+    background = getattr(page, "background", None)
+    if background is None or not getattr(background, "data", b""):
+        return False
+    try:
+        run = paragraph.add_run()
+        run.add_picture(BytesIO(background.data), width=Pt(page_w), height=Pt(page_h))
+        from .docx_layout import _anchor_picture
+
+        _anchor_picture(run, 0.0, 0.0, page_w, page_h, rel_height=rel_height)
+        return True
+    except Exception:
+        return False
+
+
 def _group_flow_rows(items: list[tuple[Block, object]]) -> list[dict]:
     rows: list[dict] = []
     ordered = sorted(items, key=lambda item: (float(item[1].bbox[1]), float(item[1].bbox[0])))
@@ -1285,6 +1326,8 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
         page_content_w = min(content_w, max(72.0, page_pw - left - right))
         page_content_h = min(content_h, max(72.0, page_ph - top - flow_bottom - 36.0))
         page_right = page_pw - right
+        anchor_paragraph = None
+        page_pre_offset = 0.0
         if page_index > 0 and (
             abs(page_pw - current_size[0]) > 2.0 or abs(page_ph - current_size[1]) > 2.0
         ):
@@ -1297,8 +1340,20 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
             break_paragraph.paragraph_format.space_before = Pt(0)
             break_paragraph.paragraph_format.space_after = Pt(0)
             break_paragraph.paragraph_format.line_spacing = Pt(1)
+            anchor_paragraph = break_paragraph
+            page_pre_offset = 1.0
+        if getattr(page, "background", None) and page.background.data:
+            if anchor_paragraph is None:
+                anchor_paragraph = d.add_paragraph()
+                anchor_paragraph.paragraph_format.space_before = Pt(0)
+                anchor_paragraph.paragraph_format.space_after = Pt(0)
+                anchor_paragraph.paragraph_format.line_spacing = Pt(1)
+                page_pre_offset = 1.0
+            _add_page_background_anchor(
+                anchor_paragraph, page, page_pw, page_ph, 1 + page_index * 1000
+            )
 
-        prev_bottom = float(top)
+        prev_bottom = float(top) + page_pre_offset
         prev_paragraph = None
         positional: list[tuple[Block, object]] = []
 

@@ -324,7 +324,7 @@ function renderSheetTable(sheet, styles) {
   const colgroup = document.createElement('colgroup');
   for (let c = 1; c <= sheet.maxCol; c += 1) {
     const chars = sheet.colWidths.has(c) ? sheet.colWidths.get(c) : sheet.defaultColWidth;
-    const px = Math.max(8, Math.round(chars * 7 + 5));
+    const px = Math.max(8, Math.round(chars * 7.2));
     colWidths[c] = px;
     totalWidth += px;
     const col = document.createElement('col');
@@ -371,6 +371,8 @@ function renderSheetTable(sheet, styles) {
           const b = border[side];
           td.style[cssSide] = b ? `${b.width}px solid ${b.color}` : 'none';
         }
+      } else {
+        td.style.border = 'none';
       }
       const numeric = cell && cell.type === 'n' && cell.value !== '';
       const horizontal = styleDef.horizontal || (numeric ? 'right' : 'left');

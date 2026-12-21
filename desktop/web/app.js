@@ -985,6 +985,43 @@ function asArrayBuffer(bytes) {
 
 /* flow-preview-fix:start */
 function fixFlowPreview(bodyHost, styleHost) {
+  // docx-preview renders anchored full-page shapes (the transparent vector
+  // decoration layer of forms: underlines, boxes) as in-flow images, pushing
+  // all text down by one page. Move page-sized images to absolute page
+  // backgrounds behind the article content.
+  for (const section of bodyHost.querySelectorAll('section.docx')) {
+    const pageW = parseFloat(section.style.width);
+    const pageH = parseFloat(section.style.minHeight || section.style.height);
+    if (!(pageW > 0 && pageH > 0)) continue;
+    let moved = false;
+    for (const img of [...section.querySelectorAll('img')]) {
+      const w = parseFloat(img.style.width);
+      const h = parseFloat(img.style.height);
+      if (!(w > 0 && h > 0)) continue;
+      if (Math.abs(w - pageW) > 2.5 || Math.abs(h - pageH) > 2.5) continue;
+      const holder = img.parentElement;
+      section.insertBefore(img, section.firstChild);
+      if (holder && holder !== section && !holder.textContent.trim() && !holder.children.length) {
+        holder.remove();
+      }
+      img.style.position = 'absolute';
+      img.style.left = '0';
+      img.style.top = '0';
+      img.style.width = `${pageW}pt`;
+      img.style.height = `${pageH}pt`;
+      img.style.zIndex = '0';
+      img.style.pointerEvents = 'none';
+      moved = true;
+    }
+    if (moved) {
+      section.style.position = 'relative';
+      const article = section.querySelector(':scope > article');
+      if (article) {
+        article.style.position = 'relative';
+        article.style.zIndex = '1';
+      }
+    }
+  }
   // docx-preview merges the linked Heading Char style (blue, theme font) into
   // heading spans; our generated headings are explicit runs, so a plain
   // (non-!important) override restores the styles.xml heading look while

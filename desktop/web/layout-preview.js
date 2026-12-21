@@ -545,7 +545,11 @@ export async function tryRenderLayoutDocx(data, container) {
   const docFile = zip.file('word/document.xml');
   if (!docFile) return false;
   const documentXml = await docFile.async('string');
-  if (!/w:pict|w:tblpPr|wp:anchor/.test(documentXml)) return false;
+  // A flow DOCX may now contain anchored images too (page background
+  // decoration), so only trigger the absolute layout renderer when the
+  // document actually has layout constructs: VML textboxes/pict or
+  // floating tables.
+  if (!/w:txbxContent|w:pict|w:tblpPr/.test(documentXml)) return false;
   const xmlDoc = new DOMParser().parseFromString(documentXml, 'application/xml');
   if (xmlDoc.getElementsByTagName('parsererror').length) return false;
   await renderLayoutDocument(xmlDoc, zip, container);

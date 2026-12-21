@@ -8,14 +8,18 @@ editable; engines without metadata get a readable header-styled fallback.
 
 from __future__ import annotations
 
+import math
 import re
+from io import BytesIO
 
 from openpyxl import Workbook
+from openpyxl.drawing.image import Image as XLImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.page import PageMargins
+from openpyxl.worksheet.pagebreak import Break
 
-from ..model import Document, Table, TableCell, cell_visual_lines, sanitize_text
+from ..model import Block, Document, Table, TableCell, TextLine, cell_visual_lines, sanitize_text
 
 HEADER_FILL = PatternFill("solid", fgColor="1F2937")
 HEADER_FONT = Font(color="FFFFFF", bold=True)
@@ -141,10 +145,12 @@ def _native_number_format(raw: str, parsed_format: str | None) -> str | None:
 
 
 def _pt_to_column_width(points: float) -> float:
-    """Excel column width (chars) equivalent to a PDF width in points."""
-    pixels = max(1.0, points * PX_PER_PT)
-    # Excel: pixel width = width_chars * 7 + 5 (Calibri 11 default).
-    return round(max(0.7, (pixels - 5.0) / 7.0), 2)
+    """Excel column width (chars) equivalent to a PDF width in points.
+
+    Excel renders a stored column width of w characters at ~5.4*w points
+    (Calibri 11 default), so a 21.05pt grid column needs width 3.9.
+    """
+    return round(max(0.7, float(points) / 5.4), 2)
 
 
 def _border_side(color: str, width: float) -> Side:
@@ -306,6 +312,392 @@ def _write_table_sheet(ws, table: Table) -> None:
         ws.page_setup.fitToHeight = 0
 
 
+# --------------------------------------------------------------------------- printable document sheet
+DOC_GRID_COLS = 40
+
+
+def _doc_col_start(x: float, page_w: float, cols: int = DOC_GRID_COLS) -> int:
+    if page_w <= 0:
+        return 1
+    return max(1, min(cols, math.floor(float(x) / page_w * cols) + 1))
+
+
+def _doc_col_end(x: float, page_w: float, cols: int = DOC_GRID_COLS) -> int:
+    if page_w <= 0:
+        return 1
+    return max(1, min(cols, math.ceil(float(x) / page_w * cols)))
+
+
+def _doc_font_size(value: float | None, fallback: float) -> float:
+    return float(value) if value and 4.0 <= float(value) <= 72.0 else float(fallback)
+
+
+def _doc_font_color(value: str) -> str:
+    return _hex6(value, "000000")
+
+
+def _doc_line_horizontal(block: Block, line: TextLine, page_w: float) -> str:
+    explicit = (getattr(block, "align", "") or "").lower()
+    if explicit == "center":
+        return "center"
+    if explicit == "right":
+        return "right"
+    x0, _top, x1, _bottom = (float(v) for v in line.bbox)
+    line_center = (x0 + x1) / 2.0
+    line_w = x1 - x0
+    block_w = float(block.bbox[2]) - float(block.bbox[0])
+    block_center = (float(block.bbox[0]) + float(block.bbox[2])) / 2.0
+    if block_w > line_w + 12.0 and abs(line_center - block_center) <= max(4.0, 0.05 * block_w):
+        return "center"
+    if (
+        line_w < page_w * 0.8
+        and x0 > page_w * 0.05
+        and abs(line_center - page_w / 2.0) <= max(8.0, page_w * 0.03)
+    ):
+        return "center"
+    return "left"
+
+
+def _doc_collect_items(blocks: list[Block]) -> list[tuple[Block, TextLine, str]]:
+    items: list[tuple[Block, TextLine, str]] = []
+    for block in blocks:
+        if block.kind in ("table", "image"):
+            continue
+        lines = [line for line in (block.lines or []) if (line.text or "").strip()]
+        if lines:
+            for index, line in enumerate(lines):
+                text = sanitize_text(line.text)
+                if block.kind == "bullet" and index == 0:
+                    marker = sanitize_text(block.marker or "\u2022").strip() or "\u2022"
+                    if text and not text.lstrip().startswith(marker):
+                        text = f"{marker} {text}"
+                items.append((block, line, text))
+        elif block.text and block.text.strip():
+            text = sanitize_text(block.text)
+            if block.kind == "bullet":
+                marker = sanitize_text(block.marker or "\u2022").strip() or "\u2022"
+                if not text.lstrip().startswith(marker):
+                    text = f"{marker} {text}"
+            line = TextLine(
+                text=text,
+                bbox=block.bbox,
+                font_size=block.font_size,
+                font_name=block.font_name,
+                bold=block.bold,
+                italic=block.italic,
+                color=block.color,
+                runs=list(block.runs),
+            )
+            items.append((block, line, text))
+    return items
+
+
+def _doc_group_rows(items: list[tuple[Block, TextLine, str]]) -> list[dict]:
+    rows: list[dict] = []
+    ordered = sorted(items, key=lambda item: (float(item[1].bbox[1]), float(item[1].bbox[0])))
+    for block, line, text in ordered:
+        top = float(line.bbox[1])
+        bottom = float(line.bbox[3])
+        height = max(1.0, bottom - top)
+        center = (top + bottom) / 2.0
+        for row in rows:
+            if abs(center - row["center"]) <= max(2.5, 0.35 * min(height, row["height"])):
+                row["items"].append((block, line, text))
+                row["top"] = min(row["top"], top)
+                row["bottom"] = max(row["bottom"], bottom)
+                row["height"] = max(1.0, row["bottom"] - row["top"])
+                row["center"] = (row["top"] + row["bottom"]) / 2.0
+                break
+        else:
+            rows.append(
+                {
+                    "items": [(block, line, text)],
+                    "top": top,
+                    "bottom": bottom,
+                    "height": height,
+                    "center": center,
+                }
+            )
+    for row in rows:
+        row["items"].sort(key=lambda item: float(item[1].bbox[0]))
+    rows.sort(key=lambda row: (row["top"], float(row["items"][0][1].bbox[0])))
+    return rows
+
+
+def _doc_align_y(ws, state: dict, target_y: float) -> None:
+    gap = target_y - state["y"]
+    while gap > 1.0:
+        height = min(gap, 400.0)
+        row = state["row"]
+        ws.row_dimensions[row].height = round(height, 2)
+        state["row"] += 1
+        state["y"] += height
+        gap -= height
+
+
+def _doc_write_text_rows(
+    ws,
+    state: dict,
+    items: list[tuple[Block, TextLine, str]],
+    page_w: float,
+) -> None:
+    if not items:
+        return
+    for row in _doc_group_rows(items):
+        row_top = float(row["top"])
+        row_bottom = float(row["bottom"])
+        max_font = max(
+            _doc_font_size(line.font_size or block.font_size, 10.0)
+            for block, line, _text in row["items"]
+        )
+        height = max(row_bottom - row_top, max_font * 1.22, 8.0)
+        _doc_align_y(ws, state, row_top)
+        excel_row = state["row"]
+        ws.row_dimensions[excel_row].height = round(height, 2)
+        last_end = 0
+        for block, line, text in row["items"]:
+            x0, _top, x1, _bottom = (float(v) for v in line.bbox)
+            c0 = _doc_col_start(x0, page_w)
+            c1 = _doc_col_end(x1, page_w)
+            c0 = max(c0, last_end + 1)
+            if c0 > DOC_GRID_COLS:
+                continue
+            c1 = min(DOC_GRID_COLS, max(c0, c1))
+            cell = ws.cell(row=excel_row, column=c0)
+            cell.value = text
+            if c1 > c0:
+                ws.merge_cells(
+                    start_row=excel_row,
+                    start_column=c0,
+                    end_row=excel_row,
+                    end_column=c1,
+                )
+            font_name = line.font_name or block.font_name or "Arial"
+            size = _doc_font_size(line.font_size or block.font_size, 10.0)
+            font_kwargs = {
+                "name": font_name,
+                "size": size,
+                "bold": bool(line.bold or block.bold),
+                "italic": bool(line.italic or block.italic),
+                "color": _doc_font_color(line.color or block.color),
+            }
+            cell.font = Font(**font_kwargs)
+            cell.alignment = Alignment(
+                horizontal=_doc_line_horizontal(block, line, page_w),
+                vertical="center",
+                wrap_text=True,
+            )
+            fill = _hex6(block.background)
+            if fill:
+                cell.fill = PatternFill("solid", fgColor=fill)
+            last_end = c1
+        state["row"] += 1
+        state["y"] += height
+
+
+def _doc_table_boundaries(table: Table, page_w: float, n_cols: int) -> list[int]:
+    edges = [float(v) for v in table.col_edges] if len(table.col_edges) == n_cols + 1 else []
+    if not edges or any(edges[i + 1] <= edges[i] for i in range(n_cols)):
+        bbox = table.bbox or (0.0, 0.0, page_w, 1.0)
+        edges = [float(bbox[0]) + (float(bbox[2]) - float(bbox[0])) * i / n_cols for i in range(n_cols + 1)]
+    boundaries: list[int] = []
+    for index, edge in enumerate(edges):
+        target = round(edge / max(page_w, 1.0) * DOC_GRID_COLS)
+        if index == 0:
+            col = max(0, min(DOC_GRID_COLS - n_cols, target))
+        else:
+            col = max(boundaries[-1] + 1, target)
+            col = min(DOC_GRID_COLS - (n_cols - index), col)
+        boundaries.append(col)
+    return boundaries
+
+
+def _doc_write_table(ws, state: dict, table: Table, page_w: float) -> None:
+    rows = table.normalized()
+    n_rows = len(rows)
+    n_cols = max(1, max((len(row) for row in rows), default=0))
+    if not n_rows:
+        return
+    meta = table.cell_grid()
+    native_meta = bool(meta)
+    meta = (
+        [list(row[:n_cols]) + [None] * max(0, n_cols - len(row)) for row in meta]
+        if native_meta
+        else []
+    )
+    bbox = table.bbox or (0.0, 0.0, page_w, 1.0)
+    table_top = float(bbox[1])
+    _doc_align_y(ws, state, table_top)
+    start_y = state["y"]
+    row_base = state["row"]
+    boundaries = _doc_table_boundaries(table, page_w, n_cols)
+    row_edges = [float(v) for v in table.row_edges] if len(table.row_edges) == n_rows + 1 else []
+    if not row_edges or any(row_edges[i + 1] <= row_edges[i] for i in range(n_rows)):
+        row_edges = [
+            float(bbox[1]) + (float(bbox[3]) - float(bbox[1])) * i / n_rows for i in range(n_rows + 1)
+        ]
+    heights = [max(1.0, row_edges[r + 1] - row_edges[r]) for r in range(n_rows)]
+    for r, height in enumerate(heights):
+        ws.row_dimensions[row_base + r].height = round(height, 2)
+
+    border_color = _hex6(table.border_color, "000000" if native_meta else "")
+    side = _border_side(border_color, float(table.border_width or 0.5)) if border_color else None
+    border = Border(left=side, right=side, top=side, bottom=side) if side else None
+    cell_grid: list[list[TableCell | None]] = []
+    if native_meta:
+        cell_grid = meta
+    else:
+        cell_grid = [
+            [TableCell(text=rows[r][c] if c < len(rows[r]) else "") for c in range(n_cols)]
+            for r in range(n_rows)
+        ]
+
+    owner: list[list[tuple[int, int]]] = [[(r, c) for c in range(n_cols)] for r in range(n_rows)]
+    for r in range(n_rows):
+        for c in range(n_cols):
+            info = cell_grid[r][c]
+            if info is None:
+                continue
+            rs = max(1, int(info.rowspan or 1))
+            cs = max(1, int(info.colspan or 1))
+            for rr in range(r, min(n_rows, r + rs)):
+                for cc in range(c, min(n_cols, c + cs)):
+                    owner[rr][cc] = (r, c)
+
+    for r in range(n_rows):
+        for c in range(n_cols):
+            if owner[r][c] != (r, c):
+                continue
+            info = cell_grid[r][c]
+            if info is None:
+                info = TableCell(text=rows[r][c] if c < len(rows[r]) else "")
+            rs = max(1, int(info.rowspan or 1))
+            cs = max(1, int(info.colspan or 1))
+            end_r = min(n_rows - 1, r + rs - 1)
+            end_c = min(n_cols - 1, c + cs - 1)
+            x_start = boundaries[c] + 1
+            x_end = boundaries[end_c + 1]
+            raw = _metadata_cell_text(info, rows[r][c] if c < len(rows[r]) else "")
+            excel_row = row_base + r
+            cell = ws.cell(row=excel_row, column=x_start)
+            if raw:
+                cell.value = raw
+            if end_r > r or x_end > x_start:
+                ws.merge_cells(
+                    start_row=excel_row,
+                    start_column=x_start,
+                    end_row=row_base + end_r,
+                    end_column=x_end,
+                )
+            horizontal = info.align if info.align in ("left", "center", "right") else "center"
+            if not native_meta and r == 0:
+                horizontal = "center"
+            size = _doc_font_size(info.font_size, 9.0)
+            bold = bool(info.bold or (not native_meta and r == 0))
+            color = _doc_font_color(info.color if info.color else ("#FFFFFF" if not native_meta and r == 0 else ""))
+            font_name = info.font_name or "Arial"
+            for rr in range(r, end_r + 1):
+                for cc in range(boundaries[c] + 1, boundaries[end_c + 1] + 1):
+                    target = ws.cell(row=row_base + rr, column=cc)
+                    if border is not None:
+                        target.border = border
+                    fill = _hex6(info.fill)
+                    if not native_meta and r == 0:
+                        fill = "1F2937"
+                    if fill:
+                        target.fill = PatternFill("solid", fgColor=fill)
+                    if rr == r and cc == boundaries[c] + 1:
+                        target.font = Font(
+                            name=font_name,
+                            size=size,
+                            bold=bold,
+                            italic=bool(info.italic),
+                            color=color,
+                        )
+                        target.alignment = Alignment(
+                            horizontal=horizontal,
+                            vertical="center",
+                            wrap_text=True,
+                        )
+    state["row"] = row_base + n_rows
+    state["y"] = start_y + sum(heights)
+
+
+def _doc_write_image(ws, state: dict, block: Block, page_w: float) -> None:
+    image = block.image
+    if image is None or not image.data:
+        return
+    bbox = block.bbox
+    y0 = float(bbox[1])
+    _doc_align_y(ws, state, y0)
+    row = state["row"]
+    height = max(8.0, float(bbox[3]) - y0)
+    width = max(8.0, float(bbox[2]) - float(bbox[0]))
+    ws.row_dimensions[row].height = round(min(height, 409.0), 2)
+    c0 = _doc_col_start(float(bbox[0]), page_w)
+    try:
+        picture = XLImage(BytesIO(image.data))
+        picture.width = max(8, round(width * PX_PER_PT))
+        picture.height = max(8, round(height * PX_PER_PT))
+        ws.add_image(picture, f"{get_column_letter(c0)}{row}")
+    except Exception:
+        pass
+    state["row"] += 1
+    state["y"] += min(height, 409.0)
+
+
+def _write_document_sheet(ws, doc: Document) -> None:
+    pages = [page for page in doc.pages if page.width > 0 and page.height > 0] or list(doc.pages)
+    if not pages:
+        return
+    page_w_grid = max(float(page.width) for page in pages)
+    col_pt = page_w_grid / DOC_GRID_COLS
+    col_width = _pt_to_column_width(col_pt)
+    for c in range(1, DOC_GRID_COLS + 1):
+        ws.column_dimensions[get_column_letter(c)].width = col_width
+
+    state = {"row": 1, "y": 0.0}
+    for page_index, page in enumerate(pages):
+        if page_index > 0:
+            ws.row_breaks.append(Break(id=max(1, state["row"] - 1)))
+        page_w = float(page.width) or page_w_grid
+        state["y"] = 0.0
+        blocks = list(page.blocks)
+        pending: list[tuple[Block, TextLine, str]] = []
+
+        def flush(page_w: float = page_w) -> None:
+            nonlocal pending
+            if pending:
+                _doc_write_text_rows(ws, state, pending, page_w)
+                pending = []
+
+        for block in blocks:
+            if block.kind == "table" and block.table and block.table.rows:
+                flush()
+                _doc_write_table(ws, state, block.table, page_w)
+            elif block.kind == "image" and block.image and block.image.data:
+                flush()
+                _doc_write_image(ws, state, block, page_w)
+            else:
+                pending.extend(_doc_collect_items([block]))
+        flush()
+        if page.furniture:
+            _doc_write_text_rows(ws, state, _doc_collect_items(page.furniture), page_w)
+
+    ws.sheet_view.showGridLines = False
+    ws.freeze_panes = None
+    landscape = any(float(page.width) > float(page.height) for page in pages)
+    ws.page_setup.orientation = "landscape" if landscape else "portrait"
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_margins = PageMargins(left=0.1, right=0.1, top=0.1, bottom=0.1, header=0, footer=0)
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.print_options.horizontalCentered = True
+    last_row = max(1, state["row"] - 1)
+    ws.print_area = f"A1:{get_column_letter(DOC_GRID_COLS)}{last_row}"
+
+
 def render_xlsx(doc: Document, out_path: str) -> str:
     wb = Workbook()
     index = wb.active
@@ -339,6 +731,9 @@ def render_xlsx(doc: Document, out_path: str) -> str:
     for row in index.iter_rows(min_row=2, max_col=4):
         row[3].alignment = Alignment(wrap_text=False, vertical="top")
     index.freeze_panes = "A2"
+
+    document_ws = wb.create_sheet("Документ")
+    _write_document_sheet(document_ws, doc)
 
     wb.save(out_path)
     return out_path
