@@ -10,6 +10,11 @@ API/desktop по умолчанию отдают `docx_mode=flow` (обычны�
 `flow` склеивает OCR-строки в логические абзацы/списки, таблицы строит с `col_edges`/`row_edges`/
 `colspan`/`rowspan`/переносами ячеек; на `Protokol_BD.pdf` — 36 содержательных абзацев + 5 таблиц,
 0 текстовых полей, 5 страниц (пустая последняя PDF-страница не создаётся). Тесты 129 passed, 1 skipped.
+Обновлено 21.12.2026: предпросмотр в оболочке (`docx-preview`) исправлен под файл Word —
+`experimental: true` (табы), убраны `ignoreWidth/ignoreHeight`, CSS-override heading-цвета,
+`stretchJustifiedBreaks` для justified-абзацев с `<w:br/>`; в генераторе стилям
+`Heading N Char` заданы шрифт/цвет/жирность заголовков. Проверено headless-рендером актуального
+`app.js` в Edge. Тесты 129 passed, 1 skipped.
 Обновлено 21.12.2026: исследованы внешние PDF→DOCX движки (Artifex pdf2docx, SecurityRonin/pdf2docx,
 PaddleOCR recovery_to_doc, pdf-to-docx-skill), ни один не дал точной вёрстки обычного текста на
 русском скане; в собственный движок добавлены inline-жирность/курсив по растру, мягкие переносы
@@ -283,6 +288,13 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   Тесты `tests/test_ocr_layout.py`; всего 126 passed, 1 skipped, `ruff`/`node --check` чистые.
   Остаточное: растровый фон/шрифт Arial, мелкие OCR-ошибки модели (рукописный номер, `N 1`),
   синяя печать/подпись не переносятся в текстовый DOCX.
+- **Предпросмотр в оболочке (проверено 21.12.2026):** `docx-preview` в `desktop/web/app.js` больше
+  не получает `ignoreWidth/ignoreHeight`, включён `experimental: true` (таб-стопы); после рендера
+  `fixFlowPreview` добавляет CSS-override heading-span (цвет/шрифт из `styles.xml`, без `!important`)
+  и `stretchJustifiedBreaks` (сегменты по `<w:br/>` + `text-align-last: justify` для всех, кроме
+  последнего), а генератор DOCX задаёт стилям `Heading 1..4 Char` шрифт/цвет `#000`/жирность.
+  Headless Edge-рендер актуального `app.js` совпал с файлом Word (чёрные заголовки,
+  таб «дата/№», justify-строки, таблицы).
 - **Внешние движки и inline-стили OCR (проверено 21.12.2026):** исследованы ArtifexSoftware/pdf2docx
   (sample: 3 стр., 0 текстовых полей, diff 6.51/2.64/0.34, но все `Normal`, bullet `G`; OCR-overlay
   теряет пробелы/пунктуацию), SecurityRonin/pdf2docx (семантические заголовки, но faithful

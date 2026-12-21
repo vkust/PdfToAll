@@ -166,6 +166,11 @@ def test_flow_mode_merges_ocr_lines_into_editable_paragraphs_and_table_cells(tmp
     # The header cell is merged across all 3 columns.
     assert t.cell(0, 0)._tc is t.cell(0, 2)._tc
     assert t.cell(1, 0)._tc is not t.cell(1, 1)._tc
+    # Linked character styles must not turn headings blue/theme-font in previews.
+    for level in range(1, 5):
+        char_style = d.styles[f"Heading {level} Char"]
+        assert char_style.font.color.rgb is not None
+        assert str(char_style.font.color.rgb) == "000000"
 
 
 def test_style_stats_detects_bold_and_italic():

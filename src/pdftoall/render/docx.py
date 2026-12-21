@@ -779,6 +779,15 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
         style = d.styles[f"Heading {level}"]
         style.font.name = default_font
         style.font.color.rgb = RGBColor(0, 0, 0)
+        # docx-preview merges the linked character style into heading runs;
+        # keep it in sync so previews do not turn headings blue/Calibri.
+        try:
+            char_style = d.styles[f"Heading {level} Char"]
+        except KeyError:
+            continue
+        char_style.font.name = default_font
+        char_style.font.color.rgb = RGBColor(0, 0, 0)
+        char_style.font.bold = True
 
     first_section = d.sections[0]
     _configure_page(first_section, page_w, page_h, (left, right, top, bottom))

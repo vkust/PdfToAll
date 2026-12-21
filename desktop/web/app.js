@@ -982,6 +982,53 @@ function asArrayBuffer(bytes) {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 }
 
+/* flow-preview-fix:start */
+function fixFlowPreview(bodyHost, styleHost) {
+  // docx-preview merges the linked Heading Char style (blue, theme font) into
+  // heading spans; our generated headings are explicit runs, so a plain
+  // (non-!important) override restores the styles.xml heading look while
+  // inline run colors/fonts still win.
+  const style = document.createElement('style');
+  style.textContent = [
+    'p.docx_heading1 span,p.docx_heading2 span,p.docx_heading3 span,p.docx_heading4 span{color:#000;font-family:Arial,sans-serif;}',
+  ].join('\n');
+  styleHost.appendChild(style);
+  stretchJustifiedBreaks(bodyHost);
+}
+
+function stretchJustifiedBreaks(root) {
+  // Browsers do not justify the line before a forced <br/>, but Word does
+  // when the break is inside a justified paragraph. Split such paragraphs
+  // into per-source-line blocks and stretch every segment but the last.
+  for (const p of [...root.querySelectorAll('p')]) {
+    if (!p.querySelector('br')) continue;
+    if (getComputedStyle(p).textAlign !== 'justify') continue;
+    const segments = [[]];
+    for (const node of [...p.childNodes]) {
+      const br = (node.nodeName === 'BR' ? node : node.querySelector?.('br'));
+      if (br) {
+        segments.push([]);
+        continue;
+      }
+      segments[segments.length - 1].push(node);
+    }
+    if (segments.length < 2) continue;
+    const lineHeight = getComputedStyle(p).lineHeight;
+    const fragment = document.createDocumentFragment();
+    segments.forEach((nodes, index) => {
+      const div = document.createElement('div');
+      div.style.textAlign = 'justify';
+      if (index < segments.length - 1) div.style.textAlignLast = 'justify';
+      if (lineHeight) div.style.lineHeight = lineHeight;
+      if (!nodes.length) div.style.minHeight = '1em';
+      for (const node of nodes) div.appendChild(node);
+      fragment.appendChild(div);
+    });
+    p.replaceChildren(fragment);
+  }
+}
+/* flow-preview-fix:end */
+
 async function renderResultContent(fmt, data, container, item, token) {
   if (fmt === 'docx') {
     if (!window.docx || !window.JSZip) throw new Error('docx-preview не загружен');
@@ -1009,10 +1056,11 @@ async function renderResultContent(fmt, data, container, item, token) {
       asArrayBuffer(data),
       bodyHost,
       styleHost,
-      { className: 'docx', inWrapper: true, ignoreWidth: true, ignoreHeight: true, breakPages: true },
+      { className: 'docx', inWrapper: true, breakPages: true, experimental: true },
     );
     if (token !== state.resultRenderToken) return;
     if (!bodyHost.childNodes.length) throw new Error('пустой документ');
+    fixFlowPreview(bodyHost, styleHost);
     // docx-preview keeps the original page width; scale the rendered pages down to the pane.
     for (const page of bodyHost.querySelectorAll('section.docx')) {
       const width = page.scrollWidth;
