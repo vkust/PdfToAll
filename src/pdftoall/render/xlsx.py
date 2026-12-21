@@ -700,12 +700,13 @@ def _write_document_sheet(ws, doc: Document) -> None:
 
 def render_xlsx(doc: Document, out_path: str) -> str:
     wb = Workbook()
-    index = wb.active
-    index.title = "Index"
-    index.append(["Page", "Block", "Type", "Text / Table size"])
-    for cell in index[1]:
-        cell.fill, cell.font = HEADER_FILL, HEADER_FONT
+    # The printable whole-document sheet is first; tables follow; Index is
+    # reference data at the end.
+    document_ws = wb.active
+    document_ws.title = "Документ"
+    _write_document_sheet(document_ws, doc)
 
+    index_rows: list[list[object]] = [["Page", "Block", "Type", "Text / Table size"]]
     table_no = 0
     for page in doc.pages:
         for bi, block in enumerate(page.blocks, start=1):
@@ -724,16 +725,19 @@ def render_xlsx(doc: Document, out_path: str) -> str:
                 label = f"image {block.image.width}x{block.image.height}"
             else:
                 label = sanitize_text(block.text or "")[:120]
-            index.append([page.number, bi, block.kind, label])
+            index_rows.append([page.number, bi, block.kind, label])
 
+    index = wb.create_sheet("Index")
+    for row in index_rows:
+        index.append(row)
+    for cell in index[1]:
+        cell.fill, cell.font = HEADER_FILL, HEADER_FONT
     for c, width in zip("ABCD", (8, 8, 14, 90), strict=False):
         index.column_dimensions[c].width = width
     for row in index.iter_rows(min_row=2, max_col=4):
         row[3].alignment = Alignment(wrap_text=False, vertical="top")
     index.freeze_panes = "A2"
-
-    document_ws = wb.create_sheet("Документ")
-    _write_document_sheet(document_ws, doc)
+    wb.active = 0
 
     wb.save(out_path)
     return out_path

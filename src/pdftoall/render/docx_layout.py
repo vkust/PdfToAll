@@ -828,7 +828,13 @@ def _layout_cell_line_pitch(cell: TableCell, n_lines: int, size: float) -> float
     return round(size * 1.28, 2)
 
 
-def _cell_paragraph_xml(cell: TableCell, fallback_font: str, fallback_size: float) -> str:
+def _cell_paragraph_xml(
+    cell: TableCell,
+    fallback_font: str,
+    fallback_size: float,
+    *,
+    use_line_pitch: bool = True,
+) -> str:
     align = cell.align if cell.align in ("left", "center", "right") else "left"
     runs_xml = _styled_runs_xml(
         cell.runs,
@@ -857,7 +863,7 @@ def _cell_paragraph_xml(cell: TableCell, fallback_font: str, fallback_size: floa
         runs_xml = ""
     size = cell.font_size or fallback_size
     n_lines = len(cell_visual_lines(cell))
-    pitch = _layout_cell_line_pitch(cell, n_lines, size)
+    pitch = _layout_cell_line_pitch(cell, n_lines, size) if use_line_pitch else None
     if pitch is not None:
         return _paragraph_xml(runs_xml, align=align, line_height=pitch, line_rule="exact")
     return _paragraph_xml(runs_xml, align=align, line_height=0.0, line_rule="auto")
@@ -1023,7 +1029,12 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
                 cell.text = rows[r][c]
             if not cell.font_size:
                 cell.font_size = fallback_size
-            p_xml = _cell_paragraph_xml(cell, default_font, fallback_size)
+            p_xml = _cell_paragraph_xml(
+                cell,
+                default_font,
+                fallback_size,
+                use_line_pitch=not getattr(block, "ocr_line", False),
+            )
             cells_xml.append(f"<w:tc>{tcpr}{p_xml}</w:tc>")
             c += colspan
         row_h = row_hs[r]

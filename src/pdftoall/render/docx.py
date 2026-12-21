@@ -463,10 +463,12 @@ def _fill_flow_cell(
     size = _safe_size(cell.font_size, fallback_size) * font_scale
     lines = cell_visual_lines(cell)
     pitch = _cell_line_pitch(cell, len(lines), size)
-    if pitch is not None:
-        paragraph.paragraph_format.line_spacing = Pt(round(pitch, 2))
-    elif font_scale < 1.0:
+    if font_scale < 1.0:
+        # OCR tables have grid-derived cell heights, not typographic line
+        # pitch; keep a compact fixed leading and let atLeast rows expand.
         paragraph.paragraph_format.line_spacing = Pt(round(size * 1.16, 1))
+    elif pitch is not None:
+        paragraph.paragraph_format.line_spacing = Pt(round(pitch, 2))
     else:
         paragraph.paragraph_format.line_spacing = 1.0
     for index, line_runs in enumerate(lines):
@@ -589,7 +591,8 @@ def _render_flow_table(
             if row_h > 4.0:
                 tr_height = OxmlElement("w:trHeight")
                 tr_height.set(qn("w:val"), str(round(row_h * 20)))
-                tr_height.set(qn("w:hRule"), "exact" if native_meta else "atLeast")
+                is_ocr = bool(getattr(block, "ocr_line", False))
+                tr_height.set(qn("w:hRule"), "exact" if native_meta and not is_ocr else "atLeast")
                 tr_pr.append(tr_height)
         for c in range(n_cols):
             if owner[r][c] != (r, c):
@@ -1081,8 +1084,9 @@ def _render_flow_docx_ocr(doc: Document, out_path: str) -> str:
     d = DocxDocument()
     body_size, default_font = _body_style(doc)
     page_w, page_h, left, right, top, bottom = _page_layout(doc)
+    flow_bottom = max(18.0, min(bottom, 36.0))
     content_w = max(72.0, page_w - left - right)
-    content_h = max(72.0, page_h - top - bottom)
+    content_h = max(72.0, page_h - top - flow_bottom)
 
     normal = d.styles["Normal"]
     normal.font.name = default_font
@@ -1105,7 +1109,7 @@ def _render_flow_docx_ocr(doc: Document, out_path: str) -> str:
         char_style.font.bold = True
 
     first_section = d.sections[0]
-    _configure_page(first_section, page_w, page_h, (left, right, top, bottom))
+    _configure_page(first_section, page_w, page_h, (left, right, top, flow_bottom))
     current_size = (page_w, page_h)
 
     if doc.title:
@@ -1116,7 +1120,7 @@ def _render_flow_docx_ocr(doc: Document, out_path: str) -> str:
         page_pw = float(page.width) if page.width > 0 else page_w
         page_ph = float(page.height) if page.height > 0 else page_h
         page_content_w = max(72.0, page_pw - left - right)
-        page_content_h = max(72.0, page_ph - top - bottom)
+        page_content_h = max(72.0, page_ph - top - flow_bottom)
         page_content_w = min(content_w, page_content_w)
         page_content_h = min(content_h, page_content_h)
         prepared_blocks = _prepare_flow_blocks(page, page_content_w)
@@ -1124,7 +1128,7 @@ def _render_flow_docx_ocr(doc: Document, out_path: str) -> str:
             abs(page_pw - current_size[0]) > 2.0 or abs(page_ph - current_size[1]) > 2.0
         ):
             section = d.add_section(WD_SECTION.NEW_PAGE)
-            _configure_page(section, page_pw, page_ph, (left, right, top, bottom))
+            _configure_page(section, page_pw, page_ph, (left, right, top, flow_bottom))
             current_size = (page_pw, page_ph)
         elif page_index > 0 and prepared_blocks:
             # Break before the page's first block without a full-height empty
@@ -1416,6 +1420,7 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
                     paragraph = d.add_paragraph(style=f"Heading {level}")
                 else:
                     paragraph = d.add_paragraph()
+                leading_tab = False
                 if centered:
                     paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
                     # A couple of points of slack absorb half-point font rounding
@@ -1429,19 +1434,32 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
                     paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
                     row_x0 = min(float(line.bbox[0]) for _, line in fragments)
                     left_indent = max(0.0, row_x0 - left)
-                    if left_indent > 0.25:
-                        paragraph.paragraph_format.left_indent = Pt(left_indent)
+                    leading_tab = False
                     if len(fragments) > 1:
+                        # Tab stops are page-margin relative in Word. Keep the
+                        # paragraph indent at zero and reach the first fragment
+                        # with a leading tab so docx-preview (which measures
+                        # custom stops from the paragraph indent) matches Word.
+                        if left_indent > 0.25:
+                            leading_tab = True
+                            paragraph.paragraph_format.tab_stops.add_tab_stop(
+                                Pt(max(1.0, left_indent))
+                            )
+                        last_stop = left_indent if leading_tab else 0.0
                         for _, line in fragments[1:]:
                             stop = max(1.0, float(line.bbox[0]) - left)
-                            paragraph.paragraph_format.tab_stops.add_tab_stop(Pt(stop))
+                            if stop > last_stop + 0.25:
+                                paragraph.paragraph_format.tab_stops.add_tab_stop(Pt(stop))
+                                last_stop = stop
+                    elif left_indent > 0.25:
+                        paragraph.paragraph_format.left_indent = Pt(left_indent)
                 gap = max(0.0, row_top - prev_bottom)
                 paragraph.paragraph_format.space_before = Pt(round(gap, 2))
                 paragraph.paragraph_format.space_after = Pt(0)
                 paragraph.paragraph_format.line_spacing = Pt(round(line_h, 2))
                 paragraph.paragraph_format.keep_with_next = False
                 for index, (block, line) in enumerate(fragments):
-                    if index:
+                    if index or (index == 0 and leading_tab):
                         _add_tab(paragraph)
                     specs = _line_specs(line, block)
                     fallback_size = _safe_size(line.font_size or block.font_size, body_size)

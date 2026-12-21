@@ -310,6 +310,8 @@ def _grid_to_table(
 
     rows_text: list[list[str]] = []
     rows_cells: list[list[TableCell | None]] = []
+    entries: list[dict] = []
+    column_gaps: dict[int, list[tuple[int, float, float]]] = {}
     for row in range(n_rows):
         row_text = [""] * n_cols
         row_meta: list[TableCell | None] = [None] * n_cols
@@ -328,16 +330,16 @@ def _grid_to_table(
             bbox = (cx0 * scale_pt, cy0 * scale_pt, cx1 * scale_pt, cy1 * scale_pt)
             colspan = end - c
             is_full_span = colspan == n_cols
-            is_header = row == 0 and not is_full_span
             align = "left"
             pad_left = 2.0
             pad_right = 2.0
+            left_gap = right_gap = 0.0
+            width_px = max(1.0, cx1 - cx0)
             if items:
                 min_x = min(item[2] for item in items)
                 max_x = max(item[3] for item in items)
                 left_gap = max(0.0, min_x - cx0)
                 right_gap = max(0.0, cx1 - max_x)
-                width_px = max(1.0, cx1 - cx0)
                 if abs(left_gap - right_gap) <= max(4.0, width_px * 0.12):
                     align = "center"
                 elif right_gap <= max(4.0, width_px * 0.06):
@@ -346,22 +348,92 @@ def _grid_to_table(
                 else:
                     align = "left"
                     pad_left = min(12.0, left_gap * scale_pt)
+                if colspan == 1 and not is_full_span:
+                    column_gaps.setdefault(c, []).append(
+                        (row, left_gap / width_px, right_gap / width_px)
+                    )
             row_text[c] = text
-            row_meta[c] = TableCell(
-                text=text,
-                bbox=bbox,
-                rowspan=1,
-                colspan=colspan,
-                font_size=body_size,
-                bold=is_header or is_full_span,
-                italic=is_full_span,
-                align=align,
-                pad_left=pad_left,
-                pad_right=pad_right,
+            entries.append(
+                {
+                    "row": row,
+                    "col": c,
+                    "end": end,
+                    "text": text,
+                    "bbox": bbox,
+                    "colspan": colspan,
+                    "is_full_span": is_full_span,
+                    "align": align,
+                    "pad_left": pad_left,
+                    "pad_right": pad_right,
+                    "left_gap": left_gap,
+                    "right_gap": right_gap,
+                    "width_px": width_px,
+                    "row_meta": row_meta,
+                }
             )
             c = end
         rows_text.append(row_text)
         rows_cells.append(row_meta)
+
+    # A page-continuation table may start with a data or split-cell row; only
+    # treat row 0 as a header when it actually contains header vocabulary.
+    header_rows: set[int] = set()
+    if rows_text:
+        first = " ".join(rows_text[0]).lower()
+        hits = sum(
+            token in first
+            for token in ("фи участ", "образовательн", "руководител", "место", "№")
+        )
+        if hits >= 2 or "№" in first:
+            header_rows.add(0)
+
+    # OCR scans make per-cell gap tests noisy (skew, uneven padding). Infer one
+    # alignment per body column from the median left/right gaps, while header
+    # and full-width category rows stay centered like the source tables.
+    column_align: dict[int, str] = {}
+    for c, gaps in column_gaps.items():
+        body_gaps = [(lg, rg) for row, lg, rg in gaps if row not in header_rows]
+        if len(body_gaps) < 2:
+            continue
+        left_med = statistics.median(g[0] for g in body_gaps)
+        right_med = statistics.median(g[1] for g in body_gaps)
+        if left_med <= 0.09 and right_med >= left_med * 1.5:
+            column_align[c] = "left"
+        elif right_med <= 0.09 and left_med >= right_med * 1.5:
+            column_align[c] = "right"
+        elif abs(left_med - right_med) <= 0.12:
+            column_align[c] = "center"
+
+    for entry in entries:
+        align = entry["align"]
+        pad_left = entry["pad_left"]
+        pad_right = entry["pad_right"]
+        is_header = entry["row"] in header_rows and not entry["is_full_span"]
+        if is_header or entry["is_full_span"] or entry["colspan"] > 1:
+            align = "center"
+            pad_left = pad_right = 2.0
+        elif entry["col"] in column_align and entry["text"].strip():
+            align = column_align[entry["col"]]
+            if align == "left":
+                pad_left = min(12.0, entry["left_gap"] * scale_pt)
+                pad_right = 2.0
+            elif align == "right":
+                pad_right = min(12.0, entry["right_gap"] * scale_pt)
+                pad_left = 2.0
+            else:
+                pad_left = pad_right = 2.0
+        entry["row_meta"][entry["col"]] = TableCell(
+            text=entry["text"],
+            bbox=entry["bbox"],
+            rowspan=1,
+            colspan=entry["colspan"],
+            font_size=body_size,
+            bold=is_header or entry["is_full_span"],
+            italic=entry["is_full_span"],
+            align=align,
+            pad_left=pad_left,
+            pad_right=pad_right,
+        )
 
     edge_cols = [v * scale_pt for v in grid.vs]
     edge_rows = [v * scale_pt for v in grid.hs]

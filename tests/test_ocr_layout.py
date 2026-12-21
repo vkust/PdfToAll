@@ -61,6 +61,72 @@ def test_grid_to_table_preserves_lines_merges_and_normalizes_headers():
     assert table.border_color == "#000000" and table.border_width > 0
 
 
+def test_grid_to_table_infers_column_alignment():
+    # 3 columns, 3 rows: centered header, left name column, centered org/serial.
+    grid = _Grid(
+        x0=0,
+        y0=0,
+        x1=300,
+        y1=60,
+        hs=[0, 20, 40, 60],
+        vs=[0, 100, 200, 300],
+        present=[[True] * 4 for _ in range(3)],
+    )
+    raw_lines = [
+        _line(40, 5, 60, 15, "№"),
+        _line(140, 5, 160, 15, "ФИ"),
+        _line(240, 5, 260, 15, "Орг"),
+        _line(45, 25, 55, 35, "1"),
+        _line(105, 25, 160, 35, "Денисов Михаил"),
+        _line(235, 25, 265, 35, "МАДОУ"),
+        _line(45, 45, 55, 55, "2"),
+        _line(105, 45, 170, 55, "Фомина Алиса"),
+        _line(220, 45, 280, 55, "МАДОУ Ягодка"),
+    ]
+    table = _grid_to_table(
+        grid, raw_lines, orig_w=300, orig_h=60, img_w=300, img_h=60, scale_pt=1.0, body_size=12.0
+    )
+    # Header cells stay centered even though the name header text is left-ish.
+    assert table.cells[0][1].align == "center"
+    assert table.cells[0][2].align == "center"
+    # Body alignment is inferred per column, not per noisy cell.
+    assert table.cells[1][0].align == "center" and table.cells[2][0].align == "center"
+    assert table.cells[1][1].align == "left" and table.cells[2][1].align == "left"
+    assert table.cells[1][2].align == "center" and table.cells[2][2].align == "center"
+
+
+def test_ocr_table_rows_keep_at_least_height(tmp_path):
+    from docx import Document as Docx
+
+    from pdftoall.model import Block, Document, Page, Table, TableCell
+    from pdftoall.render import render_docx
+
+    table = Table(
+        rows=[["Заголовок", "Текст"], ["1", "Первая\nВторая"]],
+        bbox=(20, 50, 300, 120),
+        col_edges=[20, 120, 300],
+        row_edges=[50, 70, 120],
+        cells=[
+            [
+                TableCell(text="Заголовок", font_size=10, align="center", bold=True),
+                TableCell(text="Текст", font_size=10, align="center", bold=True),
+            ],
+            [
+                TableCell(text="1", font_size=10, align="center"),
+                TableCell(text="Первая\nВторая", font_size=10, align="left"),
+            ],
+        ],
+    )
+    blocks = [Block(kind="table", table=table, bbox=(20, 50, 300, 120), ocr_line=True)]
+    doc = Document(pages=[Page(number=1, width=337.0, height=200.0, blocks=blocks)])
+    out = tmp_path / "ocr-table.docx"
+    render_docx(doc, str(out), mode="flow")
+    xml = Docx(out).element.xml
+    assert 'w:hRule="atLeast"' in xml
+    assert 'w:hRule="exact"' not in xml
+    assert Docx(out).tables[0].cell(0, 0).text == "Заголовок"
+
+
 def test_ocr_table_cell_line_breaks_emit_word_breaks():
     grid = _Grid(
         x0=0,

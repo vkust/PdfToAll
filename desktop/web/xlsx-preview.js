@@ -357,7 +357,7 @@ function renderSheetTable(sheet, styles) {
       td.style.fontStyle = font.italic ? 'italic' : 'normal';
       td.style.textDecoration = font.underline ? 'underline' : 'none';
       td.style.color = font.color || '#000000';
-      td.style.lineHeight = fontPx <= 9.5 ? '2.05' : '1.25';
+      td.style.lineHeight = '1.25';
       const fill = styles.fills[styleDef.fillId];
       td.style.backgroundColor = fill?.type === 'solid' && fill.color ? fill.color : '#FFFFFF';
       if (styleDef.borderId && styles.borders[styleDef.borderId]) {
@@ -377,7 +377,7 @@ function renderSheetTable(sheet, styles) {
       const numeric = cell && cell.type === 'n' && cell.value !== '';
       const horizontal = styleDef.horizontal || (numeric ? 'right' : 'left');
       td.style.textAlign = horizontal === 'centerContinuous' ? 'center' : horizontal;
-      td.style.verticalAlign = styleDef.vertical || 'middle';
+      td.style.verticalAlign = styleDef.vertical === 'center' ? 'middle' : (styleDef.vertical || 'middle');
       td.style.whiteSpace = styleDef.wrapText || String(cell?.value ?? '').includes('\n') ? 'pre-wrap' : 'pre';
       if (styleDef.wrapText) td.style.wordBreak = 'break-word';
       if (styleDef.indent > 0) td.style.paddingLeft = `${2 + styleDef.indent * 7}px`;

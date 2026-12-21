@@ -103,6 +103,47 @@ def test_layout_docx_form_decoration_and_cell_line_breaks(merged_form_pdf, tmp_p
     assert 'w:color w:val="1D6FB6"' in xml
 
 
+def test_flow_docx_rows_right_of_margin_use_leading_tab(tmp_path):
+    from pdftoall.model import Document, Page, TextLine
+    from pdftoall.render import render_docx
+
+    title = Block(
+        kind="paragraph",
+        text="Title",
+        bbox=(30, 50, 120, 60),
+        font_size=10,
+        font_name="Arial",
+        lines=[TextLine(text="Title", bbox=(30, 50, 120, 60), font_size=10, font_name="Arial")],
+    )
+    left = Block(
+        kind="paragraph",
+        text="Left",
+        bbox=(120, 100, 180, 110),
+        font_size=10,
+        font_name="Arial",
+        lines=[TextLine(text="Left", bbox=(120, 100, 180, 110), font_size=10, font_name="Arial")],
+    )
+    right = Block(
+        kind="paragraph",
+        text="Right",
+        bbox=(300, 100, 380, 110),
+        font_size=10,
+        font_name="Arial",
+        lines=[TextLine(text="Right", bbox=(300, 100, 380, 110), font_size=10, font_name="Arial")],
+    )
+    doc = Document(
+        pages=[Page(number=1, width=595.0, height=200.0, blocks=[title, left, right])]
+    )
+    out = tmp_path / "tabs.docx"
+    render_docx(doc, str(out), mode="flow")
+    d = Docx(out)
+    paragraph = next(p for p in d.paragraphs if "Left" in p.text and "Right" in p.text)
+    xml = paragraph._p.xml
+    assert paragraph.paragraph_format.left_indent is None  # leading tab, not indent
+    assert xml.count("<w:tab/>") == 2  # leading tab + tab between fragments
+    assert len(paragraph._p.xpath("./w:pPr/w:tabs/w:tab")) == 2
+
+
 def test_xlsx_native_table_keeps_merges_geometry_fonts_and_fills(tmp_path):
     table = Table(
         rows=[
@@ -204,7 +245,9 @@ def test_xlsx_printable_document_sheet_has_all_pages_text_and_tables(
         "xlsx"
     ]
     wb = load_workbook(sample_xlsx)
-    assert wb.sheetnames[-1] == "Документ"
+    assert wb.sheetnames[0] == "Документ"
+    assert wb.sheetnames[-1] == "Index"
+    assert all(name.startswith("P") for name in wb.sheetnames[1:-1])
     ws = wb["Документ"]
     text = "\n".join(
         str(cell.value)
@@ -226,7 +269,8 @@ def test_xlsx_printable_document_sheet_has_all_pages_text_and_tables(
         merged_form_pdf, str(tmp_path), ("xlsx",), engine="native", stem="form-x"
     )["xlsx"]
     wb = load_workbook(form_xlsx)
-    assert wb.sheetnames[-1] == "Документ"
+    assert wb.sheetnames[0] == "Документ"
+    assert wb.sheetnames[-1] == "Index"
     ws = wb["Документ"]
     values = [
         str(cell.value)
