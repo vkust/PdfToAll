@@ -15,7 +15,7 @@ import statistics
 from dataclasses import dataclass
 from typing import Any
 
-from .model import Block, Page, Table, TableCell, TextLine
+from .model import Block, Page, Table, TableCell, TextLine, TextRun
 
 _FONT_CACHE: dict[tuple[str, str], Any] = {}
 
@@ -37,8 +37,8 @@ def _arial_font(bold: bool = False, italic: bool = False) -> Any:
     return _FONT_CACHE[key]
 
 
-def _unit_text_width(text: str, bold: bool = False) -> float:
-    font = _arial_font(bold=bold)
+def _unit_text_width(text: str, bold: bool = False, italic: bool = False) -> float:
+    font = _arial_font(bold=bold, italic=italic)
     if font is not None and text:
         try:
             return float(font.getlength(text)) / 1000.0
@@ -376,6 +376,85 @@ def _grid_to_table(
     )
 
 
+def _style_stats(image: Any, box: tuple[float, float, float, float]) -> dict[str, float] | None:
+    """Estimate bold/italic of a scanned text crop via erosion and shear fit."""
+    try:
+        import cv2
+        import numpy as np
+    except Exception:
+        return None
+    h_img, w_img = image.shape[:2]
+    x0 = max(0, round(box[0]) - 2)
+    y0 = max(0, round(box[1]) - 2)
+    x1 = min(w_img, round(box[2]) + 2)
+    y1 = min(h_img, round(box[3]) + 2)
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        return None
+    crop = np.asarray(image[y0:y1, x0:x1])
+    if crop.size == 0:
+        return None
+    mask = (crop < 165).astype(np.uint8)
+    area = int(mask.sum())
+    if area < 20:
+        return None
+    eroded = cv2.erode(mask, np.ones((3, 3), np.uint8))
+    e1 = float(eroded.sum()) / area
+    h, w = mask.shape
+    best_score = -1.0
+    best_shear = 0.0
+    if area >= 80 and w >= 12 and h >= 8:
+        offset = int(np.ceil(0.3 * h / 2.0)) + 2
+        proj_len = w + 2 * offset + 2
+        rows = np.arange(h, dtype=np.float32) - (h - 1) / 2.0
+        for shear in np.linspace(-0.24, 0.24, 17):
+            shifts = np.round(float(shear) * rows).astype(int)
+            proj = np.zeros(proj_len, dtype=np.float32)
+            for y in range(h):
+                xs = np.nonzero(mask[y])[0]
+                if xs.size:
+                    ix = xs + offset + int(shifts[y])
+                    ix = np.asarray(ix, dtype=int)
+                    valid = (ix >= 0) & (ix < proj_len)
+                    if valid.any():
+                        proj[ix[valid]] += 1.0
+            total = float(proj.sum())
+            if total <= 0:
+                continue
+            score = float((proj * proj).sum()) / (total * total)
+            if score > best_score:
+                best_score = score
+                best_shear = float(shear)
+    return {"e1": e1, "shear": best_shear, "area": float(area)}
+
+
+def _styled_runs(
+    text: str,
+    pieces: list[tuple[str, bool, bool]],
+    *,
+    font_name: str,
+    font_size: float,
+) -> list[TextRun]:
+    runs: list[TextRun] = []
+    for piece, bold, italic in pieces:
+        if not piece:
+            continue
+        if runs and runs[-1].bold == bold and runs[-1].italic == italic:
+            runs[-1].text += piece
+        else:
+            runs.append(
+                TextRun(
+                    text=piece,
+                    font_name=font_name,
+                    font_size=font_size,
+                    bold=bold,
+                    italic=italic,
+                )
+            )
+    if not runs:
+        runs.append(TextRun(text=text, font_name=font_name, font_size=font_size))
+    return runs
+
+
 def reconstruct_ocr_page(
     raw_page: Any,
     orig_w: float,
@@ -494,14 +573,69 @@ def reconstruct_ocr_page(
         row.sort(key=lambda item: item[0])
         ordered.extend(row)
 
-    for x0, top, x1, bottom, text, bold, is_heading in ordered:
+    px_scale = img_w / max(1.0, page.width)
+    py_scale = img_h / max(1.0, page.height)
+    ordered_stats = [
+        _style_stats(
+            image,
+            (x0 * px_scale, top * py_scale, x1 * px_scale, bottom * py_scale),
+        )
+        for x0, top, x1, bottom, _text, _bold, _heading in ordered
+    ]
+    e1_values = sorted(st["e1"] for st in ordered_stats if st and st["area"] >= 100)
+    baseline_e1 = (
+        e1_values[len(e1_values) // 4]
+        if len(e1_values) >= 4
+        else (min(e1_values) if e1_values else 0.22)
+    )
+    bold_thr = min(0.35, max(0.27, baseline_e1 * 1.35, baseline_e1 + 0.07))
+    italic_thr = 0.09
+    colon_re = re.compile(r"^([^:]{2,48}):")
+    for (x0, top, x1, bottom, text, _bold, is_heading), whole in zip(
+        ordered, ordered_stats, strict=True
+    ):
+        whole_bold = bool(whole and whole["area"] >= 100 and whole["e1"] >= bold_thr)
+        whole_italic = bool(whole and whole["area"] >= 150 and whole["shear"] >= italic_thr)
+        pieces: list[tuple[str, bool, bool]]
+        match = colon_re.match(text) if text else None
+        if match and text[match.end() :].strip():
+            prefix_text = text[: match.end()]
+            rest_text = text[match.end() :]
+            total_w = _unit_text_width(text)
+            pref_w = _unit_text_width(prefix_text, bold=True)
+            ratio = min(0.8, max(0.05, pref_w / max(1e-6, total_w)))
+            image_split = x0 + (x1 - x0) * ratio
+            px0, py0 = x0 * px_scale, top * py_scale
+            px1, py1 = x1 * px_scale, bottom * py_scale
+            split_px = image_split * px_scale
+            pref_st = _style_stats(image, (px0, py0, split_px + 4.0, py1))
+            rest_st = _style_stats(image, (max(px0, split_px - 4.0), py0, px1, py1))
+            p_bold = bool(pref_st and pref_st["area"] >= 80 and pref_st["e1"] >= bold_thr)
+            p_italic = bool(pref_st and pref_st["area"] >= 120 and pref_st["shear"] >= italic_thr)
+            r_bold = bool(rest_st and rest_st["area"] >= 80 and rest_st["e1"] >= bold_thr)
+            r_italic = bool(rest_st and rest_st["area"] >= 150 and rest_st["shear"] >= italic_thr)
+            if is_heading:
+                p_bold = True
+                r_bold = True
+            pieces = [
+                (prefix_text, bool(p_bold or whole_bold), bool(p_italic or whole_italic)),
+                (rest_text, r_bold, r_italic),
+            ]
+            line_bold = bool(p_bold and r_bold)
+            line_italic = bool(p_italic and r_italic)
+        else:
+            line_bold = bool(whole_bold or is_heading)
+            line_italic = bool(whole_italic)
+            pieces = [(text, line_bold, line_italic)]
+        runs = _styled_runs(text, pieces, font_name=default_font, font_size=body_size)
         line = TextLine(
             text=text,
             bbox=(x0, top, x1, bottom),
             font_size=body_size,
             font_name=default_font,
-            bold=bold,
-            runs=[],
+            bold=line_bold,
+            italic=line_italic,
+            runs=runs,
         )
         blocks.append(
             Block(
@@ -509,9 +643,11 @@ def reconstruct_ocr_page(
                 text=text,
                 bbox=(x0, top, x1, bottom),
                 font_size=body_size,
-                bold=bold,
+                bold=line_bold,
+                italic=line_italic,
                 font_name=default_font,
                 lines=[line],
+                runs=runs,
                 ocr_line=True,
             )
         )

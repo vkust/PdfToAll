@@ -8,8 +8,12 @@ PdfToAll. Читай целиком перед первой правкой: зд
 API/desktop по умолчанию отдают `docx_mode=flow` (обычные абзацы/списки/таблицы без VML-полей;
 точная вёрстка — явный `layout`/`--docx-mode layout`); в UI добавлен переключатель DOCX-режима.
 `flow` склеивает OCR-строки в логические абзацы/списки, таблицы строит с `col_edges`/`row_edges`/
-`colspan`/`rowspan`/переносами ячеек; на `Protokol_BD.pdf` — 34 содержательных абзаца + 5 таблиц,
-0 текстовых полей, 5 страниц (пустая последняя PDF-страница не создаётся). Тесты 127 passed, 1 skipped.
+`colspan`/`rowspan`/переносами ячеек; на `Protokol_BD.pdf` — 36 содержательных абзацев + 5 таблиц,
+0 текстовых полей, 5 страниц (пустая последняя PDF-страница не создаётся). Тесты 129 passed, 1 skipped.
+Обновлено 21.12.2026: исследованы внешние PDF→DOCX движки (Artifex pdf2docx, SecurityRonin/pdf2docx,
+PaddleOCR recovery_to_doc, pdf-to-docx-skill), ни один не дал точной вёрстки обычного текста на
+русском скане; в собственный движок добавлены inline-жирность/курсив по растру, мягкие переносы
+строк с justify, отступы/табы и поля по тексту (подробности — `docs/layout_fidelity.md`).
 Обновлено 20.12.2026 (вечер, OCR сканов): сканы с таблицами (`Protokol_BD.pdf`, 6 стр.) теперь
 обрабатываются marker через синий канал (убирает синюю печать поверх текста), сырые `page.lines`
 Indra (точные строки/координаты) и OpenCV-детекцию линий таблиц (`ocr_layout.py`: `col_edges`/
@@ -279,6 +283,18 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   Тесты `tests/test_ocr_layout.py`; всего 126 passed, 1 skipped, `ruff`/`node --check` чистые.
   Остаточное: растровый фон/шрифт Arial, мелкие OCR-ошибки модели (рукописный номер, `N 1`),
   синяя печать/подпись не переносятся в текстовый DOCX.
+- **Внешние движки и inline-стили OCR (проверено 21.12.2026):** исследованы ArtifexSoftware/pdf2docx
+  (sample: 3 стр., 0 текстовых полей, diff 6.51/2.64/0.34, но все `Normal`, bullet `G`; OCR-overlay
+  теряет пробелы/пунктуацию), SecurityRonin/pdf2docx (семантические заголовки, но faithful
+  схлопывает 3→1 стр. и меняет стили), PaddleOCR `ppstructure/recovery/recovery_to_doc.py`
+  (фикс. 10pt, без inline-стилей; RapidOCR плох на русском), MCdever9527/pdf-to-docx-skill
+  (OCR-черновик без стилей/семантики). Ни один не подошёл для русского скана — расширен свой
+  движок: `_style_stats` (эрозия e1 → bold, shear-проекция → italic; адаптивный порог по
+  квартилю; префиксы `Label:` отдельно), inline `Block.runs`/`TextRun`, мягкие переносы `<w:br/>`
+  с `w:jc=both`, отступы/табы/поля по тексту, `List Bullet` indent; на `Protokol_BD.pdf` 36
+  содержательных абзацев + 5 таблиц, 0 текстовых полей, 5 страниц; реальный Word-рендер проверен.
+  Тесты `test_style_stats_detects_bold_and_italic`, `test_flow_renders_inline_styled_runs`;
+  всего 129 passed, 1 skipped, `ruff`/`node --check` чистые.
 - **Редактируемый flow-DOCX (проверено 20.12.2026):** API `/convert` и `/jobs` по умолчанию
   `docx_mode=flow` (редактируемый линейный документ, без VML-полей; `layout` — явно), в
   `desktop/web` добавлен select «DOCX: Редактируемый текст / Точная вёрстка» (сохраняется в

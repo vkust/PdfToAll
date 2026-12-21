@@ -160,6 +160,7 @@ class Block:
     align: str = ""          # left | center | right | justify (detected)
     background: str = ""     # block background fill "#RRGGBB"
     lines: list[TextLine] = field(default_factory=list)
+    runs: list[TextRun] = field(default_factory=list)  # paragraph-level styled runs (OCR/flow)
     marker_bbox: BBox | None = None      # native bullet glyph cell (x0, top, x1, bottom)
     marker_body_bbox: BBox | None = None  # native bullet text without the marker glyph
     marker_font: str = ""    # original marker font (e.g. ZapfDingbats)

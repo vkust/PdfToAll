@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from pdftoall.ocr_layout import _Grid, _grid_to_table, estimate_scan_font_size
 
 
@@ -152,7 +154,7 @@ def test_flow_mode_merges_ocr_lines_into_editable_paragraphs_and_table_cells(tmp
     d = Docx(out)
     assert "txbxContent" not in d.element.xml
     paragraph_texts = [p.text for p in d.paragraphs if p.text.strip()]
-    assert paragraph_texts[0] == "Первая строка продолжение"
+    assert paragraph_texts[0] == "Первая строка\nпродолжение"
     assert paragraph_texts[1] == "пункт списка"
     styles = {p.style.name for p in d.paragraphs}
     assert "List Bullet" in styles
@@ -164,6 +166,59 @@ def test_flow_mode_merges_ocr_lines_into_editable_paragraphs_and_table_cells(tmp
     # The header cell is merged across all 3 columns.
     assert t.cell(0, 0)._tc is t.cell(0, 2)._tc
     assert t.cell(1, 0)._tc is not t.cell(1, 1)._tc
+
+
+def test_style_stats_detects_bold_and_italic():
+    pytest.importorskip("cv2")
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    from pdftoall.ocr_layout import _style_stats
+
+    image = Image.new("L", (520, 170), 255)
+    draw = ImageDraw.Draw(image)
+    regular = ImageFont.truetype(r"C:\Windows\Fonts\arial.ttf", 30)
+    bold = ImageFont.truetype(r"C:\Windows\Fonts\arialbd.ttf", 30)
+    bold_italic = ImageFont.truetype(r"C:\Windows\Fonts\arialbi.ttf", 30)
+    draw.text((10, 10), "Председатель нормальный", font=regular, fill=0)
+    draw.text((10, 60), "Председатель жирный", font=bold, fill=0)
+    draw.text((10, 110), "Председатель курсив", font=bold_italic, fill=0)
+    arr = np.asarray(image)
+    regular_stats = _style_stats(arr, (10, 10, 430, 46))
+    bold_stats = _style_stats(arr, (10, 60, 390, 96))
+    italic_stats = _style_stats(arr, (10, 110, 400, 146))
+    assert regular_stats and bold_stats and italic_stats
+    assert bold_stats["e1"] > regular_stats["e1"] + 0.08
+    assert italic_stats["shear"] > 0.08
+
+
+def test_flow_renders_inline_styled_runs(tmp_path):
+    from docx import Document as Docx
+
+    from pdftoall.model import Block, Document, Page, TextRun
+    from pdftoall.render import render_docx
+
+    runs = [
+        TextRun(text="Председатель:", font_name="Arial", font_size=12.0, bold=True, italic=True),
+        TextRun(text=" Мамаева Н.В.", font_name="Arial", font_size=12.0),
+    ]
+    block = Block(
+        kind="paragraph",
+        text="Председатель: Мамаева Н.В.",
+        bbox=(80, 100, 400, 112),
+        font_size=12.0,
+        font_name="Arial",
+        runs=runs,
+        ocr_line=True,
+        align="justify",
+    )
+    doc = Document(pages=[Page(number=1, width=595.0, height=842.0, blocks=[block])])
+    out = tmp_path / "inline-runs.docx"
+    render_docx(doc, str(out), mode="flow")
+    d = Docx(out)
+    p = next(p for p in d.paragraphs if "Председатель" in p.text)
+    assert p.runs[0].bold and p.runs[0].italic
+    assert not p.runs[-1].bold and not p.runs[-1].italic
 
 
 def test_processed_scan_pdf_keeps_pages_and_cleans_blue_stamp(tmp_path):

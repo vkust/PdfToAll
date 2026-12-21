@@ -26,7 +26,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
-from ..model import Block, Document, TableCell, sanitize_text
+from ..model import Block, Document, TableCell, TextRun, sanitize_text
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -40,6 +40,8 @@ def _page_layout(doc: Document) -> tuple[float, float, float, float, float, floa
     page_h = float(first.height) if first and first.height > 0 else 842.0
     lefts: list[float] = []
     rights: list[float] = []
+    all_lefts: list[float] = []
+    all_rights: list[float] = []
     tops: list[float] = []
     bottoms: list[float] = []
     for page in doc.pages:
@@ -54,11 +56,18 @@ def _page_layout(doc: Document) -> tuple[float, float, float, float, float, floa
                 continue
             if x1 < 0 or bottom < 0 or x0 > pw or top > ph:
                 continue
-            lefts.append(_clamp(x0, 0.0, pw))
-            rights.append(_clamp(pw - x1, 0.0, pw))
+            all_lefts.append(_clamp(x0, 0.0, pw))
+            all_rights.append(_clamp(pw - x1, 0.0, pw))
+            if block.kind not in ("table", "image"):
+                lefts.append(_clamp(x0, 0.0, pw))
+                rights.append(_clamp(pw - x1, 0.0, pw))
             tops.append(_clamp(top, 0.0, ph))
             bottoms.append(_clamp(ph - bottom, 0.0, ph))
     default = 54.0
+    if not lefts:
+        lefts = all_lefts
+    if not rights:
+        rights = all_rights
     left = _clamp(min(lefts) if lefts else default, 18.0, min(126.0, page_w * 0.32))
     right = _clamp(min(rights) if rights else default, 18.0, min(126.0, page_w * 0.32))
     top = _clamp(min(tops) if tops else default, 18.0, min(110.0, page_h * 0.25))
@@ -96,6 +105,8 @@ def _alignment(block: Block, page_width: float, left_margin: float, right_margin
     block_w = x1 - x0
     center = (x0 + x1) / 2.0
     content_center = (content_left + content_right) / 2.0
+    if getattr(block, "tab_stop", 0.0) > 0.0:
+        return WD_ALIGN_PARAGRAPH.LEFT
     if x1 >= content_right - 12.0 and x0 > content_left + 0.35 * content_w and center > content_center + 15.0:
         return WD_ALIGN_PARAGRAPH.RIGHT
     if abs(center - content_center) <= max(12.0, content_w * 0.035) and block_w < content_w * 0.88 and x0 > content_left + 12.0:
@@ -321,6 +332,42 @@ def _render_flow_table(
             _set_flow_cell_margins(cell_obj, min(12.0, left_pad), min(12.0, right_pad))
 
 
+def _runs_of(block: Block) -> list[TextRun]:
+    if block.runs:
+        return [replace(run) for run in block.runs if run.text]
+    return [
+        TextRun(
+            text=block.text,
+            font_name=block.font_name,
+            font_size=block.font_size,
+            bold=block.bold,
+            italic=block.italic,
+        )
+    ]
+
+
+def _concat_runs(
+    first: list[TextRun], second: list[TextRun], separator: str = " "
+) -> list[TextRun]:
+    out = [replace(run) for run in first if run.text]
+    right = [replace(run) for run in second if run.text]
+    if not out:
+        out = right
+        return out
+    if separator:
+        if separator == " " and out[-1].text.endswith(" "):
+            pass
+        else:
+            if out[-1].bold == (right[0].bold if right else False) and out[-1].italic == (
+                right[0].italic if right else False
+            ) and out[-1].font_name == (right[0].font_name if right else out[-1].font_name):
+                out[-1].text += separator
+            else:
+                out.append(replace(out[-1], text=separator))
+    out.extend(right)
+    return out
+
+
 def _group_ocr_lines(run: list[Block], content_w: float) -> list[Block]:
     """Merge reconstructed OCR line fragments into editable paragraphs/lists."""
     if not run:
@@ -350,18 +397,21 @@ def _group_ocr_lines(run: list[Block], content_w: float) -> list[Block]:
             if fragments:
                 prev = fragments[-1]
                 gap = block.bbox[0] - prev.bbox[2]
-                if (
-                    gap <= max(48.0, med_h * 5.0)
-                    and bool(block.bold) == bool(prev.bold)
-                ):
+                if gap <= max(48.0, med_h * 5.0):
                     bbox = (
                         min(prev.bbox[0], block.bbox[0]),
                         min(prev.bbox[1], block.bbox[1]),
                         max(prev.bbox[2], block.bbox[2]),
                         max(prev.bbox[3], block.bbox[3]),
                     )
+                    merged_runs = _concat_runs(_runs_of(prev), _runs_of(block), " ")
                     fragments[-1] = replace(
-                        prev, text=f"{prev.text.rstrip()} {block.text.lstrip()}", bbox=bbox
+                        prev,
+                        text=f"{prev.text.rstrip()} {block.text.lstrip()}",
+                        bbox=bbox,
+                        runs=merged_runs,
+                        bold=all(r.bold for r in merged_runs if r.text.strip()),
+                        italic=all(r.italic for r in merged_runs if r.text.strip()),
                     )
                     continue
             fragments.append(block)
@@ -384,12 +434,16 @@ def _group_ocr_lines(run: list[Block], content_w: float) -> list[Block]:
                     max(left.bbox[2], right.bbox[2]),
                     max(left.bbox[3], right.bbox[3]),
                 )
+                tab_runs = _concat_runs(_runs_of(left), _runs_of(right), "\t")
                 merged.append(
                     replace(
                         left,
                         text=f"{left.text.rstrip()}\t{right.text.lstrip()}",
                         bbox=bbox,
                         tab_stop=right.bbox[0],
+                        runs=tab_runs,
+                        bold=all(r.bold for r in tab_runs if r.text.strip()),
+                        italic=all(r.italic for r in tab_runs if r.text.strip()),
                     )
                 )
                 continue
@@ -414,6 +468,8 @@ def _group_ocr_lines(run: list[Block], content_w: float) -> list[Block]:
         while j < len(merged):
             nxt = merged[j]
             prev = group[-1]
+            if group[0].bbox[0] > 0.55 * content_w:
+                break
             if nxt.kind == "heading" or (nxt.text and _OCR_BULLET_RE.match(nxt.text)):
                 break
             if "\t" in prev.text or "\t" in nxt.text:
@@ -451,15 +507,40 @@ def _group_ocr_lines(run: list[Block], content_w: float) -> list[Block]:
                 text = re.sub(r"^[-\u2013\u2014]\s*", "", text)
             for nxt in group[1:]:
                 text += " " + nxt.text.strip()
-            out.append(replace(first, kind="bullet", text=text.strip(), bbox=bbox, marker=marker))
+            bullet_runs = [
+                TextRun(
+                    text=text.strip(),
+                    font_name=first.font_name,
+                    font_size=first.font_size,
+                    bold=bool(first.bold),
+                    italic=bool(first.italic),
+                )
+            ]
+            out.append(
+                replace(
+                    first,
+                    kind="bullet",
+                    text=text.strip(),
+                    bbox=bbox,
+                    marker=marker,
+                    runs=bullet_runs,
+                )
+            )
         else:
             text = first.text.strip()
+            combined_runs = _runs_of(first)
             for nxt in group[1:]:
                 part = nxt.text.strip()
                 if text.endswith("-") and part[:1].islower():
                     text = text[:-1] + part
+                    if combined_runs and combined_runs[-1].text.rstrip().endswith("-"):
+                        combined_runs[-1].text = combined_runs[-1].text.rstrip()[:-1]
+                        combined_runs = _concat_runs(combined_runs, _runs_of(nxt), "")
+                    else:
+                        combined_runs = _concat_runs(combined_runs, _runs_of(nxt), "")
                 else:
-                    text += " " + part
+                    text += "\n" + part
+                    combined_runs = _concat_runs(combined_runs, _runs_of(nxt), "\n")
             first_line_indent = 0.0
             if len(group) > 1:
                 first_x = group[0].bbox[0]
@@ -467,11 +548,22 @@ def _group_ocr_lines(run: list[Block], content_w: float) -> list[Block]:
                 indent = first_x - continuation_x
                 if 4.0 <= indent <= 72.0:
                     first_line_indent = indent
+            align = ""
+            if (
+                len(group) > 1
+                and (group[0].bbox[2] - group[0].bbox[0]) >= 0.70 * content_w
+                and not is_bullet
+            ):
+                align = "justify"
             out.append(
                 replace(
                     first,
                     text=text,
                     bbox=bbox,
+                    runs=combined_runs,
+                    bold=all(r.bold for r in combined_runs if r.text.strip()),
+                    italic=all(r.italic for r in combined_runs if r.text.strip()),
+                    align=align,
                     first_line_indent=first_line_indent,
                     space_before=0.0,
                     space_after=0.0,
@@ -536,6 +628,7 @@ def _prepare_flow_blocks(page, content_w: float) -> list[Block]:
                         bbox=bbox,
                         bold=bool(prev.bold or block.bold),
                         italic=bool(prev.italic or block.italic),
+                        runs=_concat_runs(_runs_of(prev), _runs_of(block), " "),
                     )
                     continue
             result.append(block)
@@ -600,28 +693,69 @@ def _add_styled_text(
     use_block_size: bool = True,
     italic: bool | None = None,
 ):
-    parts = sanitize_text(text).split("\t")
+    if block.runs:
+        run_specs = block.runs
+    else:
+        run_specs = [
+            TextRun(
+                text=text,
+                font_name=block.font_name,
+                font_size=block.font_size,
+                bold=block.bold,
+                italic=block.italic,
+                color=block.color,
+            )
+        ]
     first_run = None
-    for index, part in enumerate(parts):
-        if index:
-            tab_run = paragraph.add_run()
-            tab_run._r.append(OxmlElement("w:tab"))
-        run = paragraph.add_run(part)
-        _style_run(run, block, body_size, default_font, use_block_size=use_block_size)
-        if italic is not None:
-            run.italic = italic
-        if first_run is None:
-            first_run = run
+    for spec in run_specs:
+        for piece in re.split(r"([\t\n])", sanitize_text(spec.text or "")):
+            if not piece:
+                continue
+            if piece == "\t":
+                tab_run = paragraph.add_run()
+                tab_run._r.append(OxmlElement("w:tab"))
+                continue
+            if piece == "\n":
+                break_run = paragraph.add_run()
+                break_run._r.append(OxmlElement("w:br"))
+                continue
+            run = paragraph.add_run(piece)
+            font_name = spec.font_name or block.font_name or default_font
+            if use_block_size and 5.0 <= (spec.font_size or block.font_size) <= 72.0:
+                font_size = spec.font_size or block.font_size
+            else:
+                font_size = spec.font_size or body_size
+            run.font.size = Pt(font_size)
+            run.font.name = font_name
+            run.bold = bool(spec.bold)
+            run.italic = (
+                bool(italic)
+                if italic is not None
+                else bool(spec.italic)
+            )
+            color = spec.color or block.color
+            if color:
+                run.font.color.rgb = RGBColor(0, 0, 0)
+            if first_run is None:
+                first_run = run
     return first_run
 
 
-def _apply_ocr_flow_format(block: Block, paragraph, left: float) -> bool:
+def _apply_ocr_flow_format(block: Block, paragraph, left: float, alignment) -> bool:
     if not getattr(block, "ocr_line", False):
         return False
     paragraph.paragraph_format.space_before = Pt(max(0.0, block.space_before))
     paragraph.paragraph_format.space_after = Pt(max(0.0, block.space_after))
     if block.first_line_indent > 0.5:
         paragraph.paragraph_format.first_line_indent = Pt(block.first_line_indent)
+    elif (
+        alignment == WD_ALIGN_PARAGRAPH.LEFT
+        and block.kind != "bullet"
+        and block.align != "justify"
+    ):
+        shift = float(block.bbox[0]) - left
+        if shift >= 8.0:
+            paragraph.paragraph_format.left_indent = Pt(shift)
     if block.tab_stop > 0.0:
         stop = max(10.0, block.tab_stop - left)
         paragraph.paragraph_format.tab_stops.add_tab_stop(Pt(stop))
@@ -679,12 +813,14 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
         for block in prepared_blocks:
             text = sanitize_text(block.text)
             alignment = _alignment(block, page_pw, left, right)
+            if block.align == "justify" and block.kind == "paragraph":
+                alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
             if block.kind == "heading":
                 level = min(max(block.level or 1, 1), 4)
                 p = d.add_paragraph(style=f"Heading {level}")
                 p.alignment = alignment
                 p.paragraph_format.keep_with_next = True
-                if not _apply_ocr_flow_format(block, p, left):
+                if not _apply_ocr_flow_format(block, p, left, alignment):
                     p.paragraph_format.space_before = Pt(6)
                     p.paragraph_format.space_after = Pt(3)
                 _add_styled_text(
@@ -699,13 +835,17 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
                 style = "List Number" if block.marker[:1].isdigit() else "List Bullet"
                 p = d.add_paragraph(style=style)
                 p.alignment = alignment
-                if not _apply_ocr_flow_format(block, p, left):
+                if not _apply_ocr_flow_format(block, p, left, alignment):
                     p.paragraph_format.space_after = Pt(2)
+                elif getattr(block, "ocr_line", False) and style == "List Bullet":
+                    shift = max(0.0, float(block.bbox[0]) - left)
+                    p.paragraph_format.left_indent = Pt(shift + 11.5)
+                    p.paragraph_format.first_line_indent = Pt(-12.0)
                 _add_styled_text(p, text, block, body_size, default_font)
             elif block.kind == "caption":
                 p = d.add_paragraph()
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                if not _apply_ocr_flow_format(block, p, left):
+                if not _apply_ocr_flow_format(block, p, left, WD_ALIGN_PARAGRAPH.CENTER):
                     p.paragraph_format.space_after = Pt(4)
                 _add_styled_text(
                     p,
@@ -733,7 +873,7 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
             elif text:
                 p = d.add_paragraph()
                 p.alignment = alignment
-                if not _apply_ocr_flow_format(block, p, left):
+                if not _apply_ocr_flow_format(block, p, left, alignment):
                     p.paragraph_format.space_after = Pt(3)
                 _add_styled_text(p, text, block, body_size, default_font)
 
