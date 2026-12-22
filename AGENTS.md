@@ -4,6 +4,34 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 23.12.2026 (v0.1.31): добавлен формат **Markdown (`.md`)**. Новый `render/markdown.py`:
+`_prepare_flow_blocks` для OCR-группировки; `_block_line_groups`/`_block_runs` (склейка строк абзаца,
+снятие маркеров списков с runs, inline-стили `**bold**`/`*italic*`/`***both***`/`<u>`/`<span
+style="color:#...">`/моно `` `code` ``; #000000/#121212 и белый без заливки не оборачиваются);
+ATX-заголовки (центрированные/правые — `<hN align>` с `<br>`), центрированные/правые абзацы — `<p align>`,
+TOC с отточиями — hard breaks, списки `-`/`1.`/`2)`/буквенные `а)`; простые таблицы — GFM pipe
+(`| --- | ---: |`, `<br>`, `\|`), сложные (merge/fill) — HTML `<table border=1>` (`colgroup` из `col_edges`,
+`<thead>/<th>`, `rowspan/colspan`, `align`, `background-color`, `<br>`); изображения —
+`![image N](data:image/...;base64,...)` (один самодостаточный файл); разрывы страниц —
+`<div class="md-page-break" style="page-break-after: always;"></div>`; экранирование Markdown-символов и
+line-start. `convert.SUPPORTED=("docx","pptx","xlsx","md")`, `normalize_format()` принимает
+`md`/`markdown`/`mdown`; CLI/API/jobs по умолчанию отдают `docx,pptx,xlsx,md`; `render/__init__.py` и
+`pyproject.toml` обновлены. Десктоп: `FORMATS`/`MIME` с `md`, чип `MD` включён по умолчанию, новый
+`desktop/web/markdown-preview.js` (блочный/строчный парсер, pipe- и HTML-таблицы, inline-форматирование,
+data-URI картинки, санитайзер raw HTML, `.md-preview` CSS) и ветка `fmt==='md'` в `app.js`; `index.html` —
+MD в заголовке/чипах/форматах. Тесты: новый `tests/test_markdown.py` (4 теста: rich-документ, sample PDF +
+CLI alias + дефолты, изображение → data URI, статическая проводка UI) и API-тест `/convert`/`/jobs` с
+`markdown`/`md`; всего **165 passed, 1 skipped**, `ruff`/`node --check` чистые. Проверено headless Edge
+(предпросмотр `quarterly-review.md`, `arctic.md`, rich-документа). Выпущен релиз v0.1.31 (workflow
+`51165264138`) и engine pack **1.0.8** (workflow `51166797319`, 1 812 066 411 Б, SHA-256 `258ebdb0…`, внутри
+`pdftoall 0.1.31` с `render/markdown.py`). Локально установлен NSIS v0.1.31 (engine pack 1.0.7 сохранился);
+обновлён pack до 1.0.8: скачан/сверен zip (258ebdb0…), распакован `tar.exe` и заменён `pack` вручную после
+остановки приложения — встроенный `install_engine_pack` на этой машине падал на распаковке из-за нехватки
+места (рядом лежали zip 1.8 ГБ + старый pack 2.66 ГБ + staging); удалены устаревшие `_MEI*` (1.06 ГБ) и
+временный zip, сейчас свободно ~5.7 ГБ. Установленная v0.1.31 + pack 1.0.8 (/health 0.1.31, engines все
+true) через CDP: `quarterly-review.pdf` — вкладка MD, предпросмотр (h1 «Quarterly Operations Review»,
+h2 1–4, 3 списка, 2 таблицы, 2 page-break, 0 ошибок); `page1.png` с `auto` (marker OCR) — MD-предпросмотр с
+редактируемым текстом «Quarterly Operations Review…», 3 списка, 1 таблица, 0 ошибок.
 Обновлено 23.12.2026 (v0.1.30): после жалобы «изображения не редактируются» выяснилось, что в
 установленной v0.1.29 не был установлен engine pack, а `auto` для изображения молча откатывался на native
 и вставлял картинку вместо OCR. Исправлено: `convert.parse` для `image + auto` без OCR-движков теперь
@@ -213,14 +241,14 @@ Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-side
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.30`; релиз v0.1.30 опубликован с `.deb` (63 604 618 Б), `.rpm` (63 697 421 Б),
-`.tar.gz` (62 401 472 Б), windows `.zip` (47 145 358 Б), `PdfToAll_0.1.30_x64-setup.exe` (48 825 045 Б,
-SHA-256 `805c1b9e…`), `PdfToAll_0.1.30_x64_en-US.msi` (50 069 504 Б), `SHA256SUMS.txt` (579 Б);
-**OCR engine pack 1.0.7** (`pdftoall-engines-1.0.7-windows-x64.zip`, 1 812 059 243 Б, SHA-256
-`8af3d30ce734878fc9c740bbb071999ebe17af5ed06dbba6cab575865e976c38`, 36 422 записи, приложен к v0.1.29;
-v0.1.30 его переиспользует). Предыдущий релиз v0.1.29 (`.deb` 63 602 208 Б, `.rpm` 63 697 385 Б,
-`.tar.gz` 62 399 683 Б, windows zip 47 146 189 Б, NSIS 48 828 242 Б, MSI 50 065 408 Б) и более старые
-релизы остаются в истории.
+Текущая версия `0.1.31`; релиз v0.1.31 опубликован с `.deb` (63 619 640 Б), `.rpm` (63 714 634 Б),
+`.tar.gz` (62 418 858 Б), windows `.zip` (47 163 076 Б), `PdfToAll_0.1.31_x64-setup.exe` (48 847 969 Б,
+SHA-256 `8323e5f9…`), `PdfToAll_0.1.31_x64_en-US.msi` (50 089 984 Б), `SHA256SUMS.txt` (579 Б) и
+**OCR engine pack 1.0.8** (`pdftoall-engines-1.0.8-windows-x64.zip`, 1 812 066 411 Б, SHA-256
+`258ebdb0bbcf5b23213e5872cba835cc79a4d24ea0eb69db71bc8ae14b164e56`, собран workflow `engine-pack.yml`);
+в паке version 1.0.8 и код `pdftoall 0.1.31` с `render/markdown.py`. Предыдущий релиз v0.1.30 (`.deb`
+63 604 618 Б, `.rpm` 63 697 421 Б, `.tar.gz` 62 401 472 Б, windows zip 47 145 358 Б, NSIS 48 825 045 Б,
+MSI 50 069 504 Б, engine pack 1.0.7) и более старые релизы остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -347,15 +375,40 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `.pptx-canvas`/`.pp-*` в `desktop/web/styles.css`. В v0.1.28 preview читает `pPr@marL`/`indent`
   (`margin-left`/`text-indent`) и выставляет `font-size` абзаца по самому крупному run — иначе strut
   наследовал 18pt и межстрочный интервал с `<a:br/>` раздувался; в shell проверено 76 слайдов/460 textbox'ов.
+- `desktop/web/markdown-preview.js` (ES-модуль, v0.1.31) — офлайн-предпросмотр Markdown: блочный парсер
+  (fenced code, `<table>`-блоки, `<div class="md-page-break">`, raw `<hN align>`/`<p align>`, ATX-заголовки,
+  pipe-таблицы с разделителями `:---:`/`---:`, `-`/`1.` списки, абзацы с hard breaks `  \n`),
+  inline-парсер (backslash-экранирование, code spans, `![alt](data:...|http...)`, ссылки http/https/mailto,
+  `**`/`*`/`***`, разрешённые inline-теги `<u>/<span style="color:#...">/<br>/<strong>/<em>/<code>`),
+  санитайзер raw-HTML (whitelist тегов `table/tr/td/colgroup/...`, атрибуты align/colspan/rowspan/border/
+  cellspacing/cellpadding/class=md-page-break, style только `color`/`background-color`/`border-collapse`/
+  `width`%), `renderMarkdownPreview(text, container)` создаёт `.md-preview`; `app.js` в `fmt==='md'`
+  декодирует UTF-8 и вызывает его; CSS `.md-preview` в `styles.css` (белая «бумага», таблицы, списки,
+  изображения max-width 100%, пунктирный `.md-page-break`, `@media print` page-break).
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
-  `ENGINE_PACK_VERSION=1.0.7`, `ENGINE_PACK_URL` → `v0.1.29/pdftoall-engines-1.0.7-windows-x64.zip` (актуально для 0.1.29; 1.0.6 остался на v0.1.28).
+  `ENGINE_PACK_VERSION=1.0.8`, `ENGINE_PACK_URL` → `v0.1.31/pdftoall-engines-1.0.8-windows-x64.zip` (актуально для 0.1.31; 1.0.7 остался на v0.1.29).
+- `render/markdown.py` (v0.1.31) — Markdown (`.md`): `_prepare_flow_blocks` для OCR-группировки,
+  `_block_line_groups`/`_block_runs` (строки в абзац, маркеры списков снимаются с runs, inline-стили
+  `TextRun`: `**bold**`, `*italic*`, `***both***`, `<u>`, `<span style="color:#...">`, моно `` `code` ``;
+  цвета #000000/#121212 и белый без заливки не оборачиваются), ATX-заголовки (`#` * level; центрированные/
+  правые — `<hN align>` с `<br>` между строками), центрированные/правые абзацы — `<p align>` c `<br>`,
+  TOC-строки с отточиями — hard breaks `  \n`, списки `-`/`1.`/`2)`/буквенные `а)` (буквенные — исходным
+  маркером и hard break), простые таблицы — GFM pipe (`| --- | ---: |`, `<br>` в ячейках, `\|`), таблицы с
+  merge/fill — HTML `<table border=1>` (`colgroup` ширины из `col_edges`, `<thead>/<th>`, `rowspan`/
+  `colspan`, `align`, `style="background-color:#..."`, цветные runs/white на fill, `<br>`), изображения —
+  `![image N](data:image/png;base64,...)` (самодостаточный файл), между страницами
+  `<div class="md-page-break" style="page-break-after: always;"></div>`; экранирование Markdown-символов
+  (`\\` `` ` `` `*` `_` `[]` `<>` `~`, `|` в таблицах) и line-start (`#`, `-`, `1.`); пустой документ → пустой
+  файл; `render/__init__.py` экспортирует `render_markdown`.
 - `image_input.py` (v0.1.29) — изображения PNG/JPEG/WebP/BMP/TIFF/GIF: `image_as_pdf` даёт временный PDF
   (A4 long side, прозрачность на белом) для OCR/LibreOffice; `image_to_document` — native-документ со
   страницей A4 и `Block(kind="image")`; `is_image_file`/`is_supported_input_name`; ошибки `ImageInputError`
   → `PDFInputError`. `convert.parse`/`detect`/`convert_with_libreoffice`, CLI, API и jobs используют эти
   helpers; `auto` для изображения предпочитает marker/docling при наличии, иначе native.
-- `convert.py` — фасад + путь через LibreOffice: `unoconvert --input-filter` (если установлен), иначе прямой
+- `convert.py` — фасад + путь через LibreOffice: `SUPPORTED=("docx","pptx","xlsx","md")`, `RENDERERS`
+  включает `markdown`; `normalize_format()` принимает `md`/`markdown`/`mdown` → `md`; CLI/API/jobs используют
+  его и по умолчанию отдают `docx,pptx,xlsx,md`; `unoconvert --input-filter` (если установлен), иначе прямой
   `soffice --headless --infilter=... --convert-to ...` с временным профилем (`soffice_path()`: env
   `PDFTOALL_SOFFICE`, PATH или стандартные пути Windows; `--convert-to ext:filter` по-прежнему нельзя);
   `convert(progress=..., cancel=...)` сообщает стадии и проверяет отмену (`ConversionCancelled`).
@@ -1396,14 +1449,14 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `%LOCALAPPDATA%\PdfToAll`, Java-процесс Stirling остановлен. Каталоги `lo-extract` и `stirling` позже удалены
   для экономии места (при необходимости пересобрать/скачать заново).
 - OCR engine pack: v1.0.0 приложен к GitHub release v0.1.19, v1.0.1 — к v0.1.21, v1.0.2 — к v0.1.22,
-  v1.0.3 — к v0.1.25, v1.0.4 — к v0.1.26, v1.0.5 — к v0.1.27, v1.0.6 — к v0.1.28, v1.0.7 — к v0.1.29
-  (всем .sha256 тоже; v1.0.7: 1 812 059 243 Б, SHA-256 `8af3d30c…`, 36 422 записи, workflow `engine-pack.yml`
-  `51135242001`; внутри `VERSION=1.0.7`, `pdftoall.__version__="0.1.29"` и `image_input.py`).
-  На этой машине сейчас установлен v0.1.30 и **engine pack 1.0.7** (`%LOCALAPPDATA%\PdfToAll\engines\pack`,
-  `VERSION=1.0.7`; поставлен через `install_engine_pack` с локальным `file://` URL, zip удалён; свободно
-  ~4.8 ГБ на C:); процессы закрыты, порт 8765 свободен; убрать всё — `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`.
-  Старые временные артефакты (tauri-debug-target, cargo-check-target, exam_extract, pdf-engines и др.)
-  удалены для экономии места.
+  v1.0.3 — к v0.1.25, v1.0.4 — к v0.1.26, v1.0.5 — к v0.1.27, v1.0.6 — к v0.1.28, v1.0.7 — к v0.1.29,
+  v1.0.8 — к v0.1.31 (всем .sha256 тоже; v1.0.8: 1 812 066 411 Б, SHA-256 `258ebdb0…`, workflow
+  `engine-pack.yml` `51166797319`; внутри `VERSION=1.0.8`, `pdftoall.__version__="0.1.31"` и
+  `render/markdown.py`). На этой машине установлен v0.1.31 и **engine pack 1.0.8**
+  (`%LOCALAPPDATA%\PdfToAll\engines\pack`, `VERSION=1.0.8`; поставлен вручную из проверенного zip, т.к.
+  встроенная распаковка не прошла из-за нехватки места; временный zip удалён; свободно ~5.7 ГБ на C:);
+  процессы закрыты, порт 8765 свободен; убрать всё — `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`.
+  Старые временные артефакты и `_MEI*` удалены для экономии места.
 - DeskDive 0.4.1: `C:\Users\vkust\AppData\Local\DeskDive\bin\deskdive.exe` (добавлен в user PATH),
   `deskdive doctor --json` → `status=ok` (DISPLAY1 1920×1080 120 DPI), MCP-сервер `deskdive` прописан в
   `C:\Users\vkust\.config\opencode\opencode.json` (`mcp.servers.deskdive`, тип local) без изменения
@@ -1597,7 +1650,13 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     кнопку «Установить движки OCR» в карточке ошибки и тост при добавлении изображений без OCR; тесты
     обновлены (160 passed, 1 skipped); выпущен v0.1.30 (workflow `51149611080`), проверено без pack (ошибка
     + кнопка) и с локально установленным pack 1.0.7 (PNG auto → редактируемый DOCX/XLSX/PPTX без ошибок).
-32. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+32. **[сделано]** Markdown-вывод (23.12.2026, v0.1.31): `render/markdown.py` (заголовки, inline-форматирование,
+    списки, pipe/HTML-таблицы, data-URI изображения, page-breaks, экранирование), интеграция в
+    `SUPPORTED`/CLI/API/jobs (`md`/`markdown`, дефолты `docx,pptx,xlsx,md`), UI-чип `MD`, офлайн-предпросмотр
+    `markdown-preview.js`; `tests/test_markdown.py` (+4) и API-тест; **165 passed, 1 skipped**, `ruff`/`node
+    --check` чистые; выпущены v0.1.31 (workflow `51165264138`) и engine pack 1.0.8 (workflow `51166797319`);
+    установленная v0.1.31 + pack 1.0.8 проверена через CDP (PDF и OCR-изображение → MD-предпросмотр).
+33. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине; при желании — дальнейшее улучшение docling/marker на формах/сканах.
 
 ## Как передать мне работу обратно
