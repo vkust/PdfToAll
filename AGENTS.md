@@ -4,6 +4,19 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 22.12.2026 (день, v0.1.25): предпросмотр XLSX в оболочке приведён к реальному файлу —
+OCR-страницы листа «Документ» собираются теми же абзацами/списками, что flow-DOCX
+(`_prepare_flow_blocks`), а смешанные inline-стили (`Председатель:` жирный курсив + обычный текст)
+пишутся как rich-text `inlineStr` (`CellRichText`) и рисуются в `xlsx-preview.js` по `<is><r>`.
+`_doc_rich_blocks` склеивает одинаковые соседние runs и убирает whitespace-only runs: Excel 16
+переставал открывать книгу из-за одиночного `<t> </t>` (openpyxl писал валидный XML без
+`xml:space`); после нормализации Excel COM открывает и печатает `Protokol_BD.xlsx` в 5 страниц.
+Новый тест `test_xlsx_print_sheet_groups_ocr_runs_and_avoids_excel_breaking_rich_text`;
+всего **140 passed, 1 skipped**, `ruff`/`node --check` чистые. Выпущен релиз v0.1.25 (workflow
+`50991480901`), engine pack обновлён до **1.0.3** (workflow `50992825710`, asset 1.81 ГБ:
+`VERSION=1.0.3`, внутри `pdftoall 0.1.25` с новыми `_doc_rich_blocks`/`_prepare_flow_blocks`).
+Локально установлен NSIS 0.1.25; установленная оболочка проверена через CDP на `document_1.pdf`
+(DOCX flow + XLSX «Документ»), sidecar поднимается/останавливается, порт освобождается.
 Обновлено 20.12.2026 (вечер, редактируемый DOCX): по замечанию о неудобстве текстовых блоков
 API/desktop по умолчанию отдают `docx_mode=flow` (обычные абзацы/списки/таблицы без VML-полей;
 точная вёрстка — явный `layout`/`--docx-mode layout`); в UI добавлен переключатель DOCX-режима.
@@ -99,16 +112,14 @@ Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-side
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.24`; релиз v0.1.24 опубликован с `.deb` (63 383 680 Б), `.rpm` (63 474 953 Б),
-`.tar.gz` (62 195 764 Б), windows `.zip` (46 922 784 Б), `PdfToAll_0.1.24_x64-setup.exe` (48 594 097 Б),
-`PdfToAll_0.1.24_x64_en-US.msi` (49 831 936 Б) и `SHA256SUMS.txt`. Предыдущий релиз v0.1.23
-(`.deb` 63 381 996 Б, `.rpm` 63 475 072 Б, `.tar.gz` 62 189 259 Б, windows zip 46 923 695 Б, NSIS 48 576 697 Б,
-MSI 49 811 456 Б) остаётся в истории. Релиз v0.1.22 (`.deb` 63 381 508 Б, `.rpm` 63 474 652 Б, `.tar.gz` 62 185 263 Б,
-windows zip 46 922 106 Б, NSIS 48 584 247 Б, MSI 49 815 552 Б) содержит **OCR engine pack 1.0.2**
-(`pdftoall-engines-1.0.2-windows-x64.zip`, 1 811 986 529 Б, SHA-256
-`254c78a685c934cb54d38d5ab3c89dea7e699816b2592b9bd8c4fa08220e1e44`, собран GitHub Actions workflow
-`engine-pack.yml`). Релиз v0.1.21 — с engine pack 1.0.1; релизы v0.1.0–v0.1.20 остаются в истории. Engine pack
-v1.0.0 остаётся на релизе v0.1.19 для старых версий.
+Текущая версия `0.1.25`; релиз v0.1.25 опубликован с `.deb` (63 576 696 Б), `.rpm` (63 673 000 Б),
+`.tar.gz` (62 376 172 Б), windows `.zip` (47 121 082 Б), `PdfToAll_0.1.25_x64-setup.exe` (48 793 652 Б),
+`PdfToAll_0.1.25_x64_en-US.msi` (50 032 640 Б), `SHA256SUMS.txt` и **OCR engine pack 1.0.3**
+(`pdftoall-engines-1.0.3-windows-x64.zip`, 1 812 035 743 Б, SHA-256
+`2d8e42089016f69f89af55dba868657040f046bbb12b3cb6b75fd8a4ed2934fe`, собран workflow `engine-pack.yml`);
+в паке version 1.0.3 и код `pdftoall 0.1.25`. Предыдущие релизы v0.1.24 (`.deb` 63 383 680 Б, `.rpm` 63 474 953 Б,
+`.tar.gz` 62 195 764 Б, windows zip 46 922 784 Б, NSIS 48 594 097 Б, MSI 49 831 936 Б), v0.1.23, v0.1.22
+(с engine pack 1.0.2) и более старые остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -209,7 +220,7 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   («Документ»), масштабирует таблицу под панель; при ошибке парсера — fallback на простой SheetJS.
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
-  `ENGINE_PACK_VERSION=1.0.2`, `ENGINE_PACK_URL` → `v0.1.22/pdftoall-engines-1.0.2-windows-x64.zip`.
+  `ENGINE_PACK_VERSION=1.0.3`, `ENGINE_PACK_URL` → `v0.1.25/pdftoall-engines-1.0.3-windows-x64.zip` (актуально для 0.1.25; 1.0.2 остался на v0.1.22).
 - `convert.py` — фасад + путь через LibreOffice: `unoconvert --input-filter` (если установлен), иначе прямой
   `soffice --headless --infilter=... --convert-to ...` с временным профилем (`soffice_path()`: env
   `PDFTOALL_SOFFICE`, PATH или стандартные пути Windows; `--convert-to ext:filter` по-прежнему нельзя);
@@ -447,6 +458,20 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `version.py --check --tag 0.1.24` прошёл; в Rust проверка занятого порта заменена на `/health`-идентификацию
   `api_is_pdftoall`, автовыбор свободного порта 8766–8799 и `api_port` для фронтенда; локальная установка
   v0.1.24 и сценарий с чужим процессом на 8765 на этой машине ещё не перепроверялись.
+- **v0.1.25 (проверено 22.12.2026):** release workflow `50991480901` success; ассеты `.deb` 63 576 696 Б,
+  `.rpm` 63 673 000 Б, `.tar.gz` 62 376 172 Б, windows zip 47 121 082 Б, NSIS 48 793 652 Б (SHA-256
+  `4def044b…`), MSI 50 032 640 Б, `SHA256SUMS.txt` 579 Б. Engine pack 1.0.3 (`engine-pack.yml`
+  `50992825710` success за 6m38s): ZIP 1 812 035 743 Б, SHA-256 `2d8e4208…`, 36 420 записей;
+  HTTP Range `206` и содержимое по central directory: `VERSION=1.0.3`, `__init__.py` → `0.1.25`,
+  `render/xlsx.py` содержит `_doc_rich_blocks` и `_prepare_flow_blocks`. Лист «Документ» для OCR теперь
+  использует flow-абзацы и rich-text inline-стили; Excel COM открывает и печатает `Protokol_BD.xlsx`
+  (5 стр.). Локально установлен `PdfToAll_0.1.25_x64-setup.exe` (SHA-256 совпал с `SHA256SUMS.txt`);
+  установленная оболочка через CDP `/health` 0.1.25 (native sidecar), `document_1.pdf` → DOCX 2 секции/2 таблицы,
+  XLSX вкладки «Документ», `P1_T1`, `P2_T2`, `Index`, предпросмотр листа «Документ» совпадает с файлом;
+  закрытие окна освободило порт 8765. В реальной debug-оболочке также проверены `Protokol_BD.pdf`
+  (DOCX flow 5 секций/5 таблиц, XLSX «Документ» — абзацы/жирный курсив, таблицы `P2_T1`…`P5_T5`) и
+  `document_1.pdf`; `pytest` 140 passed / 1 skipped, `ruff`/`node --check` чистые. Pack 1.0.3 локально
+  не скачивался (только Range-проверка ассета).
 - **DOCX в Microsoft Word 16 (проверено 20.12.2026):** `samples/quarterly-review.pdf` и `quarterly-review.docx`
   открыты в Яндекс PDF-просмотрщике и Word (скилл `agent-desktop`, светлый режим просмотра); pdfium-рендер
   при ширине 990 px сравнивался со снимками Word. Исправлены три Word-расхождения: `tblpX` теперь
@@ -930,7 +955,7 @@ API marker, проверенное в версии 2.2.1:
   `HF_HOME=pack\models\huggingface`, `EASYOCR_MODULE_PATH=pack\models\easyocr`, `HF_HUB_OFFLINE=1`,
   `TRANSFORMERS_OFFLINE=1`; marker/docling работают офлайн. Rust install: `curl.exe` + `tar.exe` (встроены в
   Windows 10/11), staging `.installing`, атомарная замена `pack`, `restart_backend`; `ENGINE_PACK_URL` —
-  константа на asset v0.1.22 (версия 1.0.2; переопределяется `PDFTOALL_ENGINE_PACK_URL`). Без пакета установщик остаётся
+  константа на asset v0.1.25 (версия 1.0.3; переопределяется `PDFTOALL_ENGINE_PACK_URL`). Без пакета установщик остаётся
   ~48 МБ; при `native` на скане DOCX будет из картинок, при `auto` — ошибка `no OCR engine is installed`; после
   установки пакета `auto` выбирает docling/marker. **NSIS uninstaller** с v0.1.20 вызывает
   `NSIS_HOOK_PREUNINSTALL` (`desktop/src-tauri/installer-hooks.nsh`) и делает `RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`;
@@ -1224,12 +1249,12 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `PdfToAll_0.1.15_x64_en-US.msi`, распакованный `pdftoall-msi-extract`; после проверки NSIS удалён из
   `%LOCALAPPDATA%\PdfToAll`, Java-процесс Stirling остановлен. Каталоги `lo-extract` и `stirling` позже удалены
   для экономии места (при необходимости пересобрать/скачать заново).
-- OCR engine pack: v1.0.0 приложен к GitHub release v0.1.19, v1.0.1 — к v0.1.21, v1.0.2 — к v0.1.22
-  (всем .sha256 тоже; финальный v1.0.2: 1 811 986 529 Б, SHA-256 `254c78a6…`, собран workflow
-  `engine-pack.yml`); локальные `engine-pack-work*`/`engine-pack-out*` удалены. На этой машине сейчас
-  установлен v0.1.23 (`%LOCALAPPDATA%\PdfToAll`, без engine pack, процессы закрыты); убрать —
-  `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`. Локальный ZIP pack 1.0.2 из dev venv (старый, 1.26 ГБ)
-  и временные дистрибутивы/логи тестов удалены для экономии места.
+- OCR engine pack: v1.0.0 приложен к GitHub release v0.1.19, v1.0.1 — к v0.1.21, v1.0.2 — к v0.1.22,
+  v1.0.3 — к v0.1.25 (всем .sha256 тоже; v1.0.3: 1 812 035 743 Б, SHA-256 `2d8e4208…`, 36 420 записей,
+  собран workflow `engine-pack.yml`; внутри `VERSION=1.0.3`, `pdftoall.__version__="0.1.25"`).
+  На этой машине сейчас установлен v0.1.25 (`%LOCALAPPDATA%\PdfToAll`, без engine pack — 1.81 ГБ локально
+  не скачивался; процессы закрыты); убрать — `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`.
+  Временные дистрибутивы/логи тестов и старые распаковки удалены для экономии места.
 - DeskDive 0.4.1: `C:\Users\vkust\AppData\Local\DeskDive\bin\deskdive.exe` (добавлен в user PATH),
   `deskdive doctor --json` → `status=ok` (DISPLAY1 1920×1080 120 DPI), MCP-сервер `deskdive` прописан в
   `C:\Users\vkust\.config\opencode\opencode.json` (`mcp.servers.deskdive`, тип local) без изменения

@@ -346,6 +346,23 @@ Word без текстовых полей и сохраняет оформлен
 - Тест `test_flow_mode_merges_ocr_lines_into_editable_paragraphs_and_table_cells` проверяет отсутствие
   `txbxContent`, склейку абзаца/списка, объединение ячеек и перенос строки в ячейке.
 
+### Предпросмотр XLSX «Документ» и inline-стили (22.12.2026)
+
+- Лист «Документ» для OCR-страниц использует те же абзацы/списки, что flow-DOCX
+  (`_prepare_flow_blocks`): каждая OCR-строка абзаца выводится отдельным рядом (объединённые
+  ячейки), а не отдельными разбросанными фрагментами; выравнивание/отступы/`justify` как в
+  редактируемом DOCX.
+- Смешанные inline-стили (`Председатель:` жирный курсив + обычный текст) пишутся в XLSX как
+  rich-text `inlineStr` (`openpyxl` `CellRichText`/`TextBlock`), `xlsx-preview.js` разбирает
+  `<is><r>` и рисует спаны с шрифтом/кеглем/жирностью/курсивом/цветом.
+- `_doc_rich_blocks` склеивает соседние одинаково оформленные runs и вливает whitespace-only
+  runs в соседний: Excel 16 отказывался открывать книгу с одиночным `<t> </t>` в rich-text
+  (openpyxl писал валидный XML без `xml:space`); после нормализации файл открывается Excel COM
+  и печатается в PDF (5 страниц для `Protokol_BD`).
+- Проверено реальной debug-оболочкой через CDP: `Protokol_BD` (DOCX flow и XLSX «Документ»),
+  `document_1` (native flow и печатный лист «Документ»); регрессия —
+  `test_xlsx_print_sheet_groups_ocr_runs_and_avoids_excel_breaking_rich_text`.
+
 ## Ограничения
 
 - Сканы без текстового слоя: движки docling/marker не отдают имя шрифта/кегль, поэтому шрифт
