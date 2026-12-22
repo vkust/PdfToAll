@@ -12,7 +12,7 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.29 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
+**Status:** v0.1.30 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
 flow mode (`--docx-mode flow`) groups OCR lines into logical paragraphs, lists and tables. Inputs now include
 images (PNG, JPEG, WebP, BMP, TIFF, GIF): each image becomes an A4 page (landscape/portrait by orientation);
 native embeds the original picture in DOCX/PPTX/XLSX “Документ”, while marker/docling OCR its text when the
@@ -61,18 +61,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.29_amd64.deb
+sudo dpkg -i pdftoall_0.1.30_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.29-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.30-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.29-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.30-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.29-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.29_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.29_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
+Windows: unzip `pdftoall-0.1.30-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.30_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.30_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
 started by the app when port 8765 is free; an external API (`pdftoall serve --port 8765` or
 `uvicorn pdftoall.api:app --port 8765`) is also supported.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
@@ -93,8 +93,10 @@ docling/marker are installed separately and are not part of the package.
 **Image inputs:** PNG, JPEG, WebP, BMP, TIFF (including multipage) and GIF. Native keeps the original
 PNG/JPEG bytes and embeds the picture in DOCX (layout/flow) and PPTX centred on an A4 page (landscape for wide
 images, portrait for tall ones), as well as in XLSX “Документ”; EXIF rotation is applied. With `engine=auto`
-and an installed engine pack the image is OCR'd by marker/docling (text becomes editable); without OCR engines
-auto falls back to native automatically. For OCR/LibreOffice the image is temporarily wrapped in a PDF.
+the image is OCR'd by marker/docling and the text becomes editable (this needs the engine pack installed;
+without OCR engines auto returns a clear error prompting to install them instead of silently embedding a
+picture). Explicit `native` embeds the picture without OCR. For OCR/LibreOffice the image is temporarily
+wrapped in a PDF.
 
 Raster images are extracted by native and docling (marker gets them attached from the digital PDF), and
 native also renders clusters of vector graphics (charts, diagrams) to PNG; vector rules/fills are rendered
@@ -175,8 +177,9 @@ The lightweight installer (~48 MB) bundles only `native`; for scans/OCR the side
 button (`docling` + `marker` + models, ~1.2 GB, one-time internet download): the pack is extracted to
 `%LOCALAPPDATA%\PdfToAll\engines\pack`, the API restarts with the pack's embedded Python and works offline afterwards.
 A "Remove OCR engines" button frees ~2 GB and switches the API back to `native`; the NSIS uninstaller also removes
-`engines`. `auto` is the default, unavailable engines are disabled, and selecting `native` on a scan warns that pages
-will become images without OCR; `auto` on images uses OCR when the engine pack is installed and falls back to native otherwise.
+`engines`. `auto` is the default: for scans and images it OCRs the text via marker/docling (requires the
+engine pack) and otherwise shows a clear error with an install button; explicit `native` embeds scans/images
+as pictures without OCR.
 
 ```bash
 cd desktop

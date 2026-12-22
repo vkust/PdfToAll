@@ -135,16 +135,21 @@ def test_convert_image_native_renders_docx_pptx_xlsx(tmp_path):
     assert "800x500" in str(index.cell(2, 4).value)
 
 
-def test_image_auto_uses_ocr_when_available_and_falls_back_to_native(tmp_path, monkeypatch):
+def test_image_auto_requires_ocr_and_uses_available_engine(tmp_path, monkeypatch):
+    from pdftoall.engines import EngineError
+
     png = _make_png(tmp_path / "photo.png")
     convert_mod = __import__("pdftoall.convert", fromlist=["x"])
 
     monkeypatch.setattr(
         convert_mod, "available_engines", lambda: {"native": True, "docling": False, "marker": False}
     )
-    fallback = parse(str(png), engine="auto")
-    assert fallback.engine == "native"
-    assert fallback.pages[0].blocks[0].kind == "image"
+    with pytest.raises(EngineError, match="no OCR engine is installed"):
+        parse(str(png), engine="auto")
+    # Explicit native still embeds the picture without OCR.
+    native_doc = parse(str(png), engine="native")
+    assert native_doc.engine == "native"
+    assert native_doc.pages[0].blocks[0].kind == "image"
 
     captured: dict[str, str] = {}
 

@@ -80,12 +80,8 @@ def resolve_engine(name: str, src: str) -> str:
         if available.get(candidate):
             return candidate
     if scanned:
-        from .image_input import is_image_file
-
-        if is_image_file(src):
-            return "native"
         raise EngineError(
-            "scanned PDF detected, but no OCR engine is installed; "
+            "scanned PDF or image detected, but no OCR engine is installed; "
             "install pdftoall[docling] or pdftoall[marker]"
         )
     return "native"

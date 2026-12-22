@@ -16,8 +16,8 @@ const MIME = {
   zip: 'application/zip',
 };
 const ENGINE_HINTS = {
-  native: 'native работает без OCR: цифровой текст — редактируемые абзацы и таблицы; скан/изображение станет картинкой.',
-  auto: 'auto запускает detect(): цифровой PDF → native, скан/изображение → docling/marker (нужен engine pack; изображения без OCR — native с картинкой).',
+  native: 'native работает без OCR: цифровой текст — редактируемые абзацы и таблицы; скан/изображение вставляется картинкой.',
+  auto: 'auto запускает detect(): цифровой PDF → native, скан/изображение → docling/marker (нужен engine pack, чтобы получить редактируемый текст).',
   docling: 'docling нужен для колонок, сложных таблиц и OCR; входит в engine pack.',
   marker: 'marker — максимальная точность на сканах; входит в engine pack.',
 };
@@ -119,7 +119,7 @@ function updateEngineHint() {
   if ((engine === 'docling' || engine === 'marker') && !state.engines?.[engine]) {
     hint += ' Сейчас движок недоступен — установите engine pack.';
   } else if (engine === 'auto' && !state.engines?.docling && !state.engines?.marker) {
-    hint += ' Сейчас доступен только native: изображения вставятся картинками, для OCR сканов нужен engine pack.';
+    hint += ' Сейчас доступен только native: сканы и изображения не распознаются — установите движки OCR или выберите native (вставит картинкой).';
   }
   $('engine-hint').textContent = hint;
 }
@@ -162,7 +162,7 @@ function updateEnginePackStatus(status) {
     button.hidden = false;
     button.disabled = state.enginePackInstalling;
   } else {
-    statusEl.textContent = 'Сейчас доступен только native (без OCR). Сканы без текстового слоя превратятся в картинки.';
+    statusEl.textContent = 'Сейчас доступен только native (без OCR). Сканы и изображения будут вставлены картинками; для редактируемого текста установите движки OCR.';
     button.hidden = false;
     button.disabled = state.enginePackInstalling;
     button.textContent = 'Установить движки OCR (docling + marker)';
@@ -426,6 +426,7 @@ function addFiles(fileList) {
     toast('Нужны PDF или изображения (PNG, JPG, WebP, BMP, TIFF, GIF) — другие форматы не поддерживаются', 'warn');
     return;
   }
+  const hasImage = incoming.some(isImageFile);
   for (const file of incoming) {
     state.items.push({
       id: `f${++state.idSeq}`,
@@ -447,6 +448,15 @@ function addFiles(fileList) {
   if (!state.selectedId) state.selectedId = state.items[0].id;
   renderAll();
   toast(`Добавлено файлов: ${incoming.length}`, 'ok');
+  if (
+    hasImage
+    && $('engine-select').value === 'auto'
+    && state.apiOnline
+    && !state.engines?.docling
+    && !state.engines?.marker
+  ) {
+    toast('Для редактируемого текста из изображений установите движки OCR (кнопка в панели слева). Без них auto не распознаёт изображения; native вставит их картинкой.', 'warn');
+  }
 }
 
 async function removeItem(item) {
@@ -493,6 +503,17 @@ function statusText(item) {
     case 'cancelled': return 'Отменено';
     default: return item.status;
   }
+}
+
+function humanizeJobError(message) {
+  const text = String(message || '');
+  if (/image OCR needs an OCR engine/i.test(text)) {
+    return 'Для редактируемого текста из изображения нужен OCR-движок. Установите движки OCR в панели слева — изображение распознаётся в редактируемый текст. Либо выберите движок native, тогда изображение будет вставлено картинкой.';
+  }
+  if (/no OCR engine is installed/i.test(text)) {
+    return 'Для этого файла нужен OCR-движок. Установите движки OCR в панели слева (кнопка «Установить движки OCR») или выберите native — страницы будут вставлены картинками.';
+  }
+  return text;
 }
 
 function createQueueCard(item) {
@@ -808,7 +829,7 @@ async function startItem(item, formats, engine, docxMode) {
   } catch (error) {
     item.status = 'failed';
     item.stage = 'Ошибка';
-    item.error = error?.message || String(error);
+    item.error = humanizeJobError(error?.message || String(error));
   }
   updateQueueCard(item);
   renderToolbarAndSelection(item);
@@ -874,7 +895,7 @@ async function pollJobs() {
       } else if (job.status === 'failed') {
         item.status = 'failed';
         item.stage = 'Ошибка';
-        item.error = job.error || 'Ошибка конвертации';
+        item.error = humanizeJobError(job.error || 'Ошибка конвертации');
         item.jobId = null;
         await deleteJobOnServer(jobId);
       } else if (job.status === 'cancelled') {
@@ -972,7 +993,8 @@ function placeholderForStatus(item) {
   } else if (item.status === 'failed') {
     wrap.appendChild(el('div', 'placeholder-icon error', '!'));
     wrap.appendChild(el('strong', '', 'Не удалось сконвертировать'));
-    wrap.appendChild(el('p', '', item.error || 'Неизвестная ошибка'));
+    const errorText = item.error || 'Неизвестная ошибка';
+    wrap.appendChild(el('p', '', errorText));
     const retry = el('button', 'btn btn-ghost', 'Повторить');
     retry.type = 'button';
     retry.addEventListener('click', () => {
@@ -980,6 +1002,14 @@ function placeholderForStatus(item) {
       startAll();
     });
     wrap.appendChild(retry);
+    if (/OCR-движ/i.test(errorText) && !state.engines?.docling && !state.engines?.marker) {
+      const install = el('button', 'btn btn-primary', 'Установить движки OCR');
+      install.type = 'button';
+      install.addEventListener('click', () => {
+        onEnginePackClick();
+      });
+      wrap.appendChild(install);
+    }
   } else if (item.status === 'cancelled') {
     wrap.appendChild(el('div', 'placeholder-icon warn', '×'));
     wrap.appendChild(el('strong', '', 'Конвертация отменена'));

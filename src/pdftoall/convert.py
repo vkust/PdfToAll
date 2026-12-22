@@ -107,14 +107,15 @@ def parse(src: str, engine: str = "native") -> Document:
                 return clean_document(image_to_document(src))
             if engine == "auto":
                 available = available_engines()
-                preferred = (
-                    "marker"
-                    if available.get("marker")
-                    else ("docling" if available.get("docling") else "native")
-                )
-                if preferred == "native":
-                    return clean_document(image_to_document(src))
-                engine = preferred
+                if available.get("marker"):
+                    engine = "marker"
+                elif available.get("docling"):
+                    engine = "docling"
+                else:
+                    raise EngineError(
+                        "image OCR needs an OCR engine, but no OCR engine is installed; "
+                        "install the OCR engine pack (or choose native to embed the image as a picture)"
+                    )
             with image_as_pdf(src) as pdf_path:
                 doc = get_engine(engine).parse(pdf_path)
             doc.source = src
