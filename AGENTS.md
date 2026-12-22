@@ -4,6 +4,20 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 22.12.2026 (вечер, v0.1.28): строки одного PDF-блока в PPTX больше не разложены по отдельным
+текстовым полям. `render/pptx.py`: один textbox на абзац/заголовок; проза/списки с одинаковым отступом
+продолжений — один `<a:p>` с мягкими переносами `<a:br/>`, `a:lnSpc spcPts` по медианному межстрочному
+интервалу PDF, `marL`/`indent` для красной строки/висячего выступа и `justify`/`left`; при разных x0
+продолжений (центрованные блоки, часть TOC) — несколько `<a:p>` в том же одном textbox (строки не
+переформатируются, наложений нет). На арктическом PDF 1413 строк → **460 textbox'ов** (было 1487
+`.pp-text` в предпросмотре), 76 слайдов, 483 shape. Попутно исправлен `pptx-preview.js` для многострочных
+блоков: `font-size` абзаца берётся по самому крупному run (иначе 18pt strut раздувал межстрочный интервал
+и блоки налезали друг на друга) и читаются `pPr@marL`/`indent`. Новый тест
+`test_pptx_groups_multiline_blocks_into_one_textbox`, всего **150 passed, 1 skipped**, `ruff`/`node --check`
+чистые. Проверено PowerPoint 16 COM (76 стр., без наложений; `quarterly-review` 4 стр.) и установленной
+v0.1.28 через CDP (76 визуальных слайдов/460 блоков/3 таблицы/20 картинок/0 ошибок). Выпущен релиз v0.1.28
+(workflow `51110919517`, NSIS установлен локально) и engine pack **1.0.6** (workflow `51112826262`,
+1 812 054 435 Б, SHA-256 `4d5a56ee…`, внутри `pdftoall 0.1.28` с новым `pptx.py`), URL Range 206.
 Обновлено 22.12.2026 (вечер, v0.1.27): PPTX-рендерер и визуальный предпросмотр PPTX в оболочке.
 `render/pptx.py`: таблицы сохраняют объединения (`cell.merge`, `gridSpan`/`rowSpan`), явные границы
 `a:lnL/R/T/B` и стиль `No Style, No Grid` при `border_color`, многострочный текст через `<a:br/>` и
@@ -151,14 +165,14 @@ Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-side
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.27`; релиз v0.1.27 опубликован с `.deb` (63 590 600 Б), `.rpm` (63 689 507 Б),
-`.tar.gz` (62 393 051 Б), windows `.zip` (47 136 409 Б), `PdfToAll_0.1.27_x64-setup.exe` (48 816 430 Б,
-SHA-256 `c85984ab…`), `PdfToAll_0.1.27_x64_en-US.msi` (50 057 216 Б), `SHA256SUMS.txt` (579 Б) и
-**OCR engine pack 1.0.5** (`pdftoall-engines-1.0.5-windows-x64.zip`, 1 812 053 800 Б, SHA-256
-`81d55af3113298878352ce8ebbaefa45a0a75f478d6529f89b1e87d932d45765`, 36 421 запись, собран workflow
-`engine-pack.yml`); в паке version 1.0.5 и код `pdftoall 0.1.27`. Предыдущий релиз v0.1.26 (`.deb`
-63 590 420 Б, `.rpm` 63 684 197 Б, `.tar.gz` 62 388 761 Б, windows zip 47 132 298 Б, NSIS 48 806 531 Б,
-MSI 50 044 928 Б, engine pack 1.0.4) и более старые релизы остаются в истории.
+Текущая версия `0.1.28`; релиз v0.1.28 опубликован с `.deb` (63 592 326 Б), `.rpm` (63 690 804 Б),
+`.tar.gz` (62 397 546 Б), windows `.zip` (47 138 204 Б), `PdfToAll_0.1.28_x64-setup.exe` (48 815 914 Б,
+SHA-256 `a3f35547…`), `PdfToAll_0.1.28_x64_en-US.msi` (50 057 216 Б), `SHA256SUMS.txt` (579 Б) и
+**OCR engine pack 1.0.6** (`pdftoall-engines-1.0.6-windows-x64.zip`, 1 812 054 435 Б, SHA-256
+`4d5a56ee08ff14ac9c467f282f01903cd4c51ebe803f3ae4a07b59d420708dcd`, 36 421 запись, собран workflow
+`engine-pack.yml`); в паке version 1.0.6 и код `pdftoall 0.1.28`. Предыдущий релиз v0.1.27 (`.deb`
+63 590 600 Б, `.rpm` 63 689 507 Б, `.tar.gz` 62 393 051 Б, windows zip 47 136 409 Б, NSIS 48 816 430 Б,
+MSI 50 057 216 Б, engine pack 1.0.5) и более старые релизы остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -1324,10 +1338,11 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `%LOCALAPPDATA%\PdfToAll`, Java-процесс Stirling остановлен. Каталоги `lo-extract` и `stirling` позже удалены
   для экономии места (при необходимости пересобрать/скачать заново).
 - OCR engine pack: v1.0.0 приложен к GitHub release v0.1.19, v1.0.1 — к v0.1.21, v1.0.2 — к v0.1.22,
-  v1.0.3 — к v0.1.25, v1.0.4 — к v0.1.26, v1.0.5 — к v0.1.27 (всем .sha256 тоже; v1.0.5: 1 812 053 800 Б,
-  SHA-256 `81d55af3…`, 36 421 запись, workflow `engine-pack.yml` `51096489776`; внутри `VERSION=1.0.5`,
-  `pdftoall.__version__="0.1.27"`, `render/pptx.py` с объединениями/`cell.margin_*`/`vert270`).
-  На этой машине сейчас установлен v0.1.27 (`%LOCALAPPDATA%\PdfToAll`, без engine pack — 1.81 ГБ локально
+  v1.0.3 — к v0.1.25, v1.0.4 — к v0.1.26, v1.0.5 — к v0.1.27, v1.0.6 — к v0.1.28 (всем .sha256 тоже;
+  v1.0.6: 1 812 054 435 Б, SHA-256 `4d5a56ee…`, 36 421 запись, workflow `engine-pack.yml` `51112826262`;
+  внутри `VERSION=1.0.6`, `pdftoall.__version__="0.1.28"`, `render/pptx.py` с группировкой строк в один
+  textbox).
+  На этой машине сейчас установлен v0.1.28 (`%LOCALAPPDATA%\PdfToAll`, без engine pack — 1.81 ГБ локально
   не скачивался; процессы закрыты); убрать — `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`.
   Временные дистрибутивы/логи тестов и старые распаковки удалены для экономии места.
 - DeskDive 0.4.1: `C:\Users\vkust\AppData\Local\DeskDive\bin\deskdive.exe` (добавлен в user PATH),
@@ -1507,6 +1522,8 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     textbox), `pptx-preview.js` — фикс strut `font-size` абзаца и поддержка `marL`/`indent`; новый тест
     `test_pptx_groups_multiline_blocks_into_one_textbox`; **150 passed, 1 skipped**, `ruff`/`node --check`
     чистые; PowerPoint COM экспортирует 76 стр. без наложений, в debug-оболочке 76 слайдов/460 textbox'ов.
+    Релиз v0.1.28 опубликован (workflow `51110919517`), engine pack 1.0.6 — workflow `51112826262`;
+    установленная v0.1.28 через CDP: 76 визуальных слайдов/460 блоков/3 таблицы/20 картинок/0 ошибок.
 30. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине; при желании — дальнейшее улучшение docling/marker на формах/сканах.
 
