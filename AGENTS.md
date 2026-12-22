@@ -4,6 +4,25 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 22.12.2026 (вечер, v0.1.26): проверен реальный 76-страничный цифровой учебник
+`Условия полетов в арктике 2022 год.pdf` (A5, 66 374 символа, Acrobat PDFMaker) и улучшено
+определение форматирования native-конвейера. Белые фоновые `rect` (PDFMaker) больше не считаются
+таблицами/векторной графикой: вместо 11 «таблиц» и ложной PNG на стр. 5 — 3 реальные таблицы
+(`P28_T1` 9×2, `P29_T2` 9×2, `P51_T3` 14×13) и 11 реальных изображений; XLSX больше не падает на
+`MergedCell.value` (перекрывающиеся спаны). `_lines_from_chars` не разрывает обоснованные строки с
+пробельными глифами; абзацы склеиваются с красной строкой/`justify`, заголовки получают уровни
+(главы/`2.1`/`4.4.1`/`Контрольные вопросы`, стили Heading 1–3 в flow), буквенные списки `а)–г)`
+сохраняются, нумерованные списки перезапускают нумерацию (`w:startOverride`), оглавление с отточиями
+группируется по записям с `<w:br/>`, повёрнутые заголовки таблиц восстанавливаются из `cell.runs`
+(`TableCell.rotation=90`, `w:textDirection btLr`, XLSX `textRotation=90`, вертикальный текст в
+`layout-preview.js`/`xlsx-preview.js`), `newton` → `Times New Roman`, мягкие переносы без лишнего
+пробела, номера страниц/`ГЛАВА N`/`Таблица N`/год на обложке не теряются, native-flow низ страницы
+18 pt (79 стр. flow, layout ровно 76). Новый `tests/test_formatting_detection.py` (6 тестов), всего
+**146 passed, 1 skipped**, `ruff`/`node --check` чистые. Выпущен релиз v0.1.26 (workflow
+`51047929591`) и engine pack **1.0.4** (workflow `51049787894`, 1 812 043 359 Б, SHA-256
+`3edf0360…`, внутри `pdftoall 0.1.26` с новым `ingest.py`). NSIS 0.1.26 установлен локально;
+установленная оболочка через CDP на этом PDF показала 76 секций/3 таблицы DOCX и 5 листов XLSX без
+ошибок, порт освобождён после закрытия.
 Обновлено 22.12.2026 (день, v0.1.25): предпросмотр XLSX в оболочке приведён к реальному файлу —
 OCR-страницы листа «Документ» собираются теми же абзацами/списками, что flow-DOCX
 (`_prepare_flow_blocks`), а смешанные inline-стили (`Председатель:` жирный курсив + обычный текст)
@@ -112,14 +131,14 @@ Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-side
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.25`; релиз v0.1.25 опубликован с `.deb` (63 576 696 Б), `.rpm` (63 673 000 Б),
-`.tar.gz` (62 376 172 Б), windows `.zip` (47 121 082 Б), `PdfToAll_0.1.25_x64-setup.exe` (48 793 652 Б),
-`PdfToAll_0.1.25_x64_en-US.msi` (50 032 640 Б), `SHA256SUMS.txt` и **OCR engine pack 1.0.3**
-(`pdftoall-engines-1.0.3-windows-x64.zip`, 1 812 035 743 Б, SHA-256
-`2d8e42089016f69f89af55dba868657040f046bbb12b3cb6b75fd8a4ed2934fe`, собран workflow `engine-pack.yml`);
-в паке version 1.0.3 и код `pdftoall 0.1.25`. Предыдущие релизы v0.1.24 (`.deb` 63 383 680 Б, `.rpm` 63 474 953 Б,
-`.tar.gz` 62 195 764 Б, windows zip 46 922 784 Б, NSIS 48 594 097 Б, MSI 49 831 936 Б), v0.1.23, v0.1.22
-(с engine pack 1.0.2) и более старые остаются в истории.
+Текущая версия `0.1.26`; релиз v0.1.26 опубликован с `.deb` (63 590 420 Б), `.rpm` (63 684 197 Б),
+`.tar.gz` (62 388 761 Б), windows `.zip` (47 132 298 Б), `PdfToAll_0.1.26_x64-setup.exe` (48 806 531 Б),
+`PdfToAll_0.1.26_x64_en-US.msi` (50 044 928 Б), `SHA256SUMS.txt` и **OCR engine pack 1.0.4**
+(`pdftoall-engines-1.0.4-windows-x64.zip`, 1 812 043 359 Б, SHA-256
+`3edf0360a842d24698eec2f8be8339835597013266f2bf0570c297d7878efdb4`, собран workflow `engine-pack.yml`);
+в паке version 1.0.4 и код `pdftoall 0.1.26`. Предыдущий релиз v0.1.25 (`.deb` 63 576 696 Б, `.rpm` 63 673 000 Б,
+`.tar.gz` 62 376 172 Б, windows zip 47 121 082 Б, NSIS 48 793 652 Б, MSI 50 032 640 Б, engine pack 1.0.3),
+а также v0.1.24 (engine pack 1.0.2 на v0.1.22), v0.1.23 и более старые остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -220,7 +239,7 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   («Документ»), масштабирует таблицу под панель; при ошибке парсера — fallback на простой SheetJS.
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
-  `ENGINE_PACK_VERSION=1.0.3`, `ENGINE_PACK_URL` → `v0.1.25/pdftoall-engines-1.0.3-windows-x64.zip` (актуально для 0.1.25; 1.0.2 остался на v0.1.22).
+  `ENGINE_PACK_VERSION=1.0.4`, `ENGINE_PACK_URL` → `v0.1.26/pdftoall-engines-1.0.4-windows-x64.zip` (актуально для 0.1.26; 1.0.3 остался на v0.1.25).
 - `convert.py` — фасад + путь через LibreOffice: `unoconvert --input-filter` (если установлен), иначе прямой
   `soffice --headless --infilter=... --convert-to ...` с временным профилем (`soffice_path()`: env
   `PDFTOALL_SOFFICE`, PATH или стандартные пути Windows; `--convert-to ext:filter` по-прежнему нельзя);
@@ -458,6 +477,17 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `version.py --check --tag 0.1.24` прошёл; в Rust проверка занятого порта заменена на `/health`-идентификацию
   `api_is_pdftoall`, автовыбор свободного порта 8766–8799 и `api_port` для фронтенда; локальная установка
   v0.1.24 и сценарий с чужим процессом на 8765 на этой машине ещё не перепроверялись.
+- **v0.1.26 (проверено 22.12.2026):** release workflow `51047929591` success; ассеты `.deb` 63 590 420 Б,
+  `.rpm` 63 684 197 Б, `.tar.gz` 62 388 761 Б, windows zip 47 132 298 Б, NSIS 48 806 531 Б (SHA-256
+  `7b1bfa17…`), MSI 50 044 928 Б, `SHA256SUMS.txt` 579 Б; локальный SHA-256 NSIS совпал. Engine pack 1.0.4
+  (`engine-pack.yml` `51049787894` success за 5m20s): ZIP 1 812 043 359 Б, SHA-256 `3edf0360…`, 36 420
+  записей; HTTP Range `206`, внутри `VERSION=1.0.4`, `pdftoall.__version__="0.1.26"`, `ingest.py` содержит
+  `_find_tables_ignoring_white` и `TOC_ENTRY_END_RE`. Локально установлен `PdfToAll_0.1.26_x64-setup.exe`;
+  установленная оболочка через CDP на `Условия полетов в арктике 2022 год.pdf`: `/health` 0.1.26 (native
+  sidecar), DOCX flow — 76 секций/3 таблицы, XLSX — 5 листов (`Документ`, `P28_T1`, `P29_T2`, `P51_T3`,
+  `Index`), ошибок нет; закрытие окна освободило 8765. Проверено также: Word 16 COM экспорт flow 79 стр. /
+  layout 76 стр., Excel 16 COM открывает XLSX, headless Edge показывает вертикальные заголовки `P51_T3`;
+  `pytest` 146 passed / 1 skipped, `ruff`/`node --check` чистые. Pack 1.0.4 локально не скачивался.
 - **v0.1.25 (проверено 22.12.2026):** release workflow `50991480901` success; ассеты `.deb` 63 576 696 Б,
   `.rpm` 63 673 000 Б, `.tar.gz` 62 376 172 Б, windows zip 47 121 082 Б, NSIS 48 793 652 Б (SHA-256
   `4def044b…`), MSI 50 032 640 Б, `SHA256SUMS.txt` 579 Б. Engine pack 1.0.3 (`engine-pack.yml`
@@ -955,7 +985,7 @@ API marker, проверенное в версии 2.2.1:
   `HF_HOME=pack\models\huggingface`, `EASYOCR_MODULE_PATH=pack\models\easyocr`, `HF_HUB_OFFLINE=1`,
   `TRANSFORMERS_OFFLINE=1`; marker/docling работают офлайн. Rust install: `curl.exe` + `tar.exe` (встроены в
   Windows 10/11), staging `.installing`, атомарная замена `pack`, `restart_backend`; `ENGINE_PACK_URL` —
-  константа на asset v0.1.25 (версия 1.0.3; переопределяется `PDFTOALL_ENGINE_PACK_URL`). Без пакета установщик остаётся
+  константа на asset v0.1.26 (версия 1.0.4; переопределяется `PDFTOALL_ENGINE_PACK_URL`). Без пакета установщик остаётся
   ~48 МБ; при `native` на скане DOCX будет из картинок, при `auto` — ошибка `no OCR engine is installed`; после
   установки пакета `auto` выбирает docling/marker. **NSIS uninstaller** с v0.1.20 вызывает
   `NSIS_HOOK_PREUNINSTALL` (`desktop/src-tauri/installer-hooks.nsh`) и делает `RMDir /r "$LOCALAPPDATA\PdfToAll\engines"`;
@@ -1250,9 +1280,10 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `%LOCALAPPDATA%\PdfToAll`, Java-процесс Stirling остановлен. Каталоги `lo-extract` и `stirling` позже удалены
   для экономии места (при необходимости пересобрать/скачать заново).
 - OCR engine pack: v1.0.0 приложен к GitHub release v0.1.19, v1.0.1 — к v0.1.21, v1.0.2 — к v0.1.22,
-  v1.0.3 — к v0.1.25 (всем .sha256 тоже; v1.0.3: 1 812 035 743 Б, SHA-256 `2d8e4208…`, 36 420 записей,
-  собран workflow `engine-pack.yml`; внутри `VERSION=1.0.3`, `pdftoall.__version__="0.1.25"`).
-  На этой машине сейчас установлен v0.1.25 (`%LOCALAPPDATA%\PdfToAll`, без engine pack — 1.81 ГБ локально
+  v1.0.3 — к v0.1.25, v1.0.4 — к v0.1.26 (всем .sha256 тоже; v1.0.4: 1 812 043 359 Б, SHA-256
+  `3edf0360…`, 36 420 записей, workflow `engine-pack.yml`; внутри `VERSION=1.0.4`,
+  `pdftoall.__version__="0.1.26"`, `ingest.py` с `_find_tables_ignoring_white` и TOC-исправлениями).
+  На этой машине сейчас установлен v0.1.26 (`%LOCALAPPDATA%\PdfToAll`, без engine pack — 1.81 ГБ локально
   не скачивался; процессы закрыты); убрать — `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`.
   Временные дистрибутивы/логи тестов и старые распаковки удалены для экономии места.
 - DeskDive 0.4.1: `C:\Users\vkust\AppData\Local\DeskDive\bin\deskdive.exe` (добавлен в user PATH),
