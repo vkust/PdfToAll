@@ -143,6 +143,55 @@ def test_convert_cleans_temp_dirs_on_success_and_failure(sample_pdf, tmp_path):
     assert _temp_dirs() - before == set()
 
 
+def test_api_image_input_detect_convert_and_jobs():
+    from PIL import Image
+    from pptx import Presentation
+
+    buf = io.BytesIO()
+    Image.new("RGB", (320, 200), (240, 240, 240)).save(buf, "PNG")
+    data = buf.getvalue()
+
+    detected = client.post(
+        "/detect", files={"file": ("photo.png", io.BytesIO(data), "image/png")}
+    )
+    assert detected.status_code == 200, detected.text
+    assert detected.json()["scanned"] is True and detected.json()["pages"] == 1
+
+    converted = client.post(
+        "/convert",
+        files={"file": ("photo.png", io.BytesIO(data), "image/png")},
+        data={"formats": "pptx", "engine": "native"},
+    )
+    assert converted.status_code == 200, converted.text
+    assert "photo.pptx" in converted.headers.get("content-disposition", "")
+    assert len(Presentation(io.BytesIO(converted.content)).slides) == 1
+
+    created = client.post(
+        "/jobs",
+        files=[("files", ("photo.png", io.BytesIO(data), "image/png"))],
+        data={"formats": "docx", "engine": "native", "docx_mode": "layout"},
+    )
+    assert created.status_code == 202, created.text
+    job = created.json()
+    assert job["files"] == ["photo.png"]
+    done = _wait_job(job["id"])
+    assert done["status"] == "done", done
+    result = client.get(f"/jobs/{job['id']}/result")
+    assert result.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(result.content)) as zf:
+        assert zf.namelist() == ["photo.docx"]
+        doc = Docx(io.BytesIO(zf.read("photo.docx")))
+    assert "<wp:anchor" in doc.element.body.xml
+
+    bad = client.post(
+        "/convert",
+        files={"file": ("broken.png", io.BytesIO(b"not an image" * 20), "image/png")},
+        data={"formats": "docx", "engine": "native"},
+    )
+    assert bad.status_code == 422
+    assert "cannot read image" in bad.json()["detail"]
+
+
 def test_convert_runs_off_event_loop(sample_pdf, monkeypatch):
     api_mod = importlib.import_module("pdftoall.api")
     real_runner = api_mod._run_convert

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PdfToAll — PDF в DOCX, XLSX, PPTX локально</title>
+  <title>PdfToAll — PDF и изображения в DOCX, XLSX, PPTX локально</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -21,7 +21,7 @@
         </div>
         <div>
           <div class="brand-name">PdfToAll</div>
-          <div class="brand-sub">PDF → Office, локально</div>
+          <div class="brand-sub">PDF и изображения → Office</div>
         </div>
       </div>
 
@@ -77,10 +77,10 @@
       </section>
 
       <div class="side-actions">
-        <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden>
+        <input id="file-input" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/bmp,image/tiff,image/gif,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.gif" multiple hidden>
         <input id="folder-input" type="file" webkitdirectory multiple hidden>
         <button id="pick-files" class="btn btn-accent btn-block" type="button">
-          <span class="btn-plus">+</span> Добавить PDF
+          <span class="btn-plus">+</span> Добавить файлы
         </button>
         <button id="pick-folder" class="btn btn-side-ghost btn-block" type="button">Добавить каталог</button>
       </div>
@@ -94,13 +94,13 @@
         </svg>
         <p>Файлы не уходят в облако: запросы идут только на локальный адрес <code>127.0.0.1</code>.</p>
       </div>
-      <div class="sidebar-footer">v0.1.26 · Tauri 2 · офлайн-предпросмотр</div>
+      <div class="sidebar-footer">v0.1.29 · Tauri 2 · офлайн-предпросмотр</div>
     </aside>
 
     <main class="main">
       <header class="topbar">
         <div class="topbar-title">
-          <h1>Конвертация PDF</h1>
+          <h1>Конвертация PDF и изображений</h1>
           <p id="queue-summary">Перетащите файлы в окно или добавьте через панель слева</p>
         </div>
         <div class="topbar-actions">
@@ -125,8 +125,8 @@
             </div>
             <div class="drop-ring"></div>
           </div>
-          <h2>Перетащите PDF сюда</h2>
-          <p>Можно выбрать сразу несколько файлов или целый каталог. Каждый файл обработается на этом компьютере.</p>
+          <h2>Перетащите PDF или изображения сюда</h2>
+          <p>Можно выбрать сразу несколько файлов, изображения или целый каталог. Каждый файл обработается на этом компьютере.</p>
           <button id="empty-pick" class="btn btn-primary btn-large" type="button">Выбрать файлы</button>
           <div class="empty-formats"><span>DOCX</span><span>PPTX</span><span>XLSX</span></div>
         </div>
@@ -134,7 +134,7 @@
         <div id="preview-shell" class="preview-shell" hidden>
           <section class="pane pane-source">
             <header class="pane-head">
-              <div class="pane-title"><span class="dot dot-source"></span>Исходный PDF</div>
+              <div class="pane-title"><span class="dot dot-source"></span><span id="source-title">Исходный файл</span></div>
               <div id="source-meta" class="pane-meta"></div>
             </header>
             <div id="pdf-preview" class="pane-body paper-scroll"></div>
@@ -158,7 +158,7 @@
   <div id="drop-overlay" class="drop-overlay" hidden>
     <div class="drop-card">
       <div class="drop-icon">↓</div>
-      <div class="drop-title">Отпустите PDF-файлы</div>
+      <div class="drop-title">Отпустите PDF или изображения</div>
       <div class="drop-sub">Они добавятся в очередь и никуда не отправятся</div>
     </div>
   </div>

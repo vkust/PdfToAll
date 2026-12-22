@@ -14,7 +14,21 @@ import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
-from .engines import EngineError, get_engine, resolve_engine, soffice_path, unoconvert_path
+from .engines import (
+    EngineError,
+    available_engines,
+    get_engine,
+    resolve_engine,
+    soffice_path,
+    unoconvert_path,
+)
+from .image_input import (
+    ImageInputError,
+    image_as_pdf,
+    image_page_count,
+    image_to_document,
+    is_image_file,
+)
 from .model import Document, clean_document
 from .render.docx import render_docx
 from .render.pptx import render_pptx
@@ -87,6 +101,27 @@ def _pdf_error_message(exc: Exception) -> str | None:
 def parse(src: str, engine: str = "native") -> Document:
     if not os.path.isfile(src):
         raise FileNotFoundError(src)
+    if is_image_file(src):
+        try:
+            if engine == "native":
+                return clean_document(image_to_document(src))
+            if engine == "auto":
+                available = available_engines()
+                preferred = (
+                    "marker"
+                    if available.get("marker")
+                    else ("docling" if available.get("docling") else "native")
+                )
+                if preferred == "native":
+                    return clean_document(image_to_document(src))
+                engine = preferred
+            with image_as_pdf(src) as pdf_path:
+                doc = get_engine(engine).parse(pdf_path)
+            doc.source = src
+            doc.title = ""
+            return clean_document(doc)
+        except ImageInputError as exc:
+            raise PDFInputError(str(exc)) from exc
     try:
         doc = get_engine(resolve_engine(engine, src)).parse(src)  # type: ignore[misc]
     except EngineError:
@@ -225,6 +260,60 @@ def validate_libreoffice_output(path: str) -> None:
         )
 
 
+def _run_libreoffice_bridge(
+    pdf_src: str,
+    fmt: str,
+    out_dir: str,
+    output_stem: str,
+    conv: str | None,
+    soffice: str | None,
+) -> str:
+    target = os.path.join(out_dir, f"{output_stem}.{fmt}")
+    if os.path.exists(target):
+        os.remove(target)
+
+    if conv:
+        started = ensure_unoserver()
+        try:
+            cmd = [
+                conv,
+                "--input-filter", UNO_INPUT_FILTERS[fmt],
+                "--convert-to", fmt,
+                os.path.abspath(pdf_src),
+                target,
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
+        finally:
+            if started is not None:
+                started.terminate()
+    else:
+        # Direct CLI path (verified with LibreOffice 26.8 on Windows):
+        # --infilter forces the PDF *import* filter while --convert-to names
+        # the export target, unlike `--convert-to ext:import_filter`.
+        profile = tempfile.mkdtemp(prefix="pdftoall-lo-profile-")
+        try:
+            cmd = [
+                soffice,
+                "--headless",
+                "--nologo",
+                "--nodefault",
+                "--norestore",
+                f"-env:UserInstallation={Path(profile).as_uri()}",
+                f"--infilter={UNO_INPUT_FILTERS[fmt]}",
+                "--convert-to", fmt,
+                "--outdir", out_dir,
+                os.path.abspath(pdf_src),
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
+        finally:
+            shutil.rmtree(profile, ignore_errors=True)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        raise EngineError(f"LibreOffice conversion failed: {detail[:400]}")
+    validate_libreoffice_output(target)
+    return target
+
+
 def convert_with_libreoffice(src: str, fmt: str, out_dir: str | None = None) -> str:
     """Layout-preserving fallback through LibreOffice's PDF import filters.
 
@@ -251,50 +340,14 @@ def convert_with_libreoffice(src: str, fmt: str, out_dir: str | None = None) -> 
 
     out_dir = out_dir or os.path.dirname(os.path.abspath(src))
     os.makedirs(out_dir, exist_ok=True)
-    target = os.path.join(out_dir, f"{Path(src).stem}.{fmt}")
-    if os.path.exists(target):
-        os.remove(target)
-
-    if conv:
-        started = ensure_unoserver()
+    output_stem = Path(src).stem
+    if is_image_file(src):
         try:
-            cmd = [
-                conv,
-                "--input-filter", UNO_INPUT_FILTERS[fmt],
-                "--convert-to", fmt,
-                os.path.abspath(src),
-                target,
-            ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
-        finally:
-            if started is not None:
-                started.terminate()
-    else:
-        # Direct CLI path (verified with LibreOffice 26.8 on Windows):
-        # --infilter forces the PDF *import* filter while --convert-to names
-        # the export target, unlike `--convert-to ext:import_filter`.
-        profile = tempfile.mkdtemp(prefix="pdftoall-lo-profile-")
-        try:
-            cmd = [
-                soffice,
-                "--headless",
-                "--nologo",
-                "--nodefault",
-                "--norestore",
-                f"-env:UserInstallation={Path(profile).as_uri()}",
-                f"--infilter={UNO_INPUT_FILTERS[fmt]}",
-                "--convert-to", fmt,
-                "--outdir", out_dir,
-                os.path.abspath(src),
-            ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
-        finally:
-            shutil.rmtree(profile, ignore_errors=True)
-    if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout).strip()
-        raise EngineError(f"LibreOffice conversion failed: {detail[:400]}")
-    validate_libreoffice_output(target)
-    return target
+            with image_as_pdf(src, stem=output_stem) as pdf_src:
+                return _run_libreoffice_bridge(pdf_src, fmt, out_dir, output_stem, conv, soffice)
+        except ImageInputError as exc:
+            raise PDFInputError(str(exc)) from exc
+    return _run_libreoffice_bridge(src, fmt, out_dir, output_stem, conv, soffice)
 
 
 def _detect_column_count(path: str, doc: Document) -> int:
@@ -408,7 +461,23 @@ def _has_dominant_merged_table(doc: Document) -> bool:
 
 
 def detect(path: str) -> dict:
-    """Cheap pre-flight: scan (needs OCR), multi-column layout or simple digital PDF."""
+    """Cheap pre-flight: scan/image (needs OCR), multi-column layout or simple digital PDF."""
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+    if is_image_file(path):
+        try:
+            pages = image_page_count(path)
+        except ImageInputError as exc:
+            raise PDFInputError(str(exc)) from exc
+        return {
+            "pages": pages,
+            "chars": 0,
+            "tables": 0,
+            "scanned": True,
+            "columns": 1,
+            "multi_column": False,
+            "recommended_engine": "marker",
+        }
     doc = parse(path, engine="native")
     columns = 1 if doc.scanned else _detect_column_count(path, doc)
     if not doc.scanned and _has_dominant_merged_table(doc):

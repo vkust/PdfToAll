@@ -11,15 +11,20 @@ from pathlib import Path
 from . import __version__
 from .convert import UNO_INPUT_FILTERS, convert, convert_with_libreoffice, detect
 from .engines import EngineError, available_engines
+from .image_input import is_image_file
 
 
 def _build() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="pdftoall", description="PDF -> DOCX / XLSX / PPTX, locally.")
+    p = argparse.ArgumentParser(prog="pdftoall", description="PDF/images -> DOCX / XLSX / PPTX, locally.")
     p.add_argument("--version", action="version", version=f"pdftoall {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    c = sub.add_parser("convert", help="convert one or more PDFs (files or directories) into Office formats")
-    c.add_argument("src", nargs="+", help="PDF file(s) or directories (searched recursively for *.pdf)")
+    c = sub.add_parser("convert", help="convert PDF/image files (or directories) into Office formats")
+    c.add_argument(
+        "src",
+        nargs="+",
+        help="PDF/image file(s) or directories (searched recursively for *.pdf and images)",
+    )
     c.add_argument("-o", "--out-dir", default=None)
     c.add_argument("-f", "--formats", default="docx,pptx,xlsx")
     c.add_argument("-e", "--engine", default="native", help="native | docling | marker | auto")
@@ -33,7 +38,7 @@ def _build() -> argparse.ArgumentParser:
     c.add_argument("--progress", action="store_true", help="print progress to stderr")
     c.add_argument("--json", action="store_true", help="machine-readable output")
 
-    d = sub.add_parser("info", help="inspect a PDF before converting")
+    d = sub.add_parser("info", help="inspect a PDF or image before converting")
     d.add_argument("src")
 
     sub.add_parser("engines", help="list engines and availability")
@@ -50,9 +55,13 @@ def _expand_sources(raw_sources: list[str]) -> list[str]:
     for raw in raw_sources:
         path = Path(raw)
         if path.is_dir():
-            found = sorted(str(p) for p in path.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf")
+            found = sorted(
+                str(p)
+                for p in path.rglob("*")
+                if p.is_file() and (p.suffix.lower() == ".pdf" or is_image_file(str(p)))
+            )
             if not found:
-                raise ValueError(f"no PDF files found in directory: {raw}")
+                raise ValueError(f"no PDF or image files found in directory: {raw}")
             sources.extend(found)
         else:
             sources.append(raw)
@@ -132,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("no target formats requested")
         sources = _expand_sources(args.src)
         if not sources:
-            raise ValueError("no PDF files to convert")
+            raise ValueError("no PDF or image files to convert")
         batch = len(sources) > 1
 
         formats_to_run = formats

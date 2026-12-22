@@ -5,7 +5,7 @@ Runs on 127.0.0.1 only by default: documents never leave the machine.
     uvicorn pdftoall.api:app --port 8765
 
 Endpoints:
-  POST /detect            inspect one uploaded PDF
+  POST /detect            inspect one uploaded PDF or image
   POST /convert           one file -> single Office file or zip (request-scoped)
   POST /jobs              one or more files -> background job (202, progress/cancel)
   GET  /jobs, /jobs/{id}  list / inspect jobs
@@ -30,6 +30,7 @@ from starlette.concurrency import run_in_threadpool
 from . import __version__
 from .convert import SUPPORTED, PDFInputError, convert, convert_with_libreoffice, detect
 from .engines import EngineError, available_engines
+from .image_input import is_supported_input_name
 from .jobs import JobManager
 
 app = FastAPI(title="PdfToAll", version=__version__)
@@ -66,8 +67,8 @@ def _cleanup(path: str) -> None:
 
 
 def _safe_name(name: str | None) -> str:
-    base = os.path.basename(name or "input.pdf")
-    return base if base.lower().endswith(".pdf") else f"{base}.pdf"
+    base = os.path.basename((name or "input.pdf").strip()) or "input.pdf"
+    return base if is_supported_input_name(base) else f"{base}.pdf"
 
 
 def _run_convert(

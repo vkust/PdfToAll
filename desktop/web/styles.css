@@ -219,13 +219,14 @@ button { cursor: pointer; }
 
 .q-top { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
 .pdf-badge {
-  flex: none; width: 26px; height: 32px; border-radius: 5px;
+  flex: none; min-width: 26px; height: 32px; border-radius: 5px; padding: 0 3px;
   display: grid; place-items: center;
   font-size: 8px; font-weight: 800; letter-spacing: .03em;
   color: #9e3b28; background: var(--warm-soft);
   border: 1px solid #ebc4b4;
   clip-path: polygon(0 0, 72% 0, 100% 26%, 100% 100%, 0 100%);
 }
+.pdf-badge.img-badge { color: #1d6b56; background: #e4f2ec; border-color: #b8dccf; }
 .q-text { min-width: 0; flex: 1; }
 .q-name {
   font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -356,6 +357,8 @@ button { cursor: pointer; }
 
 .pdf-page { position: relative; width: 100%; max-width: 560px; background: #fff; box-shadow: 0 8px 22px rgba(24, 33, 28, .16); border-radius: 2px; }
 .pdf-page canvas { display: block; width: 100%; height: auto; border-radius: 2px; }
+.pdf-page img.source-image { display: block; width: 100%; height: auto; border-radius: 2px; }
+.pdf-page.image-page { overflow: hidden; }
 .pdf-page-label { position: absolute; right: 7px; bottom: 6px; font-size: 9px; padding: 2px 5px; border-radius: 4px; color: #fff; background: rgba(24, 33, 28, .55); opacity: .8; }
 
 .preview-placeholder {
@@ -412,6 +415,8 @@ button { cursor: pointer; }
 .xlsx-table.xlsx-styled td { padding: 0 2px; border: 1px solid #e5e5e5; white-space: pre-wrap; max-width: none; overflow: hidden; text-overflow: clip; vertical-align: middle; background: #fff; box-sizing: border-box; }
 .xlsx-table.xlsx-styled tr:nth-child(even) td { background: #fff; }
 .xlsx-table.xlsx-styled tr { break-inside: avoid; }
+.xlsx-sheet-canvas { position: relative; display: inline-block; vertical-align: top; }
+.xlsx-sheet-image { position: absolute; display: block; pointer-events: none; }
 .preview-caption { margin: 0 0 8px; font-size: 11px; color: var(--muted); }
 .pptx-slides { display: flex; flex-direction: column; gap: 10px; }
 .pptx-slide { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line-soft); background: var(--surface); box-shadow: 0 2px 5px rgba(24, 33, 28, .04); }

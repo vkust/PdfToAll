@@ -74,6 +74,94 @@ function normalizeTarget(target) {
   return `xl/${value.replace(/^\.\//, '')}`;
 }
 
+function resolveTarget(basePath, target) {
+  const value = String(target || '').replace(/\\/g, '/');
+  if (!value) return '';
+  if (value.startsWith('/')) return value.slice(1);
+  const dir = basePath.includes('/') ? basePath.slice(0, basePath.lastIndexOf('/')) : '';
+  const parts = (dir ? dir.split('/') : []).concat(value.split('/'));
+  const out = [];
+  for (const part of parts) {
+    if (!part || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return out.join('/');
+}
+
+const IMAGE_MIME_BY_EXT = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  bmp: 'image/bmp',
+  webp: 'image/webp',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+};
+
+async function readRelationships(zip, partPath) {
+  const slash = partPath.lastIndexOf('/');
+  const relPath = slash >= 0
+    ? `${partPath.slice(0, slash)}/_rels/${partPath.slice(slash + 1)}.rels`
+    : `_rels/${partPath}.rels`;
+  const file = zip.file(relPath);
+  const map = new Map();
+  if (!file) return map;
+  const xml = parseXml(await file.async('string'));
+  for (const rel of xml.getElementsByTagNameNS('*', 'Relationship')) {
+    const id = rel.getAttribute('Id');
+    const target = rel.getAttribute('Target');
+    if (id && target) {
+      map.set(id, {
+        target: resolveTarget(partPath, target),
+        type: rel.getAttribute('Type') || '',
+      });
+    }
+  }
+  return map;
+}
+
+async function parseSheetImages(zip, sheetPath, sheetRoot) {
+  const drawingEl = child(sheetRoot, 'drawing');
+  if (!drawingEl) return [];
+  const rid = drawingEl.getAttributeNS(NS_REL, 'id') || drawingEl.getAttribute('r:id');
+  if (!rid) return [];
+  const sheetRels = await readRelationships(zip, sheetPath);
+  const drawingPath = sheetRels.get(rid)?.target;
+  const drawingFile = drawingPath ? zip.file(drawingPath) : null;
+  if (!drawingFile) return [];
+  const drawingXml = parseXml(await drawingFile.async('string'));
+  if (drawingXml.getElementsByTagName('parsererror').length) return [];
+  const drawingRels = await readRelationships(zip, drawingPath);
+  const images = [];
+  for (const anchor of Array.from(drawingXml.documentElement.children)) {
+    const kind = local(anchor);
+    if (kind !== 'oneCellAnchor' && kind !== 'twoCellAnchor') continue;
+    const from = child(anchor, 'from');
+    const extEl = child(anchor, 'ext');
+    const blip = anchor.getElementsByTagNameNS('*', 'blip')[0];
+    const embed = blip ? (blip.getAttributeNS(NS_REL, 'embed') || blip.getAttribute('r:embed')) : '';
+    const rel = embed ? drawingRels.get(embed) : null;
+    if (!from || !extEl || !rel?.target) continue;
+    const mediaFile = zip.file(rel.target);
+    if (!mediaFile) continue;
+    const bytes = await mediaFile.async('uint8array');
+    const ext = (rel.target.split('.').pop() || 'png').toLowerCase();
+    const url = URL.createObjectURL(new Blob([bytes], { type: IMAGE_MIME_BY_EXT[ext] || 'application/octet-stream' }));
+    images.push({
+      col: parseInt(child(from, 'col')?.textContent || '0', 10) || 0,
+      colOff: parseInt(child(from, 'colOff')?.textContent || '0', 10) || 0,
+      row: parseInt(child(from, 'row')?.textContent || '0', 10) || 0,
+      rowOff: parseInt(child(from, 'rowOff')?.textContent || '0', 10) || 0,
+      width: parseInt(attr(extEl, 'cx') || '0', 10) || 0,
+      height: parseInt(attr(extEl, 'cy') || '0', 10) || 0,
+      url,
+    });
+  }
+  return images;
+}
+
 function colorCss(node, fallback = '') {
   if (!node) return fallback;
   const rgb = attr(node, 'rgb');
@@ -199,13 +287,15 @@ function parseSheet(xmlText, styles, sharedStrings) {
     covered: new Set(),
     maxRow: 1,
     maxCol: 1,
+    images: [],
   };
   const colsEl = child(root, 'cols');
   for (const colEl of childrenNamed(colsEl, 'col')) {
     const min = parseInt(attr(colEl, 'min') || '0', 10);
     const max = parseInt(attr(colEl, 'max') || '0', 10);
     const width = parseFloat(attr(colEl, 'width') || '0');
-    if (width > 0) {
+    if (max > 0) sheet.maxCol = Math.max(sheet.maxCol, Math.min(max, 128));
+    if (width > 0 && min > 0 && max >= min) {
       for (let c = min; c <= max && c - min < 200; c += 1) sheet.colWidths.set(c, width);
     }
   }
@@ -220,6 +310,7 @@ function parseSheet(xmlText, styles, sharedStrings) {
   for (const rowEl of childrenNamed(dataEl, 'row')) {
     const rowNumber = parseInt(attr(rowEl, 'r') || '0', 10);
     if (!rowNumber) continue;
+    sheet.maxRow = Math.max(sheet.maxRow, rowNumber);
     const height = parseFloat(attr(rowEl, 'ht') || '0');
     const row = { height: height > 0 ? height : 0, cells: new Map() };
     for (const cellEl of childrenNamed(rowEl, 'c')) {
@@ -349,11 +440,14 @@ function fontCss(font) {
 function renderSheetTable(sheet, styles) {
   const tableWrap = document.createElement('div');
   tableWrap.className = 'xlsx-table-wrap xlsx-styled-wrap';
+  const canvas = document.createElement('div');
+  canvas.className = 'xlsx-sheet-canvas';
   const table = document.createElement('table');
   table.className = 'xlsx-table xlsx-styled';
   const defaultRowPx = Math.round(sheet.defaultRowHeight * PX_PER_PT);
   const defaultColPx = Math.max(12, Math.round(sheet.defaultColWidth * 7 + 5));
   const colWidths = [];
+  const rowHeights = [];
   let totalWidth = 0;
   const colgroup = document.createElement('colgroup');
   for (let c = 1; c <= sheet.maxCol; c += 1) {
@@ -366,12 +460,14 @@ function renderSheetTable(sheet, styles) {
     colgroup.appendChild(col);
   }
   table.style.width = `${totalWidth}px`;
+  canvas.style.width = `${totalWidth}px`;
   table.appendChild(colgroup);
   const tbody = document.createElement('tbody');
   for (let r = 1; r <= sheet.maxRow; r += 1) {
     const row = sheet.rows.get(r);
     const tr = document.createElement('tr');
     const rowPx = row && row.height > 0 ? Math.round(row.height * PX_PER_PT) : defaultRowPx;
+    rowHeights[r] = rowPx;
     tr.style.height = `${rowPx}px`;
     for (let c = 1; c <= sheet.maxCol; c += 1) {
       if (sheet.covered.has(`${r},${c}`)) continue;
@@ -459,8 +555,44 @@ function renderSheetTable(sheet, styles) {
     tbody.appendChild(tr);
   }
   table.appendChild(tbody);
-  tableWrap.appendChild(table);
-  return { tableWrap, table, totalWidth };
+  canvas.appendChild(table);
+  let canvasHeight = totalHeight(sheet);
+  for (const image of sheet.images || []) {
+    if (!image.url) continue;
+    let x = 0;
+    for (let c = 1; c <= image.col; c += 1) x += colWidths[c] || defaultColPx;
+    let y = 0;
+    for (let r = 1; r <= image.row; r += 1) y += rowHeights[r] || defaultRowPx;
+    x += image.colOff / 9525;
+    y += image.rowOff / 9525;
+    const widthPx = Math.max(1, image.width / 9525);
+    const heightPx = Math.max(1, image.height / 9525);
+    canvasHeight = Math.max(canvasHeight, y + heightPx);
+    const img = document.createElement('img');
+    img.className = 'xlsx-sheet-image';
+    img.src = image.url;
+    img.alt = '';
+    img.draggable = false;
+    img.style.left = `${x}px`;
+    img.style.top = `${y}px`;
+    img.style.width = `${widthPx}px`;
+    img.style.height = `${heightPx}px`;
+    canvas.appendChild(img);
+  }
+  canvas.style.minHeight = `${canvasHeight}px`;
+  tableWrap.appendChild(canvas);
+  return { tableWrap, table, canvas, totalWidth };
+}
+
+function totalHeight(sheet) {
+  let total = 0;
+  for (let r = 1; r <= sheet.maxRow; r += 1) {
+    const row = sheet.rows.get(r);
+    total += row && row.height > 0
+      ? Math.round(row.height * PX_PER_PT)
+      : Math.round(sheet.defaultRowHeight * PX_PER_PT);
+  }
+  return total;
 }
 
 export async function parseXlsxWorkbook(bytes) {
@@ -493,7 +625,15 @@ export async function parseXlsxWorkbook(bytes) {
     if (!file) continue;
     const xml = parseXml(await file.async('string'));
     if (xml.getElementsByTagName('parsererror').length) continue;
-    sheetEntries.push({ name, sheet: parseSheet(xml.documentElement.outerHTML, styles, sharedStrings) });
+    const sheet = parseSheet(xml.documentElement.outerHTML, styles, sharedStrings);
+    sheet.images = await parseSheetImages(zip, path, xml.documentElement);
+    if (sheet.images.length) {
+      for (const image of sheet.images) {
+        sheet.maxCol = Math.max(sheet.maxCol, image.col + 1);
+        sheet.maxRow = Math.max(sheet.maxRow, image.row + 1);
+      }
+    }
+    sheetEntries.push({ name, sheet });
   }
   if (!sheetEntries.length) throw new Error('в книге нет листов');
   return {
@@ -506,11 +646,12 @@ export async function parseXlsxWorkbook(bytes) {
 export function renderXlsxSheet(workbook, name, host) {
   const sheet = workbook.sheets.get(name);
   if (!sheet) return;
-  const { tableWrap, table } = renderSheetTable(sheet, workbook.styles);
+  const { tableWrap, table, canvas } = renderSheetTable(sheet, workbook.styles);
   host.replaceChildren(tableWrap);
   const available = Math.max(200, host.clientWidth || 0);
   const width = table.scrollWidth || table.getBoundingClientRect().width || 0;
   if (width > available && width > 0) {
-    table.style.zoom = String((available / width) * 0.98);
+    // Zoom the canvas (not just the table) so embedded drawing images stay aligned.
+    canvas.style.zoom = String((available / width) * 0.98);
   }
 }

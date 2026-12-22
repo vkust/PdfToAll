@@ -1,5 +1,5 @@
-PdfToAll — PDF to DOCX / XLSX / PPTX, offline
-=============================================
+PdfToAll — PDF & images to DOCX / XLSX / PPTX, offline
+======================================================
 
 Portable build: nothing to install, nothing is written outside the folder
 except the files you ask for.
@@ -7,6 +7,7 @@ except the files you ask for.
 Quick start
 -----------
   pdftoall.exe convert report.pdf -o out
+  pdftoall.exe convert photo.png scan.jpg -o out
   pdftoall.exe convert report.pdf -f xlsx
   pdftoall.exe convert a.pdf b.pdf folder\ -o out --progress
   pdftoall.exe info report.pdf

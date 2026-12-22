@@ -571,8 +571,10 @@ export async function tryRenderLayoutDocx(data, container) {
   // A flow DOCX may now contain anchored images too (page background
   // decoration), so only trigger the absolute layout renderer when the
   // document actually has layout constructs: VML textboxes/pict or
-  // floating tables.
-  if (!/w:txbxContent|w:pict|w:tblpPr/.test(documentXml)) return false;
+  // floating tables. An image-only layout DOCX has no text, only anchors.
+  const hasText = /<w:t[\s>]/.test(documentXml);
+  const hasLayoutConstruct = /w:txbxContent|w:pict|w:tblpPr/.test(documentXml);
+  if (!hasLayoutConstruct && !(hasText === false && /wp:anchor/.test(documentXml))) return false;
   const xmlDoc = new DOMParser().parseFromString(documentXml, 'application/xml');
   if (xmlDoc.getElementsByTagName('parsererror').length) return false;
   await renderLayoutDocument(xmlDoc, zip, container);

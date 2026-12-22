@@ -4,6 +4,32 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 22.12.2026 (вечер, v0.1.29): добавлен ввод изображений PNG/JPEG/WebP/BMP/TIFF/GIF.
+Новый `src/pdftoall/image_input.py`: `is_image_file`/`is_supported_input_name`, `image_to_document` (native:
+один `Block(kind="image")` на кадр, A4-альбом для горизонтальных/книга для вертикальных, поля 18pt, исходные
+байты PNG/JPEG сохраняются при отсутствии EXIF-поворота, EXIF-транспонирование, прозрачность в PNG),
+`image_to_pdf`/`image_as_pdf` (временный PDF для OCR/LibreOffice, длинная сторона ≤ A4, прозрачность на белом,
+JPEG quality=95, многостраничный TIFF). `parse`: native строит документ напрямую; `auto` при доступном
+marker/docling временно оборачивает картинку в PDF и делает OCR, без OCR-движков откатывается на native;
+явные docling/marker идут через временный PDF; ошибки декодирования → `PDFInputError("cannot read image: …")`.
+`detect()` для изображения возвращает `pages` (число кадров), `scanned=True`, `recommended_engine="marker"`.
+`resolve_engine("auto")` для изображения без OCR возвращает native. `convert_with_libreoffice` оборачивает
+изображение во временный PDF с тем же stem. CLI принимает файлы/каталоги с изображениями (рекурсивный обход
+`*.pdf` + картинки), API `_safe_name`/`jobs._safe_upload_name` сохраняют расширение изображения (раньше
+дописывали `.pdf`), `api._safe_name` и jobs работают с `photo.png` без переименования. UI: `accept` и
+drag&drop принимают PNG/JPG/WebP/BMP/TIFF/GIF, бейдж карточки показывает формат (`PNG`, `JPG`, …),
+`renderImagePreview` показывает исходную картинку с `naturalWidth×naturalHeight` и чистит blob URL,
+заголовок панели «Исходный PDF»/«Исходное изображение»; заголовки/подсказки обновлены под PDF и изображения.
+Предпросмотр: `layout-preview.js` направляет image-only layout-DOCX (нет `w:t`, есть `wp:anchor`) в layout-
+рендерер; `xlsx-preview.js` читает `xl/drawings/drawing*.xml` (+rels/media) и рисует внедрённые картинки
+поверх листа, учитывает пустые строки/колонки из `<cols>/<row ht>` и зумит canvas (не только таблицу), чтобы
+рисунки не съезжали; `styles.css` — `.img-badge`, `.source-image`, `.xlsx-sheet-canvas/.xlsx-sheet-image`.
+Тесты: новый `tests/test_image_input.py` (9 тестов: detect/parse native, EXIF+multi-TIFF, DOCX/PPTX/XLSX,
+auto fallback/marker mock, image_to_pdf, CLI, битые картинки, LibreOffice mock, статическая проверка UI) и
+API-тест `/detect`/`/convert`/`/jobs` с PNG; всего **160 passed, 1 skipped**, `ruff`/`node --check` чистые.
+Проверено: реальный PNG 800×500 в debug-оболочке через CDP (бейдж PNG, исходник 800×500, DOCX layout 1
+страница/1 anchor, flow 1 inline picture, XLSX «Документ» 1 картинка, PPTX 1 слайд/1 picture, 0 ошибок);
+Word/Excel/PowerPoint COM открывают и экспортируют все три результата; marker OCR на PNG → «HELLO IMAGE».
 Обновлено 22.12.2026 (вечер, v0.1.28): строки одного PDF-блока в PPTX больше не разложены по отдельным
 текстовым полям. `render/pptx.py`: один textbox на абзац/заголовок; проза/списки с одинаковым отступом
 продолжений — один `<a:p>` с мягкими переносами `<a:br/>`, `a:lnSpc spcPts` по медианному межстрочному
@@ -283,6 +309,10 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   высотами строк, `rowspan/colspan`, шрифтами, цветами, заливками, границами, выравниванием/переносом,
   межстрочным `1.25` (как Excel) и `vertical=center`→`middle`; `app.js` открывает первый лист книги
   («Документ»), масштабирует таблицу под панель; при ошибке парсера — fallback на простой SheetJS.
+  В v0.1.29 читает `xl/drawings/drawing*.xml` + rels/media и рисует внедрённые изображения на
+  `.xlsx-sheet-canvas` абсолютно поверх таблицы (координаты из `from/@col,row,colOff,rowOff` и `ext`),
+  учитывает пустые строки с `ht` и `<cols>` для размеров листа, зуммирует canvas (не только таблицу) и
+  увеличивает min-height под картинки; статическая проверка в `tests/test_image_input.py`.
 - `desktop/web/pptx-preview.js` (ES-модуль, v0.1.27) — визуальный офлайн-предпросмотр PPTX на JSZip:
   читает `ppt/presentation.xml` (`sldSz`, порядок `sldIdLst` через rels), слайды (`p:sp` с `xfrm/txBody/
   pPr/algn/lnSpc/spcBef`, runs с `rPr@sz/b/i/u`, latin/ea, solidFill, bodyPr inset/anchor/wrap, placeholder),
@@ -297,7 +327,12 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   наследовал 18pt и межстрочный интервал с `<a:br/>` раздувался; в shell проверено 76 слайдов/460 textbox'ов.
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
-  `ENGINE_PACK_VERSION=1.0.6`, `ENGINE_PACK_URL` → `v0.1.28/pdftoall-engines-1.0.6-windows-x64.zip` (актуально для 0.1.28; 1.0.5 остался на v0.1.27).
+  `ENGINE_PACK_VERSION=1.0.7`, `ENGINE_PACK_URL` → `v0.1.29/pdftoall-engines-1.0.7-windows-x64.zip` (актуально для 0.1.29; 1.0.6 остался на v0.1.28).
+- `image_input.py` (v0.1.29) — изображения PNG/JPEG/WebP/BMP/TIFF/GIF: `image_as_pdf` даёт временный PDF
+  (A4 long side, прозрачность на белом) для OCR/LibreOffice; `image_to_document` — native-документ со
+  страницей A4 и `Block(kind="image")`; `is_image_file`/`is_supported_input_name`; ошибки `ImageInputError`
+  → `PDFInputError`. `convert.parse`/`detect`/`convert_with_libreoffice`, CLI, API и jobs используют эти
+  helpers; `auto` для изображения предпочитает marker/docling при наличии, иначе native.
 - `convert.py` — фасад + путь через LibreOffice: `unoconvert --input-filter` (если установлен), иначе прямой
   `soffice --headless --infilter=... --convert-to ...` с временным профилем (`soffice_path()`: env
   `PDFTOALL_SOFFICE`, PATH или стандартные пути Windows; `--convert-to ext:filter` по-прежнему нельзя);
@@ -306,7 +341,8 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `/jobs` (пакетная загрузка, прогресс, отмена, zip-результат) и `/detect`.
 - `jobs.py` — `JobManager`: daemon-потоки, in-memory задания, кооперативная отмена, очистка workspace;
   процесс-локальный (один uvicorn worker).
-- `cli.py` — `convert` принимает файлы и каталоги (рекурсивно `*.pdf`), пакетный режим, `--progress`,
+- `cli.py` — `convert` принимает PDF и изображения (файлы и каталоги, рекурсивно; `--libreoffice` тоже
+  оборачивает картинки в PDF), пакетный режим, `--progress`,
   продолжает пакет при ошибке отдельного файла (exit 2), Ctrl+C → 130; `serve [--host --port]` запускает
   локальный API (`uvicorn.run(app, ...)`) — в Windows/Linux-сборки входят API-зависимости.
 - `detect()` возвращает `scanned`, `columns`, `multi_column`, `recommended_engine`: простой цифровой → native;
@@ -1524,7 +1560,13 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     чистые; PowerPoint COM экспортирует 76 стр. без наложений, в debug-оболочке 76 слайдов/460 textbox'ов.
     Релиз v0.1.28 опубликован (workflow `51110919517`), engine pack 1.0.6 — workflow `51112826262`;
     установленная v0.1.28 через CDP: 76 визуальных слайдов/460 блоков/3 таблицы/20 картинок/0 ошибок.
-30. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+30. **[сделано]** Ввод изображений (22.12.2026, v0.1.29): `image_input.py` (native image-страницы A4,
+    временный PDF для OCR/LibreOffice, EXIF, multipage TIFF, сохранение оригинальных PNG/JPEG), интеграция в
+    `parse`/`detect`/`resolve_engine`/`convert_with_libreoffice`/CLI/API/jobs, UI accept/drag&drop/бейджи/
+    `renderImagePreview`, `layout-preview.js` для image-only DOCX, `xlsx-preview.js` drawings/media и зум
+    canvas; новый `tests/test_image_input.py` (+9) и API-тест; **160 passed, 1 skipped**, `ruff`/`node --check`
+    чистые; проверено debug-оболочкой через CDP и Word/Excel/PowerPoint COM; marker OCR PNG работает.
+31. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине; при желании — дальнейшее улучшение docling/marker на формах/сканах.
 
 ## Как передать мне работу обратно

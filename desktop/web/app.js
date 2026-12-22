@@ -8,6 +8,7 @@ const STANDARD_FONTS_URL = new URL('./vendor/standard_fonts/', import.meta.url).
 
 const $ = (id) => document.getElementById(id);
 const FORMATS = ['docx', 'xlsx', 'pptx'];
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff', 'gif']);
 const MIME = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -15,8 +16,8 @@ const MIME = {
   zip: 'application/zip',
 };
 const ENGINE_HINTS = {
-  native: 'native работает без OCR: цифровой текст — редактируемые абзацы и таблицы; скан/страницы-картинки станут картинками.',
-  auto: 'auto запускает detect(): цифровой PDF → native, скан → docling/marker (нужен установленный engine pack).',
+  native: 'native работает без OCR: цифровой текст — редактируемые абзацы и таблицы; скан/изображение станет картинкой.',
+  auto: 'auto запускает detect(): цифровой PDF → native, скан/изображение → docling/marker (нужен engine pack; изображения без OCR — native с картинкой).',
   docling: 'docling нужен для колонок, сложных таблиц и OCR; входит в engine pack.',
   marker: 'marker — максимальная точность на сканах; входит в engine pack.',
 };
@@ -28,6 +29,7 @@ const state = {
   resultRenderToken: 0,
   pdfRenderToken: 0,
   pdfLoadingTask: null,
+  pdfObjectUrl: null,
   previewedItemId: null,
   pollTimer: null,
   polling: false,
@@ -117,7 +119,7 @@ function updateEngineHint() {
   if ((engine === 'docling' || engine === 'marker') && !state.engines?.[engine]) {
     hint += ' Сейчас движок недоступен — установите engine pack.';
   } else if (engine === 'auto' && !state.engines?.docling && !state.engines?.marker) {
-    hint += ' Пока установлен только native.';
+    hint += ' Сейчас доступен только native: изображения вставятся картинками, для OCR сканов нужен engine pack.';
   }
   $('engine-hint').textContent = hint;
 }
@@ -272,8 +274,35 @@ async function installEnginePack() {
   }
 }
 
+function fileExt(name) {
+  const match = /\.([^.\\/]+)$/.exec(String(name || ''));
+  return match ? match[1].toLowerCase() : '';
+}
+
+function isImageFile(file) {
+  if (!file) return false;
+  const ext = fileExt(file.name);
+  return IMAGE_EXTENSIONS.has(ext) || String(file.type || '').startsWith('image/');
+}
+
+function isPdfFile(file) {
+  if (!file) return false;
+  return fileExt(file.name) === 'pdf' || file.type === 'application/pdf';
+}
+
+function isSupportedFile(file) {
+  return isPdfFile(file) || isImageFile(file);
+}
+
+function fileBadge(name) {
+  const ext = fileExt(name);
+  if (!ext) return 'PDF';
+  if (ext === 'jpeg') return 'JPG';
+  return ext.toUpperCase().slice(0, 4);
+}
+
 function baseName(name) {
-  return name.replace(/\.pdf$/i, '');
+  return String(name || '').replace(/\.[^./\\]+$/, '') || String(name || '');
 }
 
 function formatBytes(bytes) {
@@ -392,11 +421,9 @@ function scheduleHealth() {
 /* ------------------------------------------------------------------ files & queue */
 
 function addFiles(fileList) {
-  const incoming = Array.from(fileList).filter(
-    (file) => file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf',
-  );
+  const incoming = Array.from(fileList).filter(isSupportedFile);
   if (!incoming.length) {
-    toast('Нужны PDF-файлы — другие форматы не поддерживаются', 'warn');
+    toast('Нужны PDF или изображения (PNG, JPG, WebP, BMP, TIFF, GIF) — другие форматы не поддерживаются', 'warn');
     return;
   }
   for (const file of incoming) {
@@ -483,7 +510,9 @@ function createQueueCard(item) {
   });
 
   const top = el('div', 'q-top');
-  top.appendChild(el('span', 'pdf-badge', 'PDF'));
+  const imageItem = isImageFile(item.file);
+  const badge = el('span', `pdf-badge${imageItem ? ' img-badge' : ''}`, fileBadge(item.name));
+  top.appendChild(badge);
   const text = el('div', 'q-text');
   text.appendChild(el('div', 'q-name', item.name));
   text.title = item.name;
@@ -586,7 +615,7 @@ function renderAll() {
   renderSelection();
 }
 
-/* ------------------------------------------------------------------ selection & PDF preview */
+/* ------------------------------------------------------------------ selection & source preview */
 
 function selectItem(id) {
   if (state.selectedId === id) return;
@@ -601,6 +630,10 @@ function cancelPdfPreview() {
   if (state.pdfLoadingTask) {
     state.pdfLoadingTask.destroy().catch(() => {});
     state.pdfLoadingTask = null;
+  }
+  if (state.pdfObjectUrl) {
+    URL.revokeObjectURL(state.pdfObjectUrl);
+    state.pdfObjectUrl = null;
   }
 }
 
@@ -617,6 +650,8 @@ async function renderPdfPreview(item) {
   container.replaceChildren();
   cancelPdfPreview();
   const token = ++state.pdfRenderToken;
+  const title = $('source-title');
+  if (title) title.textContent = 'Исходный PDF';
   $('source-meta').textContent = `${formatBytes(item.size)} · PDF`;
 
   const loading = el('div', 'pdf-page');
@@ -665,6 +700,48 @@ async function renderPdfPreview(item) {
   }
 }
 
+function renderImagePreview(item) {
+  const container = $('pdf-preview');
+  container.replaceChildren();
+  cancelPdfPreview();
+  const token = ++state.pdfRenderToken;
+  const badge = fileBadge(item.name);
+  const title = $('source-title');
+  if (title) title.textContent = 'Исходное изображение';
+  $('source-meta').textContent = `${formatBytes(item.size)} · ${badge}`;
+
+  const pageWrap = el('div', 'pdf-page image-page');
+  const img = document.createElement('img');
+  img.className = 'source-image';
+  img.alt = item.name;
+  img.draggable = false;
+  const url = URL.createObjectURL(item.file);
+  state.pdfObjectUrl = url;
+  img.addEventListener('load', () => {
+    if (token !== state.pdfRenderToken) return;
+    pageWrap.appendChild(el('div', 'pdf-page-label', `${img.naturalWidth} × ${img.naturalHeight} px`));
+  });
+  img.addEventListener('error', () => {
+    if (token !== state.pdfRenderToken) return;
+    container.replaceChildren(pdfPlaceholder(
+      'Не удалось показать изображение',
+      `Формат ${badge} не поддерживается встроенным просмотрщиком. Файл всё равно можно конвертировать.`,
+      'warn',
+    ));
+  });
+  img.src = url;
+  pageWrap.appendChild(img);
+  container.appendChild(pageWrap);
+}
+
+function renderSourcePreview(item) {
+  if (isImageFile(item.file)) {
+    renderImagePreview(item);
+  } else {
+    renderPdfPreview(item);
+  }
+}
+
 function renderSelection() {
   const item = currentItem();
   $('empty-state').hidden = Boolean(item);
@@ -677,7 +754,7 @@ function renderSelection() {
   if (state.previewedItemId !== item.id) {
     state.previewedItemId = item.id;
     state.resultTab = null;
-    renderPdfPreview(item);
+    renderSourcePreview(item);
   }
   renderResultPanel(item);
 }

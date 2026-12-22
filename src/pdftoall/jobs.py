@@ -28,6 +28,7 @@ from .convert import (
     convert_with_libreoffice,
 )
 from .engines import EngineError
+from .image_input import is_supported_input_name
 
 JobStatus = Literal["queued", "running", "cancelling", "done", "failed", "cancelled"]
 TERMINAL_STATUSES = frozenset({"done", "failed", "cancelled"})
@@ -77,7 +78,7 @@ class Job:
 def _safe_upload_name(name: str | None, index: int) -> str:
     base = os.path.basename((name or "").strip()) or f"input-{index + 1}.pdf"
     base = _UNSAFE_NAME.sub("_", base)
-    if not base.lower().endswith(".pdf"):
+    if not is_supported_input_name(base):
         base += ".pdf"
     return base
 
