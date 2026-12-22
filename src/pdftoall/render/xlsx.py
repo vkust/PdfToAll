@@ -282,11 +282,16 @@ def _write_table_sheet(ws, table: Table) -> None:
             if native_meta:
                 if info is not None:
                     horizontal = info.align if info.align in ("left", "center", "right") else "center"
-                    cell.alignment = Alignment(
-                        horizontal=horizontal,
-                        vertical="center",
-                        wrap_text=True,
-                    )
+                    align_kwargs = {
+                        "horizontal": horizontal,
+                        "vertical": "center",
+                        "wrap_text": True,
+                    }
+                    if abs((info.rotation or 0.0) - 90.0) <= 5.0:
+                        align_kwargs["text_rotation"] = 90
+                    elif abs((info.rotation or 0.0) - 270.0) <= 5.0:
+                        align_kwargs["text_rotation"] = -90
+                    cell.alignment = Alignment(**align_kwargs)
                     fill = _hex6(info.fill)
                     if fill:
                         cell.fill = PatternFill("solid", fgColor=fill)

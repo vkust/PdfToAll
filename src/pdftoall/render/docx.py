@@ -13,6 +13,7 @@ Both keep the document editable in Word/LibreOffice.
 
 from __future__ import annotations
 
+import copy
 import re
 import statistics
 from dataclasses import replace
@@ -437,6 +438,27 @@ def _add_line_runs(paragraph, line, block: Block, default_font: str, body_size: 
         )
 
 
+def _set_flow_cell_text_direction(cell_obj, rotation: float) -> None:
+    if abs((rotation or 0.0) - 90.0) <= 5.0:
+        direction = "btLr"
+    elif abs((rotation or 0.0) - 270.0) <= 5.0:
+        direction = "tbRl"
+    else:
+        return
+    tc_pr = cell_obj._tc.get_or_add_tcPr()
+    existing = tc_pr.find(qn("w:textDirection"))
+    if existing is not None:
+        existing.set(qn("w:val"), direction)
+        return
+    text_dir = OxmlElement("w:textDirection")
+    text_dir.set(qn("w:val"), direction)
+    v_align = tc_pr.find(qn("w:vAlign"))
+    if v_align is not None:
+        v_align.addprevious(text_dir)
+    else:
+        tc_pr.append(text_dir)
+
+
 def _fill_flow_cell(
     cell_obj,
     cell: TableCell,
@@ -618,6 +640,7 @@ def _render_flow_table(
                 header_bold=(r == 0 and not native_meta),
                 font_scale=0.90 if getattr(block, "ocr_line", False) else 1.0,
             )
+            _set_flow_cell_text_direction(cell_obj, cell.rotation)
             left_pad = cell.pad_left if native_meta and cell.pad_left > 0 else 2.0
             right_pad = cell.pad_right if native_meta and cell.pad_right > 0 else 2.0
             if cell.align == "center":
@@ -1210,13 +1233,23 @@ def _render_flow_docx_ocr(doc: Document, out_path: str) -> str:
 
 
 # --------------------------------------------------------------------------- native flow DOCX
+TOC_LEADER_RE = re.compile(r"(?:…{2,}|\.{4,}|(?:\.\s*){4,})")
+
+
 def _is_prose_block(block: Block) -> bool:
     lines = [line for line in (block.lines or []) if line.text.strip()]
-    if block.kind != "paragraph" or len(lines) < 2:
+    if block.kind != "paragraph" or not lines:
+        return False
+    if TOC_LEADER_RE.search(block.text or ""):
+        return True
+    if len(lines) < 2:
         return False
     if block.align == "justify":
         return True
     xs = [float(line.bbox[0]) for line in lines]
+    # Allow a paragraph's first-line indent when continuation lines align.
+    if len(xs) > 2 and block.first_line_indent > 0.5:
+        xs = xs[1:]
     if max(xs) - min(xs) > 6.0:
         return False
     if not re.search(r'[.!?…»"]\s*$', lines[-1].text.strip()):
@@ -1227,12 +1260,50 @@ def _is_prose_block(block: Block) -> bool:
 
 
 def _is_visual_heading_block(block: Block, body_size: float) -> bool:
-    if block.kind != "heading":
-        return False
-    size = block.font_size or 0.0
-    return size >= max(11.0, body_size * 1.15) or (
-        (block.level or 0) >= 1 and size > body_size * 1.08
-    )
+    """Headings classified by ingest must keep semantic Word heading styles.
+
+    This includes bold body-sized chapter/section headings (12pt bold), not
+    only display titles larger than the body font.
+    """
+    return block.kind == "heading"
+
+
+def _is_lettered_marker(marker: str) -> bool:
+    marker = (marker or "").strip()
+    return len(marker) >= 2 and marker[0].isalpha() and marker[1] in ".)"
+
+
+def _new_numbered_list(d, start: int = 1) -> int:
+    """Create a new w:num cloning List Number's abstractNum with startOverride."""
+    numbering = d.part.numbering_part.element
+    style_el = d.styles["List Number"].element
+    num_id_el = style_el.find(qn("w:pPr")).find(qn("w:numPr")).find(qn("w:numId"))
+    base_id = num_id_el.get(qn("w:val"))
+    nums = numbering.findall(qn("w:num"))
+    base_num = next((n for n in nums if n.get(qn("w:numId")) == base_id), None)
+    if base_num is None:
+        return 0
+    next_id = max((int(n.get(qn("w:numId"))) for n in nums), default=0) + 1
+    num = copy.deepcopy(base_num)
+    num.set(qn("w:numId"), str(next_id))
+    for override in num.findall(qn("w:lvlOverride")):
+        num.remove(override)
+    lvl_override = OxmlElement("w:lvlOverride")
+    lvl_override.set(qn("w:ilvl"), "0")
+    start_override = OxmlElement("w:startOverride")
+    start_override.set(qn("w:val"), str(max(1, start)))
+    lvl_override.append(start_override)
+    num.append(lvl_override)
+    numbering.append(num)
+    return next_id
+
+
+def _set_paragraph_numbering(paragraph, num_id: int) -> None:
+    if not num_id:
+        return
+    num_pr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+    num_pr.get_or_add_ilvl().val = 0
+    num_pr.get_or_add_numId().val = num_id
 
 
 def _add_page_background_anchor(paragraph, page, page_w: float, page_h: float, rel_height: int) -> bool:
@@ -1294,7 +1365,7 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
     d = DocxDocument()
     body_size, default_font = _body_style(doc)
     page_w, page_h, left, right, top, bottom = _page_layout(doc)
-    flow_bottom = max(18.0, min(bottom, 36.0))
+    flow_bottom = max(18.0, min(bottom, 18.0))
     content_w = max(72.0, page_w - left - right)
     content_h = max(72.0, page_h - top - flow_bottom)
 
@@ -1360,6 +1431,9 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
         prev_bottom = float(top) + page_pre_offset
         prev_paragraph = None
         positional: list[tuple[Block, object]] = []
+        active_number_num_id = 0
+        last_numbered_item = 0
+        last_was_numbered = False
 
         def render_positional(
             positional=positional,
@@ -1506,13 +1580,31 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
             if block.bbox[2] > block.bbox[0]:
                 left_indent = max(0.0, float(block.bbox[0]) - left)
                 right_indent = max(0.0, page_right - float(block.bbox[2]))
+                if TOC_LEADER_RE.search(block.text or ""):
+                    # Leave metric slack so dot leaders + page numbers stay on
+                    # their source line instead of wrapping by a couple of points.
+                    right_indent = max(0.0, right_indent - 14.0)
                 if left_indent > 0.25:
                     paragraph.paragraph_format.left_indent = Pt(left_indent)
                 if right_indent > 0.25:
                     paragraph.paragraph_format.right_indent = Pt(right_indent)
+            if getattr(block, "first_line_indent", 0.0) > 0.5:
+                paragraph.paragraph_format.first_line_indent = Pt(block.first_line_indent)
             specs: list[TextRun] = []
+            toc_block = bool(TOC_LEADER_RE.search(block.text or ""))
             for index, line in enumerate(lines):
-                if index:
+                if index and toc_block:
+                    specs.append(
+                        TextRun(
+                            text="\n",
+                            font_name=line.font_name or block.font_name,
+                            font_size=line.font_size or block.font_size,
+                            bold=line.bold or block.bold,
+                            italic=line.italic or block.italic,
+                            color=line.color or block.color,
+                        )
+                    )
+                elif index and not lines[index - 1].text.rstrip().endswith(("-", "\u00ad")):
                     specs.append(
                         TextRun(
                             text=" ",
@@ -1525,7 +1617,7 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
                     )
                 specs.extend(replace(run) for run in _line_specs(line, block) if run.text)
             if specs:
-                spacings = [
+                spacings = [0] if toc_block else [
                     _flow_line_char_spacing(line, block, default_font, body_size)
                     for line in lines
                 ]
@@ -1556,6 +1648,9 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
         for block in page.blocks:
             text = sanitize_text(block.text)
             has_lines = bool(block.lines) and any(line.text.strip() for line in block.lines)
+            is_numbered_bullet = block.kind == "bullet" and (block.marker or "")[:1].isdigit()
+            if not is_numbered_bullet:
+                last_was_numbered = False
             is_positional = (
                 has_lines
                 and not getattr(block, "ocr_line", False)
@@ -1588,11 +1683,28 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
                 prev_paragraph = paragraph
                 prev_bottom = max(prev_bottom, float(block.bbox[3]))
             elif block.kind == "bullet":
-                style = "List Number" if block.marker[:1].isdigit() else "List Bullet"
-                paragraph = d.add_paragraph(style=style)
-                paragraph.alignment = alignment
-                paragraph.paragraph_format.space_after = Pt(2)
-                _add_styled_text(paragraph, text, block, body_size, default_font)
+                if _is_lettered_marker(block.marker):
+                    paragraph = d.add_paragraph()
+                    paragraph.alignment = alignment
+                    paragraph.paragraph_format.space_after = Pt(2)
+                    marker = (block.marker or "").strip()
+                    _add_styled_text(
+                        paragraph, f"{marker} {text}", block, body_size, default_font
+                    )
+                else:
+                    style = "List Number" if block.marker[:1].isdigit() else "List Bullet"
+                    paragraph = d.add_paragraph(style=style)
+                    paragraph.alignment = alignment
+                    paragraph.paragraph_format.space_after = Pt(2)
+                    _add_styled_text(paragraph, text, block, body_size, default_font)
+                    if block.marker[:1].isdigit():
+                        digits = re.match(r"(\d+)", block.marker)
+                        number = int(digits.group(1)) if digits else last_numbered_item + 1
+                        if not last_was_numbered or number != last_numbered_item + 1:
+                            active_number_num_id = _new_numbered_list(d, number)
+                        _set_paragraph_numbering(paragraph, active_number_num_id)
+                        last_numbered_item = number
+                        last_was_numbered = True
                 prev_paragraph = paragraph
                 prev_bottom = max(prev_bottom, float(block.bbox[3]))
             elif block.kind == "caption":

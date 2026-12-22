@@ -1,6 +1,6 @@
 [package]
 name = "pdftoall-desktop"
-version = "0.1.25"
+version = "0.1.26"
 description = "PdfToAll desktop shell (Tauri 2)"
 authors = ["PdfToAll contributors"]
 edition = "2021"

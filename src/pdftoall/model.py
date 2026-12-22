@@ -150,6 +150,7 @@ class TableCell:
     pad_right: float = 0.0
     pad_top: float = 0.0
     pad_bottom: float = 0.0
+    rotation: float = 0.0      # text direction in degrees (0/90/270, 90 = bottom-to-top)
     runs: list[TextRun] = field(default_factory=list)
 
 

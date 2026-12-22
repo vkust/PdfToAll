@@ -165,10 +165,11 @@ function parseStyles(xmlText) {
       vertical: attr(alignmentEl, 'vertical') || '',
       wrapText: ['1', 'true'].includes(String(attr(alignmentEl, 'wrapText') || '').toLowerCase()),
       indent: parseInt(attr(alignmentEl, 'indent') || '0', 10) || 0,
+      textRotation: parseInt(attr(alignmentEl, 'textRotation') || '0', 10) || 0,
     });
   }
   if (!styles.fonts.length) styles.fonts.push({ name: 'Calibri', size: 11, bold: false, italic: false, underline: false, color: '#000000' });
-  if (!styles.cellXfs.length) styles.cellXfs.push({ numFmtId: 0, fontId: 0, fillId: 0, borderId: 0, horizontal: '', vertical: '', wrapText: false, indent: 0 });
+  if (!styles.cellXfs.length) styles.cellXfs.push({ numFmtId: 0, fontId: 0, fillId: 0, borderId: 0, horizontal: '', vertical: '', wrapText: false, indent: 0, textRotation: 0 });
   return styles;
 }
 
@@ -429,6 +430,29 @@ function renderSheetTable(sheet, styles) {
         }
       } else {
         td.textContent = text;
+      }
+      if (styleDef.textRotation) {
+        const spanRows = merge?.rowspan || 1;
+        let spanHeight = 0;
+        for (let rr = r; rr < r + spanRows; rr += 1) {
+          const rw = sheet.rows.get(rr);
+          spanHeight += rw && rw.height > 0 ? Math.round(rw.height * PX_PER_PT) : defaultRowPx;
+        }
+        const wrap = document.createElement('div');
+        wrap.className = 'xlsx-rotated-text';
+        wrap.style.writingMode = 'vertical-rl';
+        wrap.style.textOrientation = 'mixed';
+        wrap.style.whiteSpace = 'pre-wrap';
+        wrap.style.lineHeight = '1.25';
+        wrap.style.height = `${Math.max(8, spanHeight - 2)}px`;
+        wrap.style.width = '100%';
+        wrap.style.display = 'flex';
+        wrap.style.alignItems = 'center';
+        wrap.style.justifyContent = 'center';
+        if (styleDef.textRotation === 90) wrap.style.transform = 'rotate(180deg)';
+        while (td.firstChild) wrap.appendChild(td.firstChild);
+        td.appendChild(wrap);
+        td.style.whiteSpace = 'normal';
       }
       tr.appendChild(td);
     }

@@ -1016,9 +1016,14 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
                 '<w:bottom w:w="0" w:type="dxa"/>'
                 f'<w:right w:w="{_twips(right_mar)}" w:type="dxa"/></w:tcMar>'
             )
+            text_dir_xml = ""
+            if abs((cell.rotation or 0.0) - 90.0) <= 5.0:
+                text_dir_xml = '<w:textDirection w:val="btLr"/>'
+            elif abs((cell.rotation or 0.0) - 270.0) <= 5.0:
+                text_dir_xml = '<w:textDirection w:val="tbRl"/>'
             tcpr = (
                 f'<w:tcPr><w:tcW w:w="{tc_width}" w:type="dxa"/>{span_xml}{vmerge_xml}'
-                f"{shd_xml}{tc_mar}<w:vAlign w:val=\"center\"/></w:tcPr>"
+                f"{shd_xml}{tc_mar}{text_dir_xml}<w:vAlign w:val=\"center\"/></w:tcPr>"
             )
             fallback_size = (
                 cell.font_size

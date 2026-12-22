@@ -357,6 +357,7 @@ function parseTableCell(tcEl) {
     padLeft: 0,
     padRight: 0,
     vAlign: 'middle',
+    textDirection: '',
     paragraphs: [],
   };
   if (tcPr) {
@@ -375,6 +376,8 @@ function parseTableCell(tcEl) {
     }
     const valign = first(tcPr, 'vAlign');
     if (valign) data.vAlign = wAttr(valign, 'val') || 'middle';
+    const textDirection = first(tcPr, 'textDirection');
+    if (textDirection) data.textDirection = wAttr(textDirection, 'val') || '';
   }
   data.paragraphs = kids(tcEl, 'p');
   return data;
@@ -461,8 +464,28 @@ function renderTable(tblEl) {
       if (cell.padRight) td.style.paddingRight = `${cell.padRight}px`;
       td.style.verticalAlign = cell.vAlign === 'center' ? 'middle' : (cell.vAlign || 'middle');
       if (border) td.style.border = border;
-      for (const pEl of cell.paragraphs) {
-        td.appendChild(renderParagraph(pEl, { lineHeight: 'normal' }));
+      if (cell.textDirection === 'btLr' || cell.textDirection === 'tbRl') {
+        td.style.position = 'relative';
+        const wrap = document.createElement('div');
+        wrap.style.position = 'absolute';
+        wrap.style.inset = '0';
+        wrap.style.display = 'flex';
+        wrap.style.alignItems = 'center';
+        wrap.style.justifyContent = 'center';
+        wrap.style.pointerEvents = 'none';
+        const inner = document.createElement('div');
+        inner.style.whiteSpace = 'nowrap';
+        inner.style.transformOrigin = 'center center';
+        inner.style.transform = cell.textDirection === 'btLr' ? 'rotate(-90deg)' : 'rotate(90deg)';
+        for (const pEl of cell.paragraphs) {
+          inner.appendChild(renderParagraph(pEl, { lineHeight: 'normal' }));
+        }
+        wrap.appendChild(inner);
+        td.appendChild(wrap);
+      } else {
+        for (const pEl of cell.paragraphs) {
+          td.appendChild(renderParagraph(pEl, { lineHeight: 'normal' }));
+        }
       }
       tr.appendChild(td);
     }

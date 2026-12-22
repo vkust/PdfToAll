@@ -12,13 +12,17 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.25 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
+**Status:** v0.1.26 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
 flow mode (`--docx-mode flow`) groups OCR lines into logical paragraphs, lists and tables. The desktop preview
 now matches the produced files: the printable XLSX “Документ” sheet reproduces the whole document (tables,
 merges, fills, signatures), OCR paragraphs and inline bold/italic runs render as in the editable DOCX; sheet
-order is “Документ”, tables, `Index`. OCR engines update through engine pack 1.0.3. The native pipeline works
+order is “Документ”, tables, `Index`. OCR engines update through engine pack 1.0.4. The native pipeline works
 end to end and is covered by tests; XLSX numbers, PPTX geometry, lists, headers/footers and broken-PDF errors
-are fixed. Neural adapters (docling, marker) preserve geometry, headings, lists and tables; docling uses EasyOCR
+are fixed. Formatting detection is improved: paragraphs with first-line indents and justification, inline
+bold/italic runs, semantic heading levels (chapters/subsections), lettered and numbered lists with restarted
+numbering, dot-leader TOCs, rotated table headers (vertical text in DOCX/XLSX and their previews), filtering of
+white background rectangles (phantom tables/images), and keeping text over background shape layers. Neural
+adapters (docling, marker) preserve geometry, headings, lists and tables; docling uses EasyOCR
 for Russian/English, and `--engine auto` routes via `detect()`. The CLI supports batch mode
 (files/directories) and `pdftoall serve` (the local API is included in Windows/Linux builds); the API has
 background jobs with progress and cancellation. Tauri 2 desktop shell (`desktop/`): drag & drop, batch queue,
@@ -48,18 +52,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.25_amd64.deb
+sudo dpkg -i pdftoall_0.1.26_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.25-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.26-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.25-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.26-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.25-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.25_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.25_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
+Windows: unzip `pdftoall-0.1.26-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.26_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.26_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
 started by the app when port 8765 is free; an external API (`pdftoall serve --port 8765` or
 `uvicorn pdftoall.api:app --port 8765`) is also supported.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.

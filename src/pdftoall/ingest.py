@@ -22,7 +22,18 @@ from dataclasses import dataclass, field
 
 import pdfplumber
 
-from .model import Block, Document, ImageAsset, Page, Table, TableCell, TextLine, TextRun, sanitize_text
+from .model import (
+    Block,
+    Document,
+    ImageAsset,
+    Page,
+    Table,
+    TableCell,
+    TextLine,
+    TextRun,
+    cell_visual_lines,
+    sanitize_text,
+)
 
 BULLET_PREFIXES = ("•", "·", "●", "▪", "-", "*", "\u2014", "\u2013")
 DASH_MARKERS = ("-", "\u2013", "\u2014")
@@ -35,6 +46,20 @@ GAP_FACTOR = 1.55      # vertical gap / font size above which a new block starts
 HEADING_RATIO = 1.18
 EDGE_BAND = 0.08       # top/bottom page strip where running headers/footers live
 NUMBERED_MARKER_RE = re.compile(r"^(\d{1,3}[.)])\s+")
+# Require ")" so author initials like "A. B. Surname" are not lettered list items.
+LETTERED_MARKER_RE = re.compile(r"^([а-яёa-z][)])\s+", re.IGNORECASE)  # noqa: RUF001
+SUBSECTION_RE = re.compile(r"^(\d+(?:\.\d+)+)\.?\s+")
+HEADING_ONE_WORDS = {
+    "ВВЕДЕНИЕ",
+    "ЗАКЛЮЧЕНИЕ",
+    "СОДЕРЖАНИЕ",
+    "ОГЛАВЛЕНИЕ",
+    "БИБЛИОГРАФИЧЕСКИЙ СПИСОК",
+    "СПИСОК ЛИТЕРАТУРЫ",
+    "ПРИЛОЖЕНИЕ",
+}
+TOC_LEADER_RE = re.compile(r"(?:…{2,}|\.{4,}|(?:\.\s*){4,})")
+TOC_ENTRY_END_RE = re.compile(r"[.…]{2,}[.…\s]*\d+\s*$")
 PAGE_NUMBER_RE = re.compile(
     r"^(?:(?:page|стр\.?|страница)\s*)?\d+(?:\s*(?:/|of|из)\s*\d+)?$", re.IGNORECASE
 )
@@ -46,7 +71,7 @@ def _clean_font_name(name: str) -> str:
     low = raw.lower()
     if not raw:
         return ""
-    if any(token in low for token in ("times", "nimbusrom", "liberationserif", "freeserif", "tinos")):
+    if any(token in low for token in ("times", "nimbusrom", "liberationserif", "freeserif", "tinos", "newton")):
         return "Times New Roman"
     if any(
         token in low
@@ -110,6 +135,22 @@ def _color_hex(value) -> str:
         r, g, b = r / 255.0, g / 255.0, b / 255.0
     rgb = tuple(max(0, min(255, round(v * 255))) for v in (r, g, b))
     return "#{:02X}{:02X}{:02X}".format(*rgb)
+
+
+def _is_white_fill_rect(item: dict) -> bool:
+    """True for a translucent/opaque pure-white filled rectangle with no stroke.
+
+    Word/Acrobat PDFs often paint invisible white text-line backgrounds and cell
+    backdrops as filled rects. pdfplumber mistakes them for table cells and our
+    vector-graphics extractor mistakes them for charts; they must be ignored for
+    structure detection (they remain harmless in the decoration layer).
+    """
+    if not item.get("fill") or item.get("stroke"):
+        return False
+    color = _color_hex(item.get("non_stroking_color"))
+    if len(color) != 7 or not color.startswith("#"):
+        return False
+    return min(int(color[i : i + 2], 16) for i in (1, 3, 5)) >= 245
 
 
 def _is_bold_font(font: str) -> bool:
@@ -335,20 +376,39 @@ def _rotated_lines_from_chars(chars: list[dict]) -> list[_Line]:
     return out
 
 
-def _lines_from_chars(chars: list[dict], y_tol: float = 2.0) -> list[_Line]:
+def _lines_from_chars(chars: list[dict], y_tol: float = 4.5) -> list[_Line]:
     """Group characters into visual lines, splitting columns/far segments."""
     upright = [ch for ch in chars if _char_rotation(ch) == 0.0]
+    space_chars = [ch for ch in upright if not str(ch.get("text", "")).strip()]
     rotated = [ch for ch in chars if _char_rotation(ch) != 0.0]
     rows: list[list[dict]] = []
-    for ch in sorted(upright, key=lambda c: (round(c["top"], 1), c["x0"])):
-        if not ch.get("text", "").strip():
-            continue
+    for ch in sorted((c for c in upright if str(c.get("text", "")).strip()), key=lambda c: (round(c["top"], 1), c["x0"])):
         for row in rows:
             if abs(row[-1]["top"] - ch["top"]) <= y_tol:
                 row.append(ch)
                 break
         else:
             rows.append([ch])
+
+    def has_space_glyph(prev: dict, ch: dict) -> bool:
+        """A whitespace glyph right after the previous token means a word gap.
+
+        Justified PDFs stretch the *advance after* the space glyph, leaving a
+        huge blank tail; checking the gap's start catches it. Leading spaces
+        that belong to the next column/field start at the far end of the gap
+        and must not hide a real column break.
+        """
+        if not space_chars:
+            return False
+        y0 = min(float(prev["top"]), float(ch["top"])) - y_tol
+        y1 = max(float(prev["bottom"]), float(ch["bottom"])) + y_tol
+        tol = max(0.8, min(float(prev["size"]), float(ch["size"])) * 0.2)
+        for sp in space_chars:
+            if not (y0 <= (float(sp["top"]) + float(sp["bottom"])) / 2.0 <= y1):
+                continue
+            if abs(float(sp["x0"]) - float(prev["x1"])) <= tol and float(sp["x1"]) <= float(ch["x0"]) + 1.0:
+                return True
+        return False
 
     lines: list[_Line] = []
     for row in rows:
@@ -357,10 +417,30 @@ def _lines_from_chars(chars: list[dict], y_tol: float = 2.0) -> list[_Line]:
         for ch in row[1:]:
             prev = segments[-1][-1]
             gap = ch["x0"] - prev["x1"]
-            # Large horizontal gaps separate columns / author grids / header
-            # sides / page numbers. Normal word spaces are far narrower; an
-            # em-scale gap separates layout segments.
-            if gap > max(8.0, max(ch["size"], prev["size"]) * 1.25):
+            # Word spaces can be stretched to 1-2em (justified paragraphs);
+            # only a wide gap without whitespace glyphs is a column/field break.
+            split_gap = max(18.0, max(ch["size"], prev["size"]) * 2.8)
+            marker_text = _char_text(prev.get("text", ""))
+            prev_font = str(prev.get("fontname", "") or "").lower()
+            # Dashes stay attached to their item text (a wide dash gap is just a
+            # normal space); only symbol bullets need to become standalone lines
+            # so _merge_markers can record their glyph bbox.
+            standalone_marker = (
+                len(segments[-1]) == 1
+                and (
+                    marker_text in {"•", "●", "▪", "■", "◆", "□", "❖"}
+                    or marker_text in ("(cid:127)", "\x7f")
+                    or (
+                        marker_text in BULLET_GLYPHS
+                        and ("dingbat" in prev_font or "symbol" in prev_font)
+                    )
+                )
+            )
+            marker_split = standalone_marker and gap > max(
+                4.0, max(ch["size"], prev["size"]) * 0.6
+            )
+            column_split = gap > split_gap and not has_space_glyph(prev, ch)
+            if marker_split or column_split:
                 segments.append([ch])
             else:
                 segments[-1].append(ch)
@@ -449,6 +529,9 @@ def _match_list_marker(text: str) -> tuple[str, str] | None:
     numbered = NUMBERED_MARKER_RE.match(t)
     if numbered:
         return numbered.group(1), t[numbered.end():].strip()
+    lettered = LETTERED_MARKER_RE.match(t)
+    if lettered:
+        return lettered.group(1), t[lettered.end():].strip()
     ch = t[0]
     if ch not in BULLET_PREFIXES:
         return None
@@ -504,20 +587,23 @@ def _strip_furniture(
     removed: list[list[_Line]] = []
     for index, lines in enumerate(page_lines):
         height = page_heights[index]
-        inside = [ln for ln in lines if not _is_edge_line(ln, height)]
-        body = _body_size(inside or lines)
         kept: list[_Line] = []
         dropped: list[_Line] = []
         for line in lines:
+            stripped = line.text.strip()
+            near_page_edge = line.top <= height * 0.12 or line.bottom >= height * 0.88
+            page_digits = re.findall(r"\d+", stripped)
+            if (
+                PAGE_NUMBER_RE.match(stripped)
+                and page_digits
+                and all(len(d) <= 3 for d in page_digits)
+                and near_page_edge
+            ):
+                dropped.append(line)
+                continue
             if _is_edge_line(line, height):
                 key = _furniture_key(line.text)
                 if len(key_pages.get(key, ())) >= 2:
-                    dropped.append(line)
-                    continue
-                if PAGE_NUMBER_RE.match(line.text.strip()):
-                    dropped.append(line)
-                    continue
-                if line.size < body * 0.95:
                     dropped.append(line)
                     continue
             kept.append(line)
@@ -586,25 +672,64 @@ def _extract_images(page, text_chars: int) -> list[Block]:
     return blocks
 
 
-def _block_alignment(lines: list[_Line]) -> str:
-    if len(lines) < 2:
+def _line_alignment_hint(line: _Line, page_width: float) -> str:
+    """Guess centered/right alignment for a single visual line from page geometry."""
+    if page_width <= 0:
+        return ""
+    width = float(line.x1) - float(line.x0)
+    if width <= 1.0:
+        return ""
+    center = (float(line.x0) + float(line.x1)) / 2.0
+    # Only narrow/indented lines can be centered; full body-width lines are
+    # paragraphs even though their center equals the page center.
+    if (
+        width < page_width * 0.74
+        and float(line.x0) >= page_width * 0.135
+        and abs(center - page_width / 2.0) <= max(3.0, page_width * 0.015)
+    ):
+        return "center"
+    if (
+        float(line.x0) > page_width * 0.55
+        and float(line.x1) >= page_width * 0.82
+        and width < page_width * 0.34
+        and center > page_width / 2.0
+    ):
+        return "right"
+    return ""
+
+
+def _block_alignment(lines: list[_Line], page_width: float = 0.0) -> str:
+    if not lines:
         return "left"
+    if len(lines) == 1:
+        return _line_alignment_hint(lines[0], page_width) or "left"
     centers = [(ln.x0 + ln.x1) / 2.0 for ln in lines]
     lefts = [ln.x0 for ln in lines]
     rights = [ln.x1 for ln in lines]
     widths = [ln.x1 - ln.x0 for ln in lines]
-    # Justified paragraphs commonly have an indented first line, so compare
-    # continuation lines' left edges rather than all lines including the first.
-    if (
-        len(lines) >= 3
-        and max(lefts[1:]) - min(lefts[1:]) <= 2.0
-        and max(rights[:-1]) - min(rights[:-1]) <= 2.0
-        and rights[-1] < max(rights[:-1]) - 3.0
-    ):
-        return "justify"
     if max(centers) - min(centers) <= 3.0 and max(widths) - min(widths) > 4.0:
         return "center"
-    if max(rights) - min(rights) <= 3.0 and max(widths) - min(widths) > 4.0:
+    # Justified paragraphs (and left-aligned indented paragraphs) share a stable
+    # left edge on continuation lines. Full non-last lines share the right edge;
+    # the final line may be short or full width.
+    continuation_lefts = lefts[1:]
+    cont_left = min(continuation_lefts)
+    continuation_stable = max(continuation_lefts) - cont_left <= 2.5
+    near_left_margin = page_width <= 0 or cont_left <= page_width * 0.38
+    nonlast_rights = rights[:-1]
+    nonlast_aligned = max(nonlast_rights) - min(nonlast_rights) <= 2.5
+    if (
+        continuation_stable
+        and near_left_margin
+        and nonlast_aligned
+        and rights[-1] <= max(nonlast_rights) + 2.5
+    ):
+        return "justify"
+    if (
+        max(rights) - min(rights) <= 2.5
+        and max(widths) - min(widths) > 4.0
+        and max(lefts) - min(lefts) > 4.0
+    ):
         return "right"
     return "left"
 
@@ -636,28 +761,80 @@ def _text_lines_from(cur: list[_Line]) -> list[TextLine]:
     ]
 
 
-def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
+METADATA_LINE_RE = re.compile(r"^(?:УДК|ББК|ISBN|ISSN|UDC)\b", re.IGNORECASE)
+
+
+def _line_all_bold(line: _Line) -> bool:
+    runs = [run for run in (line.runs or []) if run.text.strip()]
+    return all(run.bold for run in runs) if runs else bool(line.bold)
+
+
+def _heading_level(text: str, default_level: int) -> int:
+    stripped = " ".join(text.split())
+    if not stripped:
+        return default_level
+    sub = SUBSECTION_RE.match(stripped)
+    if sub:
+        return min(4, 1 + sub.group(1).count("."))
+    if re.match(r"^(?:ГЛАВА|CHAPTER)\b", stripped, re.IGNORECASE):
+        return 1
+    if stripped.upper() in HEADING_ONE_WORDS:
+        return 1
+    if (
+        stripped == stripped.upper()
+        and any(ch.isalpha() for ch in stripped)
+        and len(stripped) >= 16
+        and len(stripped.split()) >= 2
+        and not re.search(r"\b[А-ЯЁA-Z]\.", stripped)  # noqa: RUF001
+    ):
+        return 1
+    return default_level if default_level in (1, 2, 3, 4) else 3
+
+
+def _blocks_from_lines(
+    lines: list[_Line], body_size: float, page_width: float = 0.0
+) -> list[Block]:
     blocks: list[Block] = []
+    content_left = min((ln.x0 for ln in lines), default=0.0)
 
     # Keep separate open blocks so parallel columns / same-row segments (author
     # grids, headers, footers, two-column pages) never get stacked as one
     # paragraph's sequential lines.
-    def flush(cur: list[_Line]) -> None:
+    def flush(cur: list[_Line], *, toc: bool = False) -> None:
         if not cur:
             return
-        text = " ".join(ln.text for ln in cur).strip()
-        text = " ".join(text.split())
+        parts: list[str] = []
+        for ln in cur:
+            piece = " ".join(ln.text.split()).strip()
+            if not piece:
+                continue
+            if parts and not parts[-1].endswith(("-", "\u00ad")):
+                parts.append(" ")
+            parts.append(piece)
+        text = "".join(parts).strip()
         size = statistics.median([ln.size for ln in cur])
-        bold = all(ln.bold for ln in cur)
+        bold = all(_line_all_bold(ln) for ln in cur)
         marker = ""
         marker_bbox = None
         marker_body_bbox = None
         marker_font = ""
         marker_size = 0.0
         marked = _match_list_marker(text)
+        if not marked and blocks:
+            prev_block = blocks[-1]
+            missing_dot = re.match(r"^(\d{1,3})\s+(.+)$", text, re.S)
+            if (
+                missing_dot
+                and prev_block.kind == "bullet"
+                and prev_block.marker
+                and prev_block.marker.rstrip(".)").isdigit()
+                and int(prev_block.marker.rstrip(".)")) + 1 == int(missing_dot.group(1))
+                and cur[0].x0 > content_left + max(6.0, size * 0.5)
+            ):
+                marked = (f"{missing_dot.group(1)}.", missing_dot.group(2).strip())
         if size >= body_size * HEADING_RATIO:
             ratio = size / body_size
-            kind, level = "heading", (1 if ratio >= 1.65 else 2 if ratio >= 1.35 else 3)
+            kind, level = "heading", (1 if ratio >= 1.55 else 2 if ratio >= 1.32 else 3)
         elif marked:
             marker, text = marked
             kind, level = "bullet", 0
@@ -670,8 +847,34 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
             kind, level = "caption", 0
         else:
             kind, level = "paragraph", 0
-        if bold and kind == "paragraph" and len(text) < 90 and not text.endswith("."):
+        if (
+            bold
+            and kind == "paragraph"
+            and not METADATA_LINE_RE.match(text)
+            and len(text) < 140
+            and not text.endswith((".", "-", "\u2013", "\u2014"))
+        ):
             kind, level = "heading", 3
+        if kind == "heading":
+            level = _heading_level(text, level)
+        align = _block_alignment(cur, page_width)
+        if kind == "bullet" and len(cur) == 1:
+            align = "left"
+        first_line_indent = 0.0
+        if kind == "paragraph" and len(cur) >= 2 and align in ("justify", "left"):
+            base_left = statistics.median(ln.x0 for ln in cur[1:])
+            indent = cur[0].x0 - base_left
+            if indent > max(4.0, size * 0.4):
+                first_line_indent = round(indent, 2)
+        if toc:
+            kind, level, marker = "paragraph", 0, ""
+            align = "left"
+            first_line_indent = 0.0
+            if len(cur) >= 2:
+                base_left = statistics.median(ln.x0 for ln in cur[1:])
+                indent = cur[0].x0 - base_left
+                if indent > max(4.0, size * 0.4):
+                    first_line_indent = round(indent, 2)
         font_counts: dict[str, int] = {}
         for ln in cur:
             if ln.font_name:
@@ -697,17 +900,68 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
                 font_name=font_name,
                 italic=italic,
                 color=block_color,
-                align=_block_alignment(cur),
+                align=align,
                 lines=text_lines,
                 marker_bbox=marker_bbox,
                 marker_body_bbox=marker_body_bbox,
                 marker_font=marker_font,
                 marker_size=marker_size,
+                first_line_indent=first_line_indent,
                 rotation=cur[0].rotation
                 if cur and all(abs(ln.rotation - cur[0].rotation) < 1.0 for ln in cur)
                 else 0.0,
             )
         )
+
+    def starts_new_paragraph(group: list[_Line], line: _Line) -> bool:
+        if not group or page_width <= 0:
+            return False
+        if METADATA_LINE_RE.match(group[-1].text.strip()):
+            return True
+        align = _block_alignment(group, page_width)
+        if align in ("center", "right"):
+            return False
+        indent_limit = max(6.0, line.size * 0.5)
+        if len(group) >= 2:
+            base = statistics.median(ln.x0 for ln in group[1:])
+            if line.x0 > base + indent_limit:
+                return True
+        # A new indented paragraph can follow a one-line bullet/paragraph whose
+        # own first line shares the same indent; look at the page's left margin.
+        return bool(
+            line.x0 > content_left + indent_limit
+            and line.x0 <= content_left + max(30.0, page_width * 0.10)
+            and re.search(r"[.!?…]\s*$", group[-1].text.strip())
+            and line.text[:1].isupper()
+        )
+
+    leader_lines = sum(1 for line in lines if TOC_LEADER_RE.search(line.text))
+    if leader_lines >= 3:
+        # Table of contents: keep each entry (including wrapped title lines)
+        # intact and left-aligned. Prose grouping would merge adjacent entries
+        # and justify their dot leaders into huge gaps.
+        groups: list[tuple[list[_Line], bool]] = []
+        current: list[_Line] = []
+        for line in lines:
+            stripped = line.text.strip()
+            standalone_heading = (
+                stripped.upper() in HEADING_ONE_WORDS and not TOC_LEADER_RE.search(stripped)
+            )
+            if standalone_heading:
+                if current:
+                    groups.append((current, True))
+                    current = []
+                groups.append(([line], False))
+                continue
+            if current and TOC_ENTRY_END_RE.search(current[-1].text.strip()):
+                groups.append((current, True))
+                current = []
+            current.append(line)
+        if current:
+            groups.append((current, True))
+        for group, is_toc in groups:
+            flush(group, toc=is_toc)
+        return blocks
 
     open_blocks: list[list[_Line]] = []
     for line in lines:
@@ -723,11 +977,27 @@ def _blocks_from_lines(lines: list[_Line], body_size: float) -> list[Block]:
             # segments on the same/other columns start their own blocks.
             overlap = min(line.x1, prev.x1) - max(line.x0, prev.x0)
             narrower = max(1.0, min(line.x1 - line.x0, prev.x1 - prev.x0))
-            if overlap < 0.35 * narrower:
+            prev_indented = prev.x0 > content_left + max(6.0, prev.size * 0.5)
+            line_at_margin = abs(line.x0 - content_left) <= max(3.0, line.size * 0.25)
+            if overlap < 0.35 * narrower and not (prev_indented and line_at_margin):
                 continue
             if abs(line.size - prev.size) > 0.6:
                 continue
-            if _is_bullet(line.text) or prev.text.endswith(("!", "?")):
+            hyphen_continuation = prev.text.rstrip().endswith(("-", "\u00ad"))
+            if _line_all_bold(line) != _line_all_bold(prev) and not hyphen_continuation:
+                continue
+            if METADATA_LINE_RE.match(line.text.strip()):
+                continue
+            if page_width > 0:
+                prev_hint = _line_alignment_hint(prev, page_width)
+                line_hint = _line_alignment_hint(line, page_width)
+                if prev_hint != line_hint and (prev_hint or line_hint):
+                    continue
+            if _is_bullet(line.text) and not prev.text.rstrip().endswith(("№", "No", "N")):
+                continue
+            if prev.text.endswith(("!", "?")):
+                continue
+            if starts_new_paragraph(group, line):
                 continue
             target = group
             break
@@ -788,6 +1058,9 @@ def _extract_vector_graphics(
             # chart graphics: leave them to the decoration layer so the text
             # above them stays editable instead of being baked into a PNG.
             if kind == "rect" and min(box_w, box_h) <= 3.0:
+                continue
+            # Invisible white text-line/cell backgrounds are not graphics.
+            if kind == "rect" and _is_white_fill_rect(item):
                 continue
             # Page backgrounds and full-width/height rules are furniture, not graphics.
             if box_w >= 0.85 * width and box_h >= 0.85 * height:
@@ -943,11 +1216,12 @@ def _extract_table(page, found, rows: list[list[str]]) -> Table:
         if r0 >= n_rows or c0 >= n_cols:
             continue
         c1, r1 = min(c1, n_cols), min(r1, n_rows)
-        if meta[r0][c0] is not None:
-            # Keep the smaller origin cell (pdfplumber can emit nested duplicates).
-            existing = meta[r0][c0]
-            if existing and existing.bbox and (existing.bbox[2] - existing.bbox[0]) <= (cell_box[2] - cell_box[0]):
-                continue
+        span_slots = [(rr, cc) for rr in range(r0, r1) for cc in range(c0, c1)]
+        if any(meta[rr][cc] is not None or (rr, cc) in covered for rr, cc in span_slots):
+            # Nested/overlapping cells from the PDF grid would make Office
+            # merges invalid (MergedCell is read-only for openpyxl); first
+            # valid non-overlapping cell wins.
+            continue
         meta[r0][c0] = TableCell(
             bbox=(round(cell_box[0], 2), round(cell_box[1], 2), round(cell_box[2], 2), round(cell_box[3], 2)),
             rowspan=r1 - r0,
@@ -1010,6 +1284,15 @@ def _extract_table(page, found, rows: list[list[str]]) -> Table:
                 cell.italic = sum(_is_italic_font(str(ch.get("fontname", "") or "")) for ch in chars) > len(chars) / 2
                 cell.color = _dominant([_color_hex(ch.get("non_stroking_color")) for ch in chars])
                 cell.align = _cell_alignment(chars, (cx0, ctop, cx1, cbottom))
+                rotations = [
+                    _char_rotation(ch)
+                    for ch in chars
+                    if str(ch.get("text", "")).strip()
+                ]
+                rotated = [r for r in rotations if r != 0.0]
+                if rotated and len(rotated) > len(rotations) / 2:
+                    cell.rotation = _dominant([str(r) for r in rotated])
+                    cell.rotation = float(cell.rotation) if cell.rotation else 0.0
                 cell.pad_left = max(0.0, min(float(ch["x0"]) for ch in chars) - cx0)
                 cell.pad_right = max(0.0, cx1 - max(float(ch["x1"]) for ch in chars))
                 cell.pad_top = max(0.0, min(float(ch["top"]) for ch in chars) - ctop)
@@ -1057,8 +1340,29 @@ def _extract_table(page, found, rows: list[list[str]]) -> Table:
             border_colors.append(color)
     border_color = _dominant(border_colors)
     border_width = statistics.median(border_widths) if border_widths else 0.0
+    # Rebuild rows from rotation-aware visual lines: pdfplumber's extract()
+    # returns vertically rotated headers reversed ("цясеМ" instead of
+    # "Месяц"). cell.runs already contain correctly ordered text.
+    plain_rows: list[list[str]] = [["" for _ in range(n_cols)] for _ in range(n_rows)]
+    for r in range(n_rows):
+        for c in range(n_cols):
+            cell = meta[r][c]
+            if cell is None:
+                continue
+            visual = cell_visual_lines(cell)
+            text = " ".join(
+                "".join(run.text for run in line).strip() for line in visual if line
+            )
+            text = " ".join(sanitize_text(text).split())
+            if text:
+                cell.text = text
+                plain_rows[r][c] = text
+            elif r < len(rows) and c < len(rows[r]):
+                fallback = sanitize_text(rows[r][c])
+                cell.text = fallback
+                plain_rows[r][c] = fallback
     return Table(
-        rows=rows,
+        rows=plain_rows,
         bbox=bbox,
         col_edges=[round(v, 2) for v in x_edges],
         row_edges=[round(v, 2) for v in y_edges],
@@ -1352,6 +1656,24 @@ def attach_digital_images(doc: Document, path: str) -> Document:
     return doc
 
 
+def _find_tables_ignoring_white(page):
+    """page.find_tables() without invisible white background rectangles.
+
+    Acrobat PDFMaker paints white per-line/background fills; pdfplumber treats
+    every filled rect as a table cell, producing phantom one-column tables on
+    prose pages and nested overlapping tables around real tables.
+    """
+    rects = list(page.objects.get("rect", []))
+    filtered = [rect for rect in rects if not _is_white_fill_rect(rect)]
+    if len(filtered) == len(rects):
+        return page.find_tables()
+    page.objects["rect"] = filtered
+    try:
+        return page.find_tables()
+    finally:
+        page.objects["rect"] = rects
+
+
 def parse_pdf(path: str, engine: str = "native") -> Document:
     """Parse a born-digital PDF into the unified model."""
     raw_pages: list[tuple[int, float, float, list[_Line], list[Table], list[Block], ImageAsset | None]] = []
@@ -1363,12 +1685,14 @@ def parse_pdf(path: str, engine: str = "native") -> Document:
             tables: list[Table] = []
             table_boxes: list[tuple[float, float, float, float]] = []
             try:
-                for found in page.find_tables():
+                for found in _find_tables_ignoring_white(page):
                     rows = [
-                        [sanitize_text(" ".join((c or "").split())) for c in row]
+                        [
+                            sanitize_text(" ".join(str(c or "").split()))
+                            for c in row
+                        ]
                         for row in found.extract()
                     ]
-                    rows = [r for r in rows if any(cell for cell in r)]
                     if not rows:
                         continue
                     bbox = tuple(round(v, 2) for v in found.bbox)
@@ -1432,14 +1756,14 @@ def parse_pdf(path: str, engine: str = "native") -> Document:
         raw_pages, cleaned_lines, removed_lines, strict=True
     ):
         body = _body_size(lines)
-        blocks = _blocks_from_lines(lines, body)
+        blocks = _blocks_from_lines(lines, body, width)
         for t in tables:
             blocks.append(Block(kind="table", bbox=t.bbox or (0.0, 0.0, 0.0, 0.0), table=t))
         blocks.extend(images)
         blocks.sort(key=lambda b: (b.bbox[1], b.bbox[0]))
         furniture_blocks = [
             Block(**{**block.__dict__, "kind": "footer"})
-            for block in _blocks_from_lines(furniture_lines, body)
+            for block in _blocks_from_lines(furniture_lines, body, width)
         ]
         pages.append(
             Page(
