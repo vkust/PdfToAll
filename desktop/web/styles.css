@@ -418,6 +418,18 @@ button { cursor: pointer; }
 .pptx-slide-head { display: flex; justify-content: space-between; font-size: 10px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 6px; }
 .pptx-slide p { margin: 0 0 4px; line-height: 1.45; font-size: 12px; }
 .pptx-slide p:last-child { margin-bottom: 0; }
+.pptx-slide-head + .pptx-canvas { box-shadow: 0 0 0 1px rgba(30, 41, 36, .12), 0 2px 6px rgba(24, 33, 28, .06); }
+.pptx-canvas { position: relative; background: #fff; overflow: hidden; box-sizing: content-box; }
+.pptx-canvas .pp-box { position: absolute; box-sizing: border-box; margin: 0; }
+.pptx-canvas .pp-text { transform-origin: center center; }
+.pptx-canvas .pp-textbody { width: 100%; }
+.pptx-canvas .pp-p { margin: 0; white-space: inherit; min-height: 0; }
+.pptx-canvas .pp-pic { display: block; object-fit: fill; border: 0; }
+.pptx-canvas .pp-table-frame { overflow: visible; }
+.pptx-canvas .pp-table { border-collapse: collapse; border-spacing: 0; table-layout: fixed; margin: 0; padding: 0; background: transparent; }
+.pptx-canvas .pp-table td { padding: 0; margin: 0; box-sizing: border-box; overflow: hidden; vertical-align: middle; font-family: 'Times New Roman', 'Liberation Serif', serif; background: transparent; }
+.pptx-canvas .pp-vtext { overflow: hidden; }
+.pptx-canvas .pp-vtext .pp-textbody { width: auto; }
 .result-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 
 /* ---------------------------------------------------------------- overlay & toasts */

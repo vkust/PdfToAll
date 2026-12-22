@@ -1,6 +1,7 @@
 import * as pdfjsLib from './vendor/pdf.min.mjs';
 import { tryRenderLayoutDocx } from './layout-preview.js';
 import { parseXlsxWorkbook, renderXlsxSheet } from './xlsx-preview.js';
+import { tryRenderPptxPreview } from './pptx-preview.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 const STANDARD_FONTS_URL = new URL('./vendor/standard_fonts/', import.meta.url).href;
@@ -1189,6 +1190,17 @@ async function renderResultContent(fmt, data, container, item, token) {
   }
 
   if (fmt === 'pptx') {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    let rendered = false;
+    if (window.JSZip) {
+      try {
+        rendered = await tryRenderPptxPreview(bytes, container);
+      } catch (error) {
+        console.warn('visual PPTX preview failed, using text fallback', error);
+      }
+    }
+    if (token !== state.resultRenderToken) return;
+    if (rendered) return;
     if (!window.fflate) throw new Error('fflate не загружен');
     const entries = window.fflate.unzipSync(data);
     const slideNames = Object.keys(entries)

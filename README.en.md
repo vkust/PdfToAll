@@ -12,11 +12,14 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.26 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
+**Status:** v0.1.27 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
 flow mode (`--docx-mode flow`) groups OCR lines into logical paragraphs, lists and tables. The desktop preview
 now matches the produced files: the printable XLSX “Документ” sheet reproduces the whole document (tables,
 merges, fills, signatures), OCR paragraphs and inline bold/italic runs render as in the editable DOCX; sheet
-order is “Документ”, tables, `Index`. OCR engines update through engine pack 1.0.4. The native pipeline works
+order is “Документ”, tables, `Index`; PPTX is rendered by a visual offline preview (slides with text, pictures
+and tables including merges, borders and vertical headers) instead of a text list. PPTX tables preserve
+merges, borders, multiline cells and rotated headers; long tables (>16 rows) continue on new slides with a
+repeated header. OCR engines update through engine pack 1.0.5. The native pipeline works
 end to end and is covered by tests; XLSX numbers, PPTX geometry, lists, headers/footers and broken-PDF errors
 are fixed. Formatting detection is improved: paragraphs with first-line indents and justification, inline
 bold/italic runs, semantic heading levels (chapters/subsections), lettered and numbered lists with restarted
@@ -26,7 +29,7 @@ adapters (docling, marker) preserve geometry, headings, lists and tables; doclin
 for Russian/English, and `--engine auto` routes via `detect()`. The CLI supports batch mode
 (files/directories) and `pdftoall serve` (the local API is included in Windows/Linux builds); the API has
 background jobs with progress and cancellation. Tauri 2 desktop shell (`desktop/`): drag & drop, batch queue,
-PDF/DOCX/XLSX/PPTX preview (layout-DOCX uses a custom offline renderer), NSIS and MSI installers; the API
+PDF/DOCX/XLSX/PPTX preview (layout-DOCX, XLSX and PPTX use custom offline renderers), NSIS and MSI installers; the API
 sidecar is bundled and started/stopped automatically by the app. On first launch the status shows “Запускаем
 локальный API…” instead of a false error, and sidecar diagnostics are written to
 `%LOCALAPPDATA%\PdfToAll\logs\api.log` / `api-server.log`; if port 8765 is busy in another app, the local API
@@ -52,18 +55,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.26_amd64.deb
+sudo dpkg -i pdftoall_0.1.27_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.26-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.27-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.26-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.27-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.26-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.26_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.26_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
+Windows: unzip `pdftoall-0.1.27-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.27_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.27_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
 started by the app when port 8765 is free; an external API (`pdftoall serve --port 8765` or
 `uvicorn pdftoall.api:app --port 8765`) is also supported.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
@@ -78,7 +81,7 @@ docling/marker are installed separately and are not part of the package.
 | Output | What you get |
 |---|---|
 | DOCX | **Layout-faithful by default**: page size/orientation from the PDF; text as editable Word paragraphs inside positioned text boxes (font, size, weight, italic, colour, justified lines); native floating tables with coordinates, cell widths/heights, fills, borders, merges and alignment; pictures and vector charts anchored at their bbox; form rules, banners and underlines as a background vector layer; headers/footers/page numbers kept in place. `--docx-mode flow` gives the classic linear DOCX with Word styles (`Heading 1..4`, `List Bullet`, `List Number`, `Table Grid`) |
-| PPTX | One slide per PDF page, **geometry preserved** (blocks and individual lines keep PDF positions), fonts/sizes/colours from native, native tables with fills/widths/alignment; vector form layer behind content |
+| PPTX | One slide per PDF page, **geometry preserved** (blocks and individual lines keep PDF positions), fonts/sizes/colours from native, native tables with merges/borders/fills/widths/alignment, multiline cells and rotated headers; long tables (>16 rows) continue on new slides with a repeated header; vector form layer behind content |
 | XLSX | One worksheet per detected table, styled header, cell fills/fonts/colours/alignment from the PDF (native), numbers stored as numbers, plus an index sheet |
 
 Raster images are extracted by native and docling (marker gets them attached from the digital PDF), and
@@ -152,8 +155,9 @@ Cancellation is cooperative — checked between parse/render stages and between 
 
 `desktop/` contains a Tauri 2 window with a static offline frontend (`desktop/web`): PDF drag & drop, batch queue,
 format/engine selection, progress/cancel via `/jobs`, source PDF preview (pdf.js) and result preview
-(DOCX — custom layout renderer for exact positioning and docx-preview for flow mode, XLSX — SheetJS,
-PPTX — extracted slide text), saving via the native Windows dialog.
+(DOCX — custom layout renderer for exact positioning and docx-preview for flow mode, XLSX — custom OOXML style
+renderer with SheetJS fallback, PPTX — custom offline slide renderer with text, pictures and tables, text list
+as fallback), saving via the native Windows dialog.
 The lightweight installer (~48 MB) bundles only `native`; for scans/OCR the sidebar has an **engine pack** install
 button (`docling` + `marker` + models, ~1.2 GB, one-time internet download): the pack is extracted to
 `%LOCALAPPDATA%\PdfToAll\engines\pack`, the API restarts with the pack's embedded Python and works offline afterwards.

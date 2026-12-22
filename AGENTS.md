@@ -209,11 +209,18 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `Confidential` в `page.blocks`). Для цифровых PDF блоки docling/marker получают реальные `lines` из PDF
   (включая italic/justify), поэтому их layout-DOCX близок к native; для сканов `lines` пустые → работает
   `estimate_font_size`.
-- `render/pptx.py` — геометрия 16:9 с единым масштабом; в v0.1.22: блоки с `Block.lines` рендерятся
+- `render/pptx.py` — геометрия 16:9 с единым масштабом; блоки с `Block.lines` рендерятся
   построчно отдельными textbox'ами без wrap (runs/цвета/шрифты/кегли), для OCR-блоков кегль через
   `estimate_font_size`; `Page.background` (и `furniture`) кладутся на слайд (фон первым); таблицы получают
   ширины колонок/высоты строк из `col_edges`/`row_edges`, заливки/цвета/шрифты/выравнивание из `Table.cells`,
   при фоновом слое/метаданных пустые ячейки без заливки, чтобы был виден оригинальный векторный слой.
+  **v0.1.27:** таблицы сохраняют `colspan`/`rowspan` (`cell.merge`), явные границы `a:lnL/R/T/B` со стилем
+  `No Style, No Grid` (`{2D5ABB26-0587-4C30-8999-92F81FD0307C}`) при `border_color`, многострочный текст
+  через `<a:br/>` и `line_spacing=0.95`, поля через `cell.margin_*` (`tcPr@marL/marR/marT/marB` — НЕ
+  `tf.margin_*`, который пишет `bodyPr` и не действует для таблиц; дефолтные 0.1 in ломали узкие колонки),
+  `TableCell.rotation=90` → `a:tcPr vert="vert270"` (270 → `vert`), `MAX_TABLE_ROWS=16` (таблица 14 строк
+  `P51_T3` не рвётся; >16 строк делится с повтором шапки), титульный слайд — явные textbox'ы на `blank`
+  layout (без дефолтных плейсхолдеров).
 - `render/xlsx.py` — лист «Документ» (первый в книге) + лист на таблицу + `Index` последним.
   «Документ» — весь документ целиком: текст, поля, таблицы, подписи, колонтитулы; 40-колоночная
   сетка по ширине страницы, объединения, ручные разрывы страниц, A4/ориентация, `fitToWidth=1`,
@@ -237,9 +244,19 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   высотами строк, `rowspan/colspan`, шрифтами, цветами, заливками, границами, выравниванием/переносом,
   межстрочным `1.25` (как Excel) и `vertical=center`→`middle`; `app.js` открывает первый лист книги
   («Документ»), масштабирует таблицу под панель; при ошибке парсера — fallback на простой SheetJS.
+- `desktop/web/pptx-preview.js` (ES-модуль, v0.1.27) — визуальный офлайн-предпросмотр PPTX на JSZip:
+  читает `ppt/presentation.xml` (`sldSz`, порядок `sldIdLst` через rels), слайды (`p:sp` с `xfrm/txBody/
+  pPr/algn/lnSpc/spcBef`, runs с `rPr@sz/b/i/u`, latin/ea, solidFill, bodyPr inset/anchor/wrap, placeholder),
+  картинки (`p:pic` + `r:embed` → blob URL), таблицы (`p:graphicFrame` → HTML `<table>` с ширинами
+  `a:gridCol`, высотами `a:tr@h`, `gridSpan`/`rowSpan` с пропуском `hMerge`/`vMerge`, `tcPr` fill/borders/
+  anchor/margins, `vert`/`vert270` через `writing-mode: vertical-rl` + `rotate(180deg)`); рисует каждую
+  страницу как `.pptx-canvas` фиксированного размера (96 dpi px) в карточке `.pptx-slide`, масштабирует CSS
+  `zoom` по ширине контейнера, до `MAX_RENDER_SLIDES=120`; `app.js` в ветке `fmt==='pptx'` сначала вызывает
+  `tryRenderPptxPreview`, при false/ошибке — старый текстовый список через fflate (до 40 слайдов); стили
+  `.pptx-canvas`/`.pp-*` в `desktop/web/styles.css`.
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
-  `ENGINE_PACK_VERSION=1.0.4`, `ENGINE_PACK_URL` → `v0.1.26/pdftoall-engines-1.0.4-windows-x64.zip` (актуально для 0.1.26; 1.0.3 остался на v0.1.25).
+  `ENGINE_PACK_VERSION=1.0.5`, `ENGINE_PACK_URL` → `v0.1.27/pdftoall-engines-1.0.5-windows-x64.zip` (актуально для 0.1.27; 1.0.4 остался на v0.1.26).
 - `convert.py` — фасад + путь через LibreOffice: `unoconvert --input-filter` (если установлен), иначе прямой
   `soffice --headless --infilter=... --convert-to ...` с временным профилем (`soffice_path()`: env
   `PDFTOALL_SOFFICE`, PATH или стандартные пути Windows; `--convert-to ext:filter` по-прежнему нельзя);
@@ -847,8 +864,8 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
    лицензии весов docling/marker (OpenRAIL-M и др.) требуют отдельной проверки перед перепаковкой; при аварийном
    завершении процесса sidecar/engine pack может остаться; успешное сохранение через нативный диалог `save_file` не
    автоматизировано; drag&drop HTML5 в реальном WebView2 не проверялся (работает `input type=file` и программный
-   drop в Edge). Ограничения превью: PDF до 60 страниц, PPTX — текст первых 40 слайдов; очень большие файлы
-   через base64 IPC лучше перевести на потоковый IPC.
+   drop в Edge). Ограничения превью: PDF до 60 страниц, визуальный PPTX — до 120 слайдов (fallback-список —
+   40); очень большие файлы через base64 IPC лучше перевести на потоковый IPC.
 5. **Подпись и зарубежные платформы не сделаны.** Authenticode/GPG-ключей нет; macOS dmg и arm64-сборки на
    Windows-машине не проверить (нужны macOS/arm64 runner и подпись); MSI/NSIS не подписаны.
 6. **Извлечение изображений и векторной графики проверено на синтетике и публичных PDF (native; docling — только
@@ -1450,7 +1467,15 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     arxiv_attention 9.23, irs_w9 docling 16.50 (auto → docling); 121 passed, 1 skipped, ruff/node чистые.
     Отчёт — `docs/layout_fidelity.md`. Осталось: точное совпадение шрифтов без установленных PDF-шрифтов,
     повёрнутый текст как картинка (не редактируемый), дальнейшее улучшение docling/marker на сканах.
-28. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+28. **[сделано]** PPTX и его предпросмотр (22.12.2026, v0.1.27): `render/pptx.py` — объединения ячеек,
+    явные границы/`No Style, No Grid`, многострочный текст `<a:br/>`, поля через `cell.margin_*`, поворот
+    `vert="vert270"`, отсутствие разрыва 14-строчной `P51_T3` (76 слайдов), титульный слайд на `blank`
+    layout; `desktop/web/pptx-preview.js` — визуальный офлайн-рендерер PPTX (слайды, текст, картинки,
+    таблицы с merge/границами/вертикальными заголовками), `app.js` вызывает его до текстового fallback.
+    Тесты `test_formatting_detection.py` (9 тестов), всего **149 passed, 1 skipped**, `ruff`/`node --check`
+    чистые; PowerPoint COM открывает экспорт (76 слайдов; sample 4 слайда), debug-оболочка через CDP
+    показывает на арктическом PDF 76 визуальных слайдов/3 таблицы/20 картинок/0 ошибок.
+29. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине; при желании — дальнейшее улучшение docling/marker на формах/сканах.
 
 ## Как передать мне работу обратно

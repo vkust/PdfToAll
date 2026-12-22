@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import zipfile
+from pathlib import Path
 
 import pytest
 from openpyxl import load_workbook
@@ -174,7 +175,7 @@ def test_white_background_rects_do_not_create_tables_or_images(tmp_path):
 
 def test_rotated_table_cell_direction_and_xlsx_rotation(tmp_path):
     from pdftoall.model import Block, Document, Page, Table, TableCell
-    from pdftoall.render import render_docx, render_xlsx
+    from pdftoall.render import render_docx, render_pptx, render_xlsx
 
     table = Table(
         rows=[["Месяц", "Отмены"], ["I", "1"]],
@@ -220,6 +221,109 @@ def test_rotated_table_cell_direction_and_xlsx_rotation(tmp_path):
     assert ws["A1"].alignment.text_rotation == 90
     assert ws["B1"].alignment.text_rotation == 90
     assert ws["A2"].alignment.text_rotation == 0
+
+    pptx = tmp_path / "rotated.pptx"
+    render_pptx(doc, str(pptx), title_slides=False)
+    from pptx import Presentation
+
+    with zipfile.ZipFile(pptx) as zf:
+        slide_xml = zf.read("ppt/slides/slide1.xml").decode("utf-8")
+    assert 'vert="vert270"' in slide_xml
+    assert "<a:lnL" in slide_xml
+    cells = [
+        [cell.text for cell in shape.table.rows[0].cells]
+        for shape in Presentation(pptx).slides[0].shapes
+        if shape.has_table
+    ]
+    assert cells and cells[0][0] == "Месяц"
+
+
+def test_pptx_table_preserves_merges_lines_and_restarts_title_layout(tmp_path):
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    from pdftoall.model import Block, Document, Page, Table, TableCell
+    from pdftoall.render import render_pptx
+
+    table = Table(
+        rows=[["Заголовок", ""], ["Первая\nВторая", "1"]],
+        bbox=(20.0, 40.0, 220.0, 140.0),
+        col_edges=[20.0, 120.0, 220.0],
+        row_edges=[40.0, 70.0, 100.0],
+        cells=[
+            [
+                TableCell(text="Заголовок", colspan=2, font_size=10.0, align="center"),
+                None,
+            ],
+            [
+                TableCell(text="Первая\nВторая", font_size=10.0),
+                TableCell(text="1", font_size=10.0, align="center"),
+            ],
+        ],
+        border_color="#000000",
+        border_width=0.5,
+    )
+    doc = Document(
+        title="Название",
+        pages=[
+            Page(
+                number=1,
+                width=419.52,
+                height=595.32,
+                blocks=[Block(kind="table", bbox=(20.0, 40.0, 220.0, 140.0), table=table)],
+            )
+        ],
+    )
+    out = tmp_path / "merged-table.pptx"
+    render_pptx(doc, str(out))
+    prs = Presentation(out)
+    assert len(prs.slides) == 2
+    cover = prs.slides[0]
+    texts = [shape.text_frame.text for shape in cover.shapes if shape.has_text_frame]
+    assert texts[0] == "Название" and "Converted from PDF · 1 pages" in texts[1]
+    assert all(shape.shape_type == MSO_SHAPE_TYPE.TEXT_BOX for shape in cover.shapes)
+    slide = prs.slides[1]
+    table_shape = next(shape for shape in slide.shapes if shape.has_table)
+    ppt_table = table_shape.table
+    assert ppt_table.cell(0, 0).is_merge_origin
+    assert ppt_table.cell(0, 1).is_spanned
+    assert ppt_table.cell(1, 0).text in ("Первая\nВторая", "Первая\vВторая")
+    with zipfile.ZipFile(out) as zf:
+        slide_xml = zf.read("ppt/slides/slide2.xml").decode("utf-8")
+    assert 'gridSpan="2"' in slide_xml
+    assert "<a:br/>" in slide_xml
+    assert "<a:lnL w=" in slide_xml
+    assert "tableStyleId" in slide_xml
+
+
+def test_pptx_table_split_threshold_keeps_14_rows_and_repeats_header():
+    from pdftoall.render.pptx import MAX_TABLE_ROWS, _table_chunks
+
+    assert MAX_TABLE_ROWS == 16
+    fourteen = [["Заголовок", "Значение"], *[[f"Строка {i}", str(i)] for i in range(1, 14)]]
+    assert len(fourteen) == 14
+    assert _table_chunks(fourteen) == [fourteen]
+
+    eighteen = [["Заголовок", "Значение"], *[[f"Строка {i}", str(i)] for i in range(1, 18)]]
+    chunks = _table_chunks(eighteen)
+    assert [len(chunk) for chunk in chunks] == [16, 3]
+    assert all(chunk[0] == ["Заголовок", "Значение"] for chunk in chunks)
+    assert chunks[0][1][0] == "Строка 1"
+    assert chunks[1][1][0] == "Строка 16"
+
+
+def test_desktop_pptx_preview_is_wired_before_text_fallback():
+    root = Path(__file__).resolve().parents[1]
+    app_js = (root / "desktop" / "web" / "app.js").read_text(encoding="utf-8")
+    preview_js = (root / "desktop" / "web" / "pptx-preview.js").read_text(encoding="utf-8")
+    styles_css = (root / "desktop" / "web" / "styles.css").read_text(encoding="utf-8")
+    assert "import { tryRenderPptxPreview } from './pptx-preview.js';" in app_js
+    assert app_js.index("tryRenderPptxPreview(bytes, container)") < app_js.index(
+        "window.fflate.unzipSync(data)"
+    )
+    assert "gridSpan" in preview_js and "rowSpan" in preview_js
+    assert 'vert270' in preview_js and "vertical-rl" in preview_js
+    assert "pptx-canvas" in styles_css and "pp-vtext" in styles_css
 
 
 def test_flow_numbered_lists_restart_per_list(tmp_path):
