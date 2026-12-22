@@ -4,6 +4,26 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 22.12.2026 (вечер, v0.1.27): PPTX-рендерер и визуальный предпросмотр PPTX в оболочке.
+`render/pptx.py`: таблицы сохраняют объединения (`cell.merge`, `gridSpan`/`rowSpan`), явные границы
+`a:lnL/R/T/B` и стиль `No Style, No Grid` при `border_color`, многострочный текст через `<a:br/>` и
+`line_spacing=0.95`, поля через `cell.margin_*` (`tcPr@marL/marR/marT/marB`, а не `tf.margin_*`, который
+писал `bodyPr` и не действовал в PowerPoint), повёрнутые заголовки `a:tcPr vert="vert270"`/`vert`; `MAX_TABLE_ROWS=16`
+сохранён (14-строчная `P51_T3` не рвётся, >16 строк делится с повтором шапки; 76 слайдов на арктическом PDF);
+титульный слайд — явные textbox'ы на `blank`-layout. Новый `desktop/web/pptx-preview.js` (ES-модуль на JSZip) —
+визуальный офлайн-рендерер PPTX: слайды по `presentation.xml`/rels, текст/runs/шрифты/цвета/выравнивание/anchor,
+картинки через blob URL, таблицы с `gridSpan`/`rowSpan`/`hMerge`/`vMerge`, границами/заливками/полями и
+вертикальным текстом `vertical-rl` + `rotate(180deg)`, `zoom` по ширине панели, до 120 слайдов; `app.js` в
+ветке PPTX сначала вызывает `tryRenderPptxPreview`, при false/ошибке — старый текстовый список fflate (40
+слайдов); стили `.pptx-canvas`/`.pp-*` в `styles.css`. Тесты: `test_rotated_table_cell_direction_and_xlsx_rotation`,
+`test_pptx_table_preserves_merges_lines_and_restarts_title_layout` (merge/`<a:br/>`/`a:lnL`/vert),
+`test_pptx_table_split_threshold_keeps_14_rows_and_repeats_header`, статическая проверка проводки preview;
+всего **149 passed, 1 skipped**, `ruff`/`node --check` чистые. Проверено: PowerPoint 16 COM открывает и
+экспортирует PPTX (76 слайдов; sample 4 слайда), debug-оболочка и установленная v0.1.27 через CDP на
+арктическом PDF показывают 76 `.pptx-canvas`/3 таблицы/20 картинок/0 ошибок (fallback не срабатывает), порт
+освобождён. Выпущен релиз v0.1.27 (workflow `51094905382`; NSIS установлен локально) и engine pack **1.0.5**
+(workflow `51096489776`, 1 812 053 800 Б, SHA-256 `81d55af3…`, внутри `pdftoall 0.1.27` с новым `pptx.py`);
+URL Range 206, 36 421 запись.
 Обновлено 22.12.2026 (вечер, v0.1.26): проверен реальный 76-страничный цифровой учебник
 `Условия полетов в арктике 2022 год.pdf` (A5, 66 374 символа, Acrobat PDFMaker) и улучшено
 определение форматирования native-конвейера. Белые фоновые `rect` (PDFMaker) больше не считаются
@@ -131,14 +151,14 @@ Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-side
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.26`; релиз v0.1.26 опубликован с `.deb` (63 590 420 Б), `.rpm` (63 684 197 Б),
-`.tar.gz` (62 388 761 Б), windows `.zip` (47 132 298 Б), `PdfToAll_0.1.26_x64-setup.exe` (48 806 531 Б),
-`PdfToAll_0.1.26_x64_en-US.msi` (50 044 928 Б), `SHA256SUMS.txt` и **OCR engine pack 1.0.4**
-(`pdftoall-engines-1.0.4-windows-x64.zip`, 1 812 043 359 Б, SHA-256
-`3edf0360a842d24698eec2f8be8339835597013266f2bf0570c297d7878efdb4`, собран workflow `engine-pack.yml`);
-в паке version 1.0.4 и код `pdftoall 0.1.26`. Предыдущий релиз v0.1.25 (`.deb` 63 576 696 Б, `.rpm` 63 673 000 Б,
-`.tar.gz` 62 376 172 Б, windows zip 47 121 082 Б, NSIS 48 793 652 Б, MSI 50 032 640 Б, engine pack 1.0.3),
-а также v0.1.24 (engine pack 1.0.2 на v0.1.22), v0.1.23 и более старые остаются в истории.
+Текущая версия `0.1.27`; релиз v0.1.27 опубликован с `.deb` (63 590 600 Б), `.rpm` (63 689 507 Б),
+`.tar.gz` (62 393 051 Б), windows `.zip` (47 136 409 Б), `PdfToAll_0.1.27_x64-setup.exe` (48 816 430 Б,
+SHA-256 `c85984ab…`), `PdfToAll_0.1.27_x64_en-US.msi` (50 057 216 Б), `SHA256SUMS.txt` (579 Б) и
+**OCR engine pack 1.0.5** (`pdftoall-engines-1.0.5-windows-x64.zip`, 1 812 053 800 Б, SHA-256
+`81d55af3113298878352ce8ebbaefa45a0a75f478d6529f89b1e87d932d45765`, 36 421 запись, собран workflow
+`engine-pack.yml`); в паке version 1.0.5 и код `pdftoall 0.1.27`. Предыдущий релиз v0.1.26 (`.deb`
+63 590 420 Б, `.rpm` 63 684 197 Б, `.tar.gz` 62 388 761 Б, windows zip 47 132 298 Б, NSIS 48 806 531 Б,
+MSI 50 044 928 Б, engine pack 1.0.4) и более старые релизы остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -1297,10 +1317,10 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   `%LOCALAPPDATA%\PdfToAll`, Java-процесс Stirling остановлен. Каталоги `lo-extract` и `stirling` позже удалены
   для экономии места (при необходимости пересобрать/скачать заново).
 - OCR engine pack: v1.0.0 приложен к GitHub release v0.1.19, v1.0.1 — к v0.1.21, v1.0.2 — к v0.1.22,
-  v1.0.3 — к v0.1.25, v1.0.4 — к v0.1.26 (всем .sha256 тоже; v1.0.4: 1 812 043 359 Б, SHA-256
-  `3edf0360…`, 36 420 записей, workflow `engine-pack.yml`; внутри `VERSION=1.0.4`,
-  `pdftoall.__version__="0.1.26"`, `ingest.py` с `_find_tables_ignoring_white` и TOC-исправлениями).
-  На этой машине сейчас установлен v0.1.26 (`%LOCALAPPDATA%\PdfToAll`, без engine pack — 1.81 ГБ локально
+  v1.0.3 — к v0.1.25, v1.0.4 — к v0.1.26, v1.0.5 — к v0.1.27 (всем .sha256 тоже; v1.0.5: 1 812 053 800 Б,
+  SHA-256 `81d55af3…`, 36 421 запись, workflow `engine-pack.yml` `51096489776`; внутри `VERSION=1.0.5`,
+  `pdftoall.__version__="0.1.27"`, `render/pptx.py` с объединениями/`cell.margin_*`/`vert270`).
+  На этой машине сейчас установлен v0.1.27 (`%LOCALAPPDATA%\PdfToAll`, без engine pack — 1.81 ГБ локально
   не скачивался; процессы закрыты); убрать — `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`.
   Временные дистрибутивы/логи тестов и старые распаковки удалены для экономии места.
 - DeskDive 0.4.1: `C:\Users\vkust\AppData\Local\DeskDive\bin\deskdive.exe` (добавлен в user PATH),
