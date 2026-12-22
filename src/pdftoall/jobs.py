@@ -26,6 +26,7 @@ from .convert import (
     PDFInputError,
     convert,
     convert_with_libreoffice,
+    normalize_format,
 )
 from .engines import EngineError
 from .image_input import is_supported_input_name
@@ -106,7 +107,7 @@ class JobManager:
     ) -> dict[str, Any]:
         if not uploads:
             raise ValueError("no files uploaded")
-        fmt_list = tuple(fmt.lower().strip(".") for fmt in formats)
+        fmt_list = tuple(normalize_format(fmt) for fmt in formats)
         if not fmt_list:
             raise ValueError("no target formats requested")
         bad = [fmt for fmt in fmt_list if fmt not in SUPPORTED]

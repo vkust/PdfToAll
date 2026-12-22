@@ -3,7 +3,7 @@
 [![ci](https://github.com/vkust/PdfToAll/actions/workflows/ci.yml/badge.svg)](https://github.com/vkust/PdfToAll/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-PDF & images → **DOCX · XLSX · PPTX**, converted **on your machine**. No uploads, no accounts, no per-file limits.
+PDF & images → **DOCX · XLSX · PPTX · Markdown**, converted **on your machine**. No uploads, no accounts, no per-file limits.
 
 *Русская версия: [README.md](README.md)*
 
@@ -12,11 +12,16 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.30 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
+**Status:** v0.1.31 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
 flow mode (`--docx-mode flow`) groups OCR lines into logical paragraphs, lists and tables. Inputs now include
 images (PNG, JPEG, WebP, BMP, TIFF, GIF): each image becomes an A4 page (landscape/portrait by orientation);
 native embeds the original picture in DOCX/PPTX/XLSX “Документ”, while marker/docling OCR its text when the
-engine pack is installed; multipage TIFF produces several pages. The desktop preview matches the produced
+engine pack is installed; multipage TIFF produces several pages. Markdown (`.md`) output is supported with
+structure and formatting preserved: headings, paragraphs, bullet/ordered/lettered lists, inline formatting
+(bold, italic, underline, colour, monospace code), tables (GFM pipe tables for simple grids and HTML tables
+with rowspan/colspan, fills, column widths and alignment for complex ones), embedded images (data URIs in one
+self-contained file), centred headings/paragraphs and page breaks; the desktop shell has its own Markdown
+preview. The desktop preview matches the produced
 files: source images render in the left pane, the printable XLSX “Документ” sheet reproduces the whole
 document (tables, merges, fills, signatures, embedded pictures), OCR paragraphs and inline bold/italic runs
 render as in the editable DOCX; sheet order is “Документ”, tables, `Index`; PPTX is rendered by a visual
@@ -24,7 +29,7 @@ offline preview (slides with text, pictures and tables including merges, borders
 instead of a text list. PPTX tables preserve merges, borders, multiline cells and rotated headers; long
 tables (>16 rows) continue on new slides with a repeated header, and lines of one paragraph/heading are
 grouped into a single editable text box (soft line breaks inside the paragraph) instead of a separate box per
-line. OCR engines update through engine pack 1.0.7. The native pipeline works
+line. OCR engines update through engine pack 1.0.8. The native pipeline works
 end to end and is covered by tests; XLSX numbers, PPTX geometry, lists, headers/footers and broken-PDF errors
 are fixed. Formatting detection is improved: paragraphs with first-line indents and justification, inline
 bold/italic runs, semantic heading levels (chapters/subsections), lettered and numbered lists with restarted
@@ -44,8 +49,9 @@ automatically picks a free port 8766–8799 and the UI follows it. Packages incl
 ```bash
 # text-based PDF or image, no models, ~50 ms/page
 pip install -e .[dev]
-pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, report.xlsx
-pdftoall convert photo.png scan.jpg -o out/    # images: DOCX/PPTX/XLSX with the picture
+pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, report.xlsx, report.md
+pdftoall convert report.pdf -f md -o out/      # Markdown only (report.md)
+pdftoall convert photo.png scan.jpg -o out/    # images: DOCX/PPTX/XLSX/MD with the picture
 pdftoall convert report.pdf --docx-mode flow -o out/  # linear editable DOCX with Word styles
 pdftoall convert scan.pdf -e auto -o out/      # native for digital PDFs, neural for scans/images (if installed)
 pdftoall convert a.pdf b.pdf folder/ -o out/ --progress  # batch mode (directories recursively)
@@ -61,18 +67,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.30_amd64.deb
+sudo dpkg -i pdftoall_0.1.31_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.30-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.31-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.30-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.31-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.30-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.30_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.30_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
+Windows: unzip `pdftoall-0.1.31-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.31_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.31_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
 started by the app when port 8765 is free; an external API (`pdftoall serve --port 8765` or
 `uvicorn pdftoall.api:app --port 8765`) is also supported.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
@@ -89,6 +95,7 @@ docling/marker are installed separately and are not part of the package.
 | DOCX | **Layout-faithful by default**: page size/orientation from the PDF; text as editable Word paragraphs inside positioned text boxes (font, size, weight, italic, colour, justified lines); native floating tables with coordinates, cell widths/heights, fills, borders, merges and alignment; pictures and vector charts anchored at their bbox; form rules, banners and underlines as a background vector layer; headers/footers/page numbers kept in place. `--docx-mode flow` gives the classic linear DOCX with Word styles (`Heading 1..4`, `List Bullet`, `List Number`, `Table Grid`) |
 | PPTX | One slide per PDF page, **geometry preserved** (blocks and individual lines keep PDF positions), fonts/sizes/colours from native, one editable text block per paragraph/heading (soft line breaks inside the paragraph), native tables with merges/borders/fills/widths/alignment, multiline cells and rotated headers; long tables (>16 rows) continue on new slides with a repeated header; vector form layer behind content |
 | XLSX | One worksheet per detected table, styled header, cell fills/fonts/colours/alignment from the PDF (native), numbers stored as numbers, plus an index sheet; the “Документ” sheet prints the whole document and embeds images |
+| MD | Markdown (`.md`): `#…######` headings by level (centred/right via HTML `align`), paragraphs, lists (`-`, `1.`, lettered markers kept), bold/italic/underline/colour/monospace code, GFM pipe tables for simple grids and HTML tables for complex ones (`rowspan`/`colspan`, fills, column widths, alignment, multiline cells), data-URI embedded images (one self-contained file), page breaks `<div class="md-page-break">`, Markdown escaping |
 
 **Image inputs:** PNG, JPEG, WebP, BMP, TIFF (including multipage) and GIF. Native keeps the original
 PNG/JPEG bytes and embeds the picture in DOCX (layout/flow) and PPTX centred on an A4 page (landscape for wide
@@ -129,7 +136,7 @@ src/pdftoall/
   image_input.py  PNG/JPEG/WebP/BMP/TIFF/GIF -> native image pages or temporary PDF for OCR/LibreOffice
   engines.py      registry + docling/marker adapters + LibreOffice detection
   convert.py      one-call facade + LibreOffice fallback path
-  render/         docx.py (layout + flow), docx_layout.py, pptx.py, xlsx.py
+  render/         docx.py (layout + flow), docx_layout.py, pptx.py, xlsx.py, markdown.py
   api.py          local FastAPI service (127.0.0.1) — the bridge for a Tauri/Electron UI
   cli.py          `pdftoall` command
 ```
@@ -172,7 +179,8 @@ Cancellation is cooperative — checked between parse/render stages and between 
 format/engine selection, progress/cancel via `/jobs`, source PDF preview (pdf.js) or source image preview and result preview
 (DOCX — custom layout renderer for exact positioning and docx-preview for flow mode, XLSX — custom OOXML style
 renderer with SheetJS fallback and embedded drawing images, PPTX — custom offline slide renderer with text, pictures and tables, text list
-as fallback), saving via the native Windows dialog.
+as fallback, Markdown — custom offline `markdown-preview.js` renderer), saving via the native Windows dialog.
+The `md` format is included in CLI/API default formats and in the shell format toggles.
 The lightweight installer (~48 MB) bundles only `native`; for scans/OCR the sidebar has an **engine pack** install
 button (`docling` + `marker` + models, ~1.2 GB, one-time internet download): the pack is extracted to
 `%LOCALAPPDATA%\PdfToAll\engines\pack`, the API restarts with the pack's embedded Python and works offline afterwards.

@@ -2,17 +2,19 @@ import * as pdfjsLib from './vendor/pdf.min.mjs';
 import { tryRenderLayoutDocx } from './layout-preview.js';
 import { parseXlsxWorkbook, renderXlsxSheet } from './xlsx-preview.js';
 import { tryRenderPptxPreview } from './pptx-preview.js';
+import { renderMarkdownPreview } from './markdown-preview.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 const STANDARD_FONTS_URL = new URL('./vendor/standard_fonts/', import.meta.url).href;
 
 const $ = (id) => document.getElementById(id);
-const FORMATS = ['docx', 'xlsx', 'pptx'];
+const FORMATS = ['docx', 'xlsx', 'pptx', 'md'];
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff', 'gif']);
 const MIME = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  md: 'text/markdown;charset=utf-8',
   zip: 'application/zip',
 };
 const ENGINE_HINTS = {
@@ -980,7 +982,7 @@ function placeholderForStatus(item) {
   if (item.status === 'ready') {
     wrap.appendChild(el('div', 'placeholder-icon', '→'));
     wrap.appendChild(el('strong', '', 'Файл готов к конвертации'));
-    wrap.appendChild(el('p', '', 'Нажмите «Конвертировать» — здесь появится предпросмотр DOCX, XLSX или PPTX.'));
+    wrap.appendChild(el('p', '', 'Нажмите «Конвертировать» — здесь появится предпросмотр DOCX, XLSX, PPTX или Markdown.'));
   } else if (activeStatus(item.status)) {
     wrap.appendChild(el('div', 'placeholder-icon', '◌'));
     wrap.appendChild(el('strong', '', item.status === 'cancelling' ? 'Останавливаем задание…' : 'Идёт конвертация…'));
@@ -1176,6 +1178,11 @@ function stretchJustifiedBreaks(root) {
 /* flow-preview-fix:end */
 
 async function renderResultContent(fmt, data, container, item, token) {
+  if (fmt === 'md') {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    renderMarkdownPreview(new TextDecoder('utf-8').decode(bytes), container);
+    return;
+  }
   if (fmt === 'docx') {
     if (!window.docx || !window.JSZip) throw new Error('docx-preview не загружен');
     const layoutHost = el('div', 'layout-preview');

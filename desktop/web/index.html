@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PdfToAll — PDF и изображения в DOCX, XLSX, PPTX локально</title>
+  <title>PdfToAll — PDF и изображения в DOCX, XLSX, PPTX, Markdown локально</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -21,7 +21,7 @@
         </div>
         <div>
           <div class="brand-name">PdfToAll</div>
-          <div class="brand-sub">PDF и изображения → Office</div>
+          <div class="brand-sub">PDF и изображения → Office / MD</div>
         </div>
       </div>
 
@@ -45,6 +45,7 @@
           <label class="fmt-chip"><input type="checkbox" id="fmt-docx" checked><span>DOCX</span></label>
           <label class="fmt-chip"><input type="checkbox" id="fmt-pptx" checked><span>PPTX</span></label>
           <label class="fmt-chip"><input type="checkbox" id="fmt-xlsx" checked><span>XLSX</span></label>
+          <label class="fmt-chip"><input type="checkbox" id="fmt-md" checked><span>MD</span></label>
         </div>
       </section>
 
@@ -94,7 +95,7 @@
         </svg>
         <p>Файлы не уходят в облако: запросы идут только на локальный адрес <code>127.0.0.1</code>.</p>
       </div>
-      <div class="sidebar-footer">v0.1.30 · Tauri 2 · офлайн-предпросмотр</div>
+      <div class="sidebar-footer">v0.1.31 · Tauri 2 · офлайн-предпросмотр</div>
     </aside>
 
     <main class="main">
@@ -128,7 +129,7 @@
           <h2>Перетащите PDF или изображения сюда</h2>
           <p>Можно выбрать сразу несколько файлов, изображения или целый каталог. Каждый файл обработается на этом компьютере.</p>
           <button id="empty-pick" class="btn btn-primary btn-large" type="button">Выбрать файлы</button>
-          <div class="empty-formats"><span>DOCX</span><span>PPTX</span><span>XLSX</span></div>
+          <div class="empty-formats"><span>DOCX</span><span>PPTX</span><span>XLSX</span><span>MD</span></div>
         </div>
 
         <div id="preview-shell" class="preview-shell" hidden>

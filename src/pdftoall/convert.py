@@ -31,11 +31,22 @@ from .image_input import (
 )
 from .model import Document, clean_document
 from .render.docx import render_docx
+from .render.markdown import render_markdown
 from .render.pptx import render_pptx
 from .render.xlsx import render_xlsx
 
-SUPPORTED = ("docx", "pptx", "xlsx")
-RENDERERS = {"docx": render_docx, "pptx": render_pptx, "xlsx": render_xlsx}
+SUPPORTED = ("docx", "pptx", "xlsx", "md")
+RENDERERS = {
+    "docx": render_docx,
+    "pptx": render_pptx,
+    "xlsx": render_xlsx,
+    "md": render_markdown,
+}
+
+
+def normalize_format(value: str) -> str:
+    name = str(value or "").strip().lower().lstrip(".")
+    return "md" if name in ("markdown", "mdown") else name
 
 
 class PDFInputError(ValueError):
@@ -152,7 +163,7 @@ def convert(
     jobs can stop without producing partial results. `docx_mode` is "layout"
     (default: absolute PDF geometry) or "flow" (linear editable Word paragraphs).
     """
-    fmt_list = tuple(fmt.lower().strip(".") for fmt in formats)
+    fmt_list = tuple(normalize_format(fmt) for fmt in formats)
     if not fmt_list:
         raise ValueError("no target formats requested")
     for fmt in fmt_list:

@@ -192,6 +192,34 @@ def test_api_image_input_detect_convert_and_jobs():
     assert "cannot read image" in bad.json()["detail"]
 
 
+def test_api_markdown_format_and_alias(sample_pdf):
+    data = open(sample_pdf, "rb").read()
+    converted = client.post(
+        "/convert",
+        files={"file": ("sample.pdf", io.BytesIO(data), "application/pdf")},
+        data={"formats": "markdown", "docx_mode": "flow"},
+    )
+    assert converted.status_code == 200, converted.text
+    assert "sample.md" in converted.headers.get("content-disposition", "")
+    md_text = converted.content.decode("utf-8")
+    assert md_text.startswith("# Quarterly Operations Review")
+    assert "- Order volume up 18 percent year over year." in md_text
+    assert "<table" in md_text and "12 400" in md_text
+
+    created = client.post(
+        "/jobs",
+        files=[("files", ("sample.pdf", io.BytesIO(data), "application/pdf"))],
+        data={"formats": "docx,md", "engine": "native"},
+    )
+    assert created.status_code == 202, created.text
+    done = _wait_job(created.json()["id"])
+    assert done["status"] == "done", done
+    result = client.get(f"/jobs/{created.json()['id']}/result")
+    with zipfile.ZipFile(io.BytesIO(result.content)) as zf:
+        assert sorted(zf.namelist()) == ["sample.docx", "sample.md"]
+        assert zf.read("sample.md").decode("utf-8").startswith("# Quarterly Operations Review")
+
+
 def test_convert_runs_off_event_loop(sample_pdf, monkeypatch):
     api_mod = importlib.import_module("pdftoall.api")
     real_runner = api_mod._run_convert

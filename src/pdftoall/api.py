@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__
-from .convert import SUPPORTED, PDFInputError, convert, convert_with_libreoffice, detect
+from .convert import SUPPORTED, PDFInputError, convert, convert_with_libreoffice, detect, normalize_format
 from .engines import EngineError, available_engines
 from .image_input import is_supported_input_name
 from .jobs import JobManager
@@ -46,7 +46,7 @@ jobs = JobManager()
 
 
 def _parse_formats(formats: str) -> tuple[str, ...]:
-    wanted = tuple(f.strip().lower() for f in formats.split(",") if f.strip())
+    wanted = tuple(normalize_format(f) for f in formats.split(",") if f.strip())
     if not wanted:
         raise HTTPException(status_code=422, detail="no target formats requested")
     bad = [f for f in wanted if f not in SUPPORTED]
@@ -118,7 +118,7 @@ async def detect_endpoint(file: UploadFile = File(...)) -> dict:
 async def convert_endpoint(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    formats: str = Form("docx,pptx,xlsx"),
+    formats: str = Form("docx,pptx,xlsx,md"),
     engine: str = Form("native"),
     libreoffice: bool = Form(False),
     docx_mode: str = Form("flow"),
@@ -161,7 +161,7 @@ async def convert_endpoint(
 @app.post("/jobs", status_code=202)
 async def create_job(
     files: list[UploadFile] = File(...),
-    formats: str = Form("docx,pptx,xlsx"),
+    formats: str = Form("docx,pptx,xlsx,md"),
     engine: str = Form("native"),
     libreoffice: bool = Form(False),
     docx_mode: str = Form("flow"),

@@ -9,13 +9,13 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .convert import UNO_INPUT_FILTERS, convert, convert_with_libreoffice, detect
+from .convert import UNO_INPUT_FILTERS, convert, convert_with_libreoffice, detect, normalize_format
 from .engines import EngineError, available_engines
 from .image_input import is_image_file
 
 
 def _build() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="pdftoall", description="PDF/images -> DOCX / XLSX / PPTX, locally.")
+    p = argparse.ArgumentParser(prog="pdftoall", description="PDF/images -> DOCX / XLSX / PPTX / Markdown, locally.")
     p.add_argument("--version", action="version", version=f"pdftoall {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -26,7 +26,7 @@ def _build() -> argparse.ArgumentParser:
         help="PDF/image file(s) or directories (searched recursively for *.pdf and images)",
     )
     c.add_argument("-o", "--out-dir", default=None)
-    c.add_argument("-f", "--formats", default="docx,pptx,xlsx")
+    c.add_argument("-f", "--formats", default="docx,pptx,xlsx,md")
     c.add_argument("-e", "--engine", default="native", help="native | docling | marker | auto")
     c.add_argument(
         "--docx-mode",
@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return 0
 
-    formats = tuple(f.strip().lower() for f in args.formats.split(",") if f.strip())
+    formats = tuple(normalize_format(f) for f in args.formats.split(",") if f.strip())
     try:
         if not formats:
             raise ValueError("no target formats requested")
