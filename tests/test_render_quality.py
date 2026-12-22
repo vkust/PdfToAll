@@ -453,6 +453,79 @@ def test_pptx_keeps_list_markers(tmp_path):
     assert "1. Step one" in texts
 
 
+def test_pptx_groups_multiline_blocks_into_one_textbox(tmp_path):
+    import zipfile
+
+    from pptx.enum.text import PP_ALIGN
+
+    paragraph = Block(
+        kind="paragraph",
+        text="First visual line Second visual line Third visual line",
+        bbox=(50, 100, 360, 152),
+        font_size=12.0,
+        font_name="Times New Roman",
+        align="justify",
+        first_line_indent=20.0,
+        lines=[
+            TextLine(
+                text="First visual line",
+                bbox=(70, 100, 360, 112),
+                font_size=12.0,
+                font_name="Times New Roman",
+                runs=[
+                    TextRun(text="First ", bold=True),
+                    TextRun(text="visual line"),
+                ],
+            ),
+            TextLine(
+                text="Second visual line",
+                bbox=(50, 120, 360, 132),
+                font_size=12.0,
+                font_name="Times New Roman",
+            ),
+            TextLine(
+                text="Third visual line",
+                bbox=(50, 140, 240, 152),
+                font_size=12.0,
+                font_name="Times New Roman",
+            ),
+        ],
+    )
+    heading = Block(
+        kind="heading",
+        text="Centered Heading",
+        bbox=(205, 40, 295, 72),
+        font_size=16.0,
+        font_name="Times New Roman",
+        align="center",
+        lines=[
+            TextLine(text="Centered", bbox=(205, 40, 295, 52), font_size=16.0),
+            TextLine(text="Heading", bbox=(210, 58, 290, 70), font_size=16.0),
+        ],
+    )
+    out = tmp_path / "grouped-lines.pptx"
+    render_pptx(_doc([paragraph, heading]), str(out), title_slides=False)
+    slide = Presentation(out).slides[0]
+    text_shapes = [sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text]
+    assert len(text_shapes) == 2, "each logical paragraph/heading must be one textbox, not one per line"
+    para_shape = next(sh for sh in text_shapes if "First visual line" in sh.text_frame.text)
+    para = para_shape.text_frame.paragraphs[0]
+    assert len(para_shape.text_frame.paragraphs) == 1
+    assert "Second visual line" in para_shape.text_frame.text
+    assert "Third visual line" in para_shape.text_frame.text
+    assert para.alignment == PP_ALIGN.JUSTIFY
+    assert para.line_spacing is not None
+    assert para.runs[0].font.bold is True
+    heading_shape = next(sh for sh in text_shapes if "Centered" in sh.text_frame.text)
+    assert len(heading_shape.text_frame.paragraphs) == 1
+    assert heading_shape.text_frame.paragraphs[0].alignment == PP_ALIGN.CENTER
+    with zipfile.ZipFile(out) as zf:
+        xml = zf.read("ppt/slides/slide1.xml").decode("utf-8")
+    assert xml.count("<a:br/>") == 3
+    assert 'algn="just"' in xml and 'algn="ctr"' in xml
+    assert 'indent="' in xml
+
+
 def test_pptx_long_table_continues_without_truncation(tmp_path):
     header = [f"Header {c}" for c in range(10)]
     body = [[f"r{r}c{c}" for c in range(10)] for r in range(1, 20)]

@@ -17,9 +17,9 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent};
 const DEFAULT_API_PORT: u16 = 8765;
 const API_PORT_MAX: u16 = 8799;
 static ACTIVE_API_PORT: AtomicU16 = AtomicU16::new(DEFAULT_API_PORT);
-const ENGINE_PACK_VERSION: &str = "1.0.5";
+const ENGINE_PACK_VERSION: &str = "1.0.6";
 const ENGINE_PACK_URL: &str =
-    "https://github.com/vkust/PdfToAll/releases/download/v0.1.27/pdftoall-engines-1.0.5-windows-x64.zip";
+    "https://github.com/vkust/PdfToAll/releases/download/v0.1.28/pdftoall-engines-1.0.6-windows-x64.zip";
 
 #[derive(Default)]
 struct BackendInner {

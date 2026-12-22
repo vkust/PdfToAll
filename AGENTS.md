@@ -240,7 +240,12 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   `tf.margin_*`, который пишет `bodyPr` и не действует для таблиц; дефолтные 0.1 in ломали узкие колонки),
   `TableCell.rotation=90` → `a:tcPr vert="vert270"` (270 → `vert`), `MAX_TABLE_ROWS=16` (таблица 14 строк
   `P51_T3` не рвётся; >16 строк делится с повтором шапки), титульный слайд — явные textbox'ы на `blank`
-  layout (без дефолтных плейсхолдеров).
+  layout (без дефолтных плейсхолдеров). **v0.1.28:** строки одного `Block` больше не рендерятся отдельными
+  textbox'ами — один textbox на абзац/заголовок: проза/списки с одинаковым отступом продолжений собираются
+  в один `<a:p>` с мягкими переносами `<a:br/>` (justify/left, `marL`/`indent` для красной строки/висячего
+  выступа, `a:lnSpc spcPts` = медианный межстрочный интервал PDF), а при разных x0 продолжений (центрованные
+  блоки, часть TOC) — несколько `<a:p>` в том же одном textbox (по одному на визуальную строку, без изменения
+  числа строк); на арктическом PDF 1413 строк → 460 textbox'ов, 76 слайдов, без наложений.
 - `render/xlsx.py` — лист «Документ» (первый в книге) + лист на таблицу + `Index` последним.
   «Документ» — весь документ целиком: текст, поля, таблицы, подписи, колонтитулы; 40-колоночная
   сетка по ширине страницы, объединения, ручные разрывы страниц, A4/ориентация, `fitToWidth=1`,
@@ -273,10 +278,12 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   страницу как `.pptx-canvas` фиксированного размера (96 dpi px) в карточке `.pptx-slide`, масштабирует CSS
   `zoom` по ширине контейнера, до `MAX_RENDER_SLIDES=120`; `app.js` в ветке `fmt==='pptx'` сначала вызывает
   `tryRenderPptxPreview`, при false/ошибке — старый текстовый список через fflate (до 40 слайдов); стили
-  `.pptx-canvas`/`.pp-*` в `desktop/web/styles.css`.
+  `.pptx-canvas`/`.pp-*` в `desktop/web/styles.css`. В v0.1.28 preview читает `pPr@marL`/`indent`
+  (`margin-left`/`text-indent`) и выставляет `font-size` абзаца по самому крупному run — иначе strut
+  наследовал 18pt и межстрочный интервал с `<a:br/>` раздувался; в shell проверено 76 слайдов/460 textbox'ов.
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
-  `ENGINE_PACK_VERSION=1.0.5`, `ENGINE_PACK_URL` → `v0.1.27/pdftoall-engines-1.0.5-windows-x64.zip` (актуально для 0.1.27; 1.0.4 остался на v0.1.26).
+  `ENGINE_PACK_VERSION=1.0.6`, `ENGINE_PACK_URL` → `v0.1.28/pdftoall-engines-1.0.6-windows-x64.zip` (актуально для 0.1.28; 1.0.5 остался на v0.1.27).
 - `convert.py` — фасад + путь через LibreOffice: `unoconvert --input-filter` (если установлен), иначе прямой
   `soffice --headless --infilter=... --convert-to ...` с временным профилем (`soffice_path()`: env
   `PDFTOALL_SOFFICE`, PATH или стандартные пути Windows; `--convert-to ext:filter` по-прежнему нельзя);
@@ -1495,7 +1502,12 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     Тесты `test_formatting_detection.py` (9 тестов), всего **149 passed, 1 skipped**, `ruff`/`node --check`
     чистые; PowerPoint COM открывает экспорт (76 слайдов; sample 4 слайда), debug-оболочка через CDP
     показывает на арктическом PDF 76 визуальных слайдов/3 таблицы/20 картинок/0 ошибок.
-29. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+29. **[сделано]** Группировка строк PPTX в один блок (22.12.2026, v0.1.28): один textbox на абзац/заголовок
+    (`<a:br/>`, `a:lnSpc`, `marL`/`indent`, justify; центрованные/разноотступные — несколько `<a:p>` в одном
+    textbox), `pptx-preview.js` — фикс strut `font-size` абзаца и поддержка `marL`/`indent`; новый тест
+    `test_pptx_groups_multiline_blocks_into_one_textbox`; **150 passed, 1 skipped**, `ruff`/`node --check`
+    чистые; PowerPoint COM экспортирует 76 стр. без наложений, в debug-оболочке 76 слайдов/460 textbox'ов.
+30. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине; при желании — дальнейшее улучшение docling/marker на формах/сканах.
 
 ## Как передать мне работу обратно

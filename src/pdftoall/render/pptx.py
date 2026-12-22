@@ -14,6 +14,8 @@ Long tables continue on new slides with the header row repeated; no truncation.
 from __future__ import annotations
 
 import contextlib
+import re
+import statistics
 from io import BytesIO
 
 from pptx import Presentation
@@ -40,6 +42,59 @@ MAX_TABLE_ROWS = 16
 DEFAULT_FONT_PT = 10.0
 MIN_FONT_PT = 5.0
 _ALIGN = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT, "justify": PP_ALIGN.JUSTIFY}
+_TOC_LEADER_RE = re.compile(r"(?::{2,}|\.{4,}|(?:\.\s*){4,})")
+
+
+def _line_specs(line, block: Block) -> list[TextRun]:
+    if line.runs:
+        specs = [run for run in line.runs if sanitize_text(run.text or "")]
+        if specs:
+            return specs
+    return [
+        TextRun(
+            text=line.text,
+            font_name=line.font_name or block.font_name,
+            font_size=line.font_size or block.font_size,
+            bold=line.bold or block.bold,
+            italic=line.italic or block.italic,
+            color=line.color or block.color,
+        )
+    ]
+
+
+def _add_line_runs(
+    paragraph,
+    line,
+    block: Block,
+    specs: list[TextRun],
+    *,
+    scale: float,
+    fallback_pt: float,
+) -> None:
+    for item in specs:
+        text = sanitize_text(item.text or "")
+        if not text:
+            continue
+        size = item.font_size or line.font_size or block.font_size or fallback_pt
+        run = paragraph.add_run()
+        _style_run(
+            run,
+            text,
+            size_pt=size * scale * 72.0,
+            bold=item.bold,
+            italic=item.italic,
+            underline=item.underline,
+            font_name=item.font_name or line.font_name or block.font_name,
+            color=item.color or line.color or block.color,
+        )
+
+
+def _set_paragraph_indent(paragraph, left_pt: float, indent_pt: float) -> None:
+    p_pr = paragraph._p.get_or_add_pPr()
+    if abs(left_pt) > 0.25:
+        p_pr.set("marL", str(round(Pt(left_pt).emu)))
+    if abs(indent_pt) > 0.25:
+        p_pr.set("indent", str(round(Pt(indent_pt).emu)))
 
 
 def _layout(page: Page) -> tuple[float, float, float]:
@@ -94,37 +149,6 @@ def _add_textbox(slide, x: float, y: float, w: float, h: float, *, word_wrap: bo
     return box, tf
 
 
-def _add_run_line(tf, runs: list[TextRun], fallback_text: str, *, scale: float, fallback_pt: float) -> None:
-    para = tf.paragraphs[0]
-    if not runs:
-        run = para.add_run()
-        _style_run(run, fallback_text, size_pt=fallback_pt * scale * 72.0)
-        return
-    for item in runs:
-        text = sanitize_text(item.text)
-        if not text:
-            continue
-        run = para.add_run()
-        size = item.font_size or fallback_pt
-        _style_run(
-            run,
-            text,
-            size_pt=size * scale * 72.0,
-            bold=item.bold,
-            italic=item.italic,
-            underline=item.underline,
-            font_name=item.font_name,
-            color=item.color,
-        )
-
-
-def _add_text(slide, text: str, x: float, y: float, w: float, h: float, size: float, bold: bool = False):
-    box, tf = _add_textbox(slide, x, y, w, h, word_wrap=True)
-    run = tf.paragraphs[0].add_run()
-    _style_run(run, text, size_pt=max(MIN_FONT_PT, size), bold=bold)
-    return box
-
-
 def _add_block_text(
     slide,
     block: Block,
@@ -135,32 +159,89 @@ def _add_block_text(
     scale: float,
     fallback_pt: float,
 ) -> None:
-    lines = [line for line in block.lines if line.text.strip()]
+    lines = [line for line in block.lines if sanitize_text(line.text or "").strip()]
     if lines:
-        # Place each PDF line separately: no reflow and exact PDF line boxes.
-        for line in lines:
+        if len(lines) == 1:
+            line = lines[0]
             lx0, ltop, lx1, lbottom = line.bbox
             line_x = x + (lx0 - block.bbox[0]) * scale
             line_y = y + (ltop - block.bbox[1]) * scale
             line_w = max((lx1 - lx0) * scale, 0.05)
             line_h = max((lbottom - ltop) * scale, 0.04)
             _, tf = _add_textbox(slide, line_x, line_y, line_w + 0.12, line_h + 0.03, word_wrap=False)
-            size = line.font_size or block.font_size or fallback_pt
-            runs = [
-                run
-                if run.text
-                else TextRun(
-                    text=run.text,
-                    font_name=run.font_name,
-                    font_size=run.font_size,
-                    bold=run.bold,
-                    italic=run.italic,
-                    underline=run.underline,
-                    color=run.color,
+            _add_line_runs(
+                tf.paragraphs[0],
+                line,
+                block,
+                _line_specs(line, block),
+                scale=scale,
+                fallback_pt=fallback_pt,
+            )
+            return
+        toc = bool(_TOC_LEADER_RE.search(sanitize_text(block.text or "")))
+        pitches = [
+            float(lines[i].bbox[1]) - float(lines[i - 1].bbox[1])
+            for i in range(1, len(lines))
+            if float(lines[i].bbox[1]) > float(lines[i - 1].bbox[1])
+        ]
+        pitch_pt = statistics.median(pitches) * scale * 72.0 if pitches else 0.0
+        continuation = [float(line.bbox[0]) for line in lines[1:]]
+        base_x = statistics.median(continuation)
+        uniform_continuation = not toc and all(abs(x0 - base_x) <= 0.75 for x0 in continuation)
+        if toc:
+            base_x = float(lines[0].bbox[0])
+        align = block.align if block.align in ("center", "right") else "left"
+        if block.kind in ("paragraph", "bullet") and block.align == "justify" and not toc:
+            align = "justify"
+        # One editable text block per PDF paragraph/heading instead of a
+        # separate textbox per visual line. PDF line breaks are kept as soft
+        # line breaks inside one paragraph, so editing selects the whole block
+        # while the original line layout never reflows or overlaps neighbours.
+        _, tf = _add_textbox(slide, x, y, max(w + 0.02, 0.2), max(h, 0.1), word_wrap=False)
+        if uniform_continuation:
+            para = tf.paragraphs[0]
+            para.alignment = _ALIGN[align]
+            para.space_before = Pt(0)
+            para.space_after = Pt(0)
+            if pitch_pt > 0:
+                para.line_spacing = Pt(round(pitch_pt, 2))
+            if align in ("left", "justify"):
+                _set_paragraph_indent(
+                    para,
+                    (base_x - float(block.bbox[0])) * scale * 72.0,
+                    (float(lines[0].bbox[0]) - base_x) * scale * 72.0,
                 )
-                for run in line.runs
-            ]
-            _add_run_line(tf, runs, line.text, scale=scale, fallback_pt=size)
+            for index, line in enumerate(lines):
+                if index:
+                    para.add_line_break()
+                _add_line_runs(
+                    para,
+                    line,
+                    block,
+                    _line_specs(line, block),
+                    scale=scale,
+                    fallback_pt=fallback_pt,
+                )
+            return
+        for index, line in enumerate(lines):
+            para = tf.paragraphs[0] if index == 0 else tf.add_paragraph()
+            para.alignment = _ALIGN[align]
+            para.space_before = Pt(0)
+            para.space_after = Pt(0)
+            if pitch_pt > 0:
+                para.line_spacing = Pt(round(pitch_pt, 2))
+            if align in ("left", "justify"):
+                left_pt = (float(line.bbox[0]) - float(block.bbox[0])) * scale * 72.0
+                if abs(left_pt) > 0.25:
+                    _set_paragraph_indent(para, left_pt, 0.0)
+            _add_line_runs(
+                para,
+                line,
+                block,
+                _line_specs(line, block),
+                scale=scale,
+                fallback_pt=fallback_pt,
+            )
         return
     text = sanitize_text(block.text or "")
     if block.kind == "bullet":

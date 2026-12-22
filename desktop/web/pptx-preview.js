@@ -177,6 +177,7 @@ function renderTextBody(txBody, defaults = {}) {
     const pPr = child(pEl, 'pPr');
     const para = document.createElement('div');
     para.className = 'pp-p';
+    let paraSize = 0;
     if (pPr) {
       const algn = attr(pPr, 'algn');
       if (algn === 'ctr') para.style.textAlign = 'center';
@@ -202,6 +203,10 @@ function renderTextBody(txBody, defaults = {}) {
         const pts = child(spcAft, 'spcPts');
         if (pts && attr(pts, 'val')) para.style.marginBottom = `${ptToPx(Number(attr(pts, 'val')) / 100)}px`;
       }
+      const marL = parseFloat(attr(pPr, 'marL') || '');
+      if (Number.isFinite(marL) && marL > 0) para.style.marginLeft = `${emuToPx(marL)}px`;
+      const indent = parseFloat(attr(pPr, 'indent') || '');
+      if (Number.isFinite(indent) && indent !== 0) para.style.textIndent = `${emuToPx(indent)}px`;
     }
     let pText = '';
     for (const node of pEl.children) {
@@ -216,6 +221,8 @@ function renderTextBody(txBody, defaults = {}) {
         if (!style.fontSize) span.style.fontSize = `${fallbackSize}px`;
         if (!style.color) span.style.color = fallbackColor;
         span.textContent = text;
+        const runSize = parseFloat(span.style.fontSize) || 0;
+        if (runSize > paraSize) paraSize = runSize;
         para.appendChild(span);
       } else if (name === 'br') {
         pText += '\n';
@@ -227,6 +234,10 @@ function renderTextBody(txBody, defaults = {}) {
       // Keep explicit empty paragraphs only when they have a size.
       if (paragraphs.length > 1) para.style.minHeight = '0.6em';
     }
+    // Match the paragraph strut to the largest run: the inherited 18pt
+    // fallback otherwise makes the line box taller than the exact PPTX
+    // line spacing when runs are smaller than 18pt.
+    para.style.fontSize = `${paraSize || fallbackSize}px`;
     wrap.appendChild(para);
   }
   return { wrap, bodyPr, hasContent };
