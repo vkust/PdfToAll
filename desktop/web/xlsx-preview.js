@@ -227,14 +227,47 @@ function parseSheet(xmlText, styles, sharedStrings) {
       const type = attr(cellEl, 't') || '';
       const styleIndex = parseInt(attr(cellEl, 's') || '0', 10) || 0;
       let value = '';
+      let runs = null;
       if (type === 'inlineStr') {
         const isEl = child(cellEl, 'is');
         if (isEl) {
-          const pieces = [];
-          for (const node of isEl.getElementsByTagNameNS('*', 't')) {
-            if (local(node) === 't') pieces.push(node.textContent || '');
+          const richEls = childrenNamed(isEl, 'r');
+          if (richEls.length) {
+            runs = [];
+            for (const runEl of richEls) {
+              const runStyle = {};
+              const rPr = child(runEl, 'rPr');
+              if (rPr) {
+                const rFont = child(rPr, 'rFont');
+                if (rFont && attr(rFont, 'val')) runStyle.font = attr(rFont, 'val');
+                const sz = child(rPr, 'sz');
+                const size = parseFloat(attr(sz, 'val') || '0');
+                if (size > 0) runStyle.size = size;
+                const bold = child(rPr, 'b');
+                if (bold && !['0', 'false'].includes(String(attr(bold, 'val') || '').toLowerCase())) runStyle.bold = true;
+                const italic = child(rPr, 'i');
+                if (italic && !['0', 'false'].includes(String(attr(italic, 'val') || '').toLowerCase())) runStyle.italic = true;
+                const color = child(rPr, 'color');
+                if (color) {
+                  let rgb = (attr(color, 'rgb') || '').trim().replace(/^#/, '').toUpperCase();
+                  if (/^[0-9A-F]{8}$/.test(rgb)) rgb = rgb.slice(2);
+                  if (/^[0-9A-F]{6}$/.test(rgb)) runStyle.color = `#${rgb}`;
+                }
+              }
+              const pieces = [];
+              for (const node of runEl.getElementsByTagNameNS('*', 't')) {
+                if (local(node) === 't') pieces.push(node.textContent || '');
+              }
+              runs.push({ text: pieces.join(''), style: runStyle });
+            }
+            value = runs.map((run) => run.text).join('');
+          } else {
+            const pieces = [];
+            for (const node of isEl.getElementsByTagNameNS('*', 't')) {
+              if (local(node) === 't') pieces.push(node.textContent || '');
+            }
+            value = pieces.join('');
           }
-          value = pieces.join('');
         }
       } else {
         const v = child(cellEl, 'v');
@@ -246,7 +279,7 @@ function parseSheet(xmlText, styles, sharedStrings) {
       if (value !== '' && type !== 's' && type !== 'inlineStr' && type !== 'str' && type !== 'b' && type !== 'e') {
         // Keep numeric cell values as display text; formatted on render.
       }
-      row.cells.set(ref.col, { value, type: type || 'n', styleIndex });
+      row.cells.set(ref.col, { value, type: type || 'n', styleIndex, runs });
       sheet.maxRow = Math.max(sheet.maxRow, rowNumber);
       sheet.maxCol = Math.max(sheet.maxCol, ref.col);
     }
@@ -382,7 +415,21 @@ function renderSheetTable(sheet, styles) {
       if (styleDef.wrapText) td.style.wordBreak = 'break-word';
       if (styleDef.indent > 0) td.style.paddingLeft = `${2 + styleDef.indent * 7}px`;
       const text = formatCellValue(cell, styleDef, styles);
-      td.textContent = text;
+      if (cell?.type === 'inlineStr' && cell.runs?.length) {
+        td.textContent = '';
+        for (const run of cell.runs) {
+          const span = document.createElement('span');
+          if (run.style.font) span.style.fontFamily = fontCss({ name: run.style.font });
+          if (run.style.size) span.style.fontSize = `${(run.style.size * PX_PER_PT).toFixed(2)}px`;
+          if (run.style.bold) span.style.fontWeight = '700';
+          if (run.style.italic) span.style.fontStyle = 'italic';
+          if (run.style.color) span.style.color = run.style.color;
+          span.textContent = run.text;
+          td.appendChild(span);
+        }
+      } else {
+        td.textContent = text;
+      }
       tr.appendChild(td);
     }
     tbody.appendChild(tr);

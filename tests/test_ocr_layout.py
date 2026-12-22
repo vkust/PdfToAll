@@ -239,6 +239,55 @@ def test_flow_mode_merges_ocr_lines_into_editable_paragraphs_and_table_cells(tmp
         assert str(char_style.font.color.rgb) == "000000"
 
 
+def test_xlsx_print_sheet_groups_ocr_runs_and_avoids_excel_breaking_rich_text(tmp_path):
+    from openpyxl import load_workbook
+    from openpyxl.cell.rich_text import CellRichText
+
+    from pdftoall.model import Block, Document, Page, TextRun
+    from pdftoall.render import render_xlsx
+
+    runs = [
+        TextRun(text="Секретарь:", font_name="Arial", font_size=12.0, bold=True, italic=True),
+        # A standalone bold/italic space with the same style as the label and
+        # same-style duplicate body runs: Excel refuses to open such inline
+        # runs, while openpyxl writes them without complaint.
+        TextRun(text=" ", font_name="Arial", font_size=12.0, bold=True, italic=True),
+        TextRun(text="Харламова О.А.", font_name="Arial", font_size=12.0),
+        TextRun(text=" педагог – организатор", font_name="Arial", font_size=12.0),
+    ]
+    block = Block(
+        kind="paragraph",
+        text="Секретарь: Харламова О.А. педагог – организатор",
+        bbox=(70, 100, 500, 112),
+        font_size=12.0,
+        font_name="Arial",
+        runs=runs,
+        ocr_line=True,
+    )
+    doc = Document(pages=[Page(number=1, width=595.0, height=842.0, blocks=[block])])
+    out = tmp_path / "print-sheet.xlsx"
+    render_xlsx(doc, str(out))
+
+    wb = load_workbook(out, rich_text=True)
+    assert wb.sheetnames[0] == "Документ"
+    ws = wb["Документ"]
+    cell = next(
+        c for row in ws.iter_rows() for c in row if c.value and "Секретарь:" in str(c.value)
+    )
+    assert isinstance(cell.value, CellRichText)
+    assert str(cell.value) == "Секретарь: Харламова О.А. педагог – организатор"
+    texts = [str(part) for part in cell.value]
+    assert texts == ["Секретарь: ", "Харламова О.А. педагог – организатор"]
+    assert all(part.strip() for part in texts)
+
+    import zipfile
+
+    with zipfile.ZipFile(out) as zf:
+        xml = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+    assert "<t> </t>" not in xml
+    assert "inlineStr" in xml
+
+
 def test_style_stats_detects_bold_and_italic():
     pytest.importorskip("cv2")
     import numpy as np

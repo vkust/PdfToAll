@@ -13,13 +13,25 @@ import re
 from io import BytesIO
 
 from openpyxl import Workbook
+from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.cell.text import InlineFont
 from openpyxl.drawing.image import Image as XLImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles.colors import Color
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.pagebreak import Break
 
-from ..model import Block, Document, Table, TableCell, TextLine, cell_visual_lines, sanitize_text
+from ..model import (
+    Block,
+    Document,
+    Table,
+    TableCell,
+    TextLine,
+    TextRun,
+    cell_visual_lines,
+    sanitize_text,
+)
 
 HEADER_FILL = PatternFill("solid", fgColor="1F2937")
 HEADER_FONT = Font(color="FFFFFF", bold=True)
@@ -338,6 +350,8 @@ def _doc_font_color(value: str) -> str:
 
 def _doc_line_horizontal(block: Block, line: TextLine, page_w: float) -> str:
     explicit = (getattr(block, "align", "") or "").lower()
+    if explicit == "justify":
+        return "justify"
     if explicit == "center":
         return "center"
     if explicit == "right":
@@ -358,10 +372,179 @@ def _doc_line_horizontal(block: Block, line: TextLine, page_w: float) -> str:
     return "left"
 
 
+def _doc_rich_blocks(
+    runs: list[TextRun],
+    line: TextLine,
+    block: Block,
+) -> list[TextBlock]:
+    """Build inclusive inline runs for Excel print sheet.
+
+    openpyxl/Excel rejects some rich-text inline strings that are valid XML:
+    adjacent runs with identical formatting and standalone whitespace runs
+    (``<t> </t>`` without xml:space) make Excel refuse to open the workbook.
+    Merge identical neighbors and fold whitespace-only pieces into an adjacent
+    run; the preview still reads the normal inline runs afterwards.
+    """
+    merged: list[tuple[tuple, str]] = []
+    for run in runs:
+        if not run.text:
+            continue
+        style = (
+            run.font_name or line.font_name or block.font_name or "Arial",
+            _doc_font_size(run.font_size or line.font_size or block.font_size, 10.0),
+            bool(run.bold),
+            bool(run.italic),
+            f"FF{_doc_font_color(run.color or line.color or block.color)}",
+        )
+        if merged and merged[-1][0] == style:
+            merged[-1] = (style, merged[-1][1] + run.text)
+        else:
+            merged.append((style, run.text))
+    clean: list[tuple[tuple, str]] = []
+    pending = ""
+    for style, text in merged:
+        text = pending + text
+        pending = ""
+        if not text.strip():
+            if clean:
+                prev_style, prev_text = clean[-1]
+                clean[-1] = (prev_style, prev_text + text)
+            else:
+                pending = text
+        else:
+            clean.append((style, text))
+    if pending and clean:
+        prev_style, prev_text = clean[-1]
+        clean[-1] = (prev_style, prev_text + pending)
+    blocks: list[TextBlock] = []
+    for (font, size, bold, italic, color), text in clean:
+        if not text.strip():
+            continue
+        blocks.append(
+            TextBlock(
+                InlineFont(
+                    rFont=font,
+                    sz=size,
+                    b=bold,
+                    i=italic,
+                    color=Color(rgb=color),
+                ),
+                text,
+            )
+        )
+    return blocks
+
+
+def _doc_split_run_lines(
+    runs: list[TextRun],
+    block: Block,
+) -> list[list[TextRun]]:
+    lines: list[list[TextRun]] = [[]]
+    for run in runs:
+        text = sanitize_text(run.text or "")
+        if not text:
+            continue
+        parts = text.split("\n")
+        for index, part in enumerate(parts):
+            if index:
+                lines.append([])
+            if part:
+                lines[-1].append(
+                    TextRun(
+                        text=part,
+                        font_name=run.font_name or block.font_name,
+                        font_size=run.font_size or block.font_size,
+                        bold=run.bold,
+                        italic=run.italic,
+                        underline=run.underline,
+                        color=run.color or block.color,
+                    )
+                )
+    return lines
+
+
+def _doc_ocr_block_items(block: Block) -> list[tuple[Block, TextLine, str]]:
+    """Rebuild flow-grouped OCR paragraphs as full-width printable lines.
+
+    Raw OCR fragments are separate boxes with visual x positions; writing each
+    fragment into its own cell leaves artificial holes ("Секретарь: ...   ...
+    организатор"). Flow grouping already joins them into logical paragraphs for
+    the editable DOCX; the print sheet should use the same paragraphs.
+    """
+    runs = block.runs
+    if runs:
+        lines = _doc_split_run_lines(runs, block)
+        lines = [line for line in lines if any(run.text.strip() for run in line)]
+    else:
+        lines = []
+        text = sanitize_text(block.text or "")
+        for part in text.split("\n"):
+            if not part.strip():
+                continue
+            lines.append(
+                [
+                    TextRun(
+                        text=part,
+                        font_name=block.font_name,
+                        font_size=block.font_size,
+                        bold=block.bold,
+                        italic=block.italic,
+                        color=block.color,
+                    )
+                ]
+            )
+    if not lines:
+        return []
+    if block.kind == "bullet":
+        marker = sanitize_text(block.marker or "\u2022").strip() or "\u2022"
+        first = lines[0]
+        first_text = "".join(run.text for run in first).lstrip()
+        if not first_text.startswith(marker):
+            style_run = first[0] if first else None
+            first.insert(
+                0,
+                TextRun(
+                    text=f"{marker} ",
+                    font_name=(style_run.font_name if style_run else "") or block.font_name,
+                    font_size=(style_run.font_size if style_run else 0.0) or block.font_size,
+                    bold=style_run.bold if style_run else block.bold,
+                    italic=style_run.italic if style_run else block.italic,
+                    color=(style_run.color if style_run else "") or block.color,
+                ),
+            )
+    bbox = block.bbox if len(block.bbox) == 4 else (0.0, 0.0, 1.0, 1.0)
+    bx0, by0, bx1, by1 = (float(v) for v in bbox)
+    n_lines = len(lines)
+    pitch = max(1.0, (by1 - by0) / n_lines)
+    items: list[tuple[Block, TextLine, str]] = []
+    for index, line_runs in enumerate(lines):
+        text = "".join(run.text for run in line_runs).strip()
+        if not text:
+            continue
+        x0 = bx0 + (float(block.first_line_indent or 0.0) if index == 0 else 0.0)
+        top = by0 + index * pitch
+        bottom = top + pitch if index < n_lines - 1 else by1
+        line = TextLine(
+            text=text,
+            bbox=(x0, top, max(x0 + 1.0, bx1), max(bottom, top + 1.0)),
+            font_size=block.font_size,
+            font_name=block.font_name,
+            bold=block.bold,
+            italic=block.italic,
+            color=block.color,
+            runs=line_runs,
+        )
+        items.append((block, line, text))
+    return items
+
+
 def _doc_collect_items(blocks: list[Block]) -> list[tuple[Block, TextLine, str]]:
     items: list[tuple[Block, TextLine, str]] = []
     for block in blocks:
         if block.kind in ("table", "image"):
+            continue
+        if getattr(block, "ocr_line", False):
+            items.extend(_doc_ocr_block_items(block))
             continue
         lines = [line for line in (block.lines or []) if (line.text or "").strip()]
         if lines:
@@ -464,7 +647,16 @@ def _doc_write_text_rows(
                 continue
             c1 = min(DOC_GRID_COLS, max(c0, c1))
             cell = ws.cell(row=excel_row, column=c0)
-            cell.value = text
+            rich_runs = (
+                line.runs
+                if getattr(block, "ocr_line", False) and line.runs and len(line.runs) > 1
+                else []
+            )
+            if rich_runs:
+                blocks = _doc_rich_blocks(rich_runs, line, block)
+                cell.value = CellRichText(blocks) if blocks else text
+            else:
+                cell.value = text
             if c1 > c0:
                 ws.merge_cells(
                     start_row=excel_row,
@@ -663,6 +855,12 @@ def _write_document_sheet(ws, doc: Document) -> None:
         page_w = float(page.width) or page_w_grid
         state["y"] = 0.0
         blocks = list(page.blocks)
+        if any(getattr(block, "ocr_line", False) for block in blocks):
+            # Use the same paragraph/bullet grouping as editable flow DOCX so
+            # the print sheet reads as text, not as scattered OCR fragments.
+            from .docx import _prepare_flow_blocks
+
+            blocks = _prepare_flow_blocks(page, max(72.0, page_w * 0.82))
         pending: list[tuple[Block, TextLine, str]] = []
 
         def flush(page_w: float = page_w) -> None:

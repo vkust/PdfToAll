@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to attach the pack to (e.g. v0.1.22)
+        description: Existing release tag to attach the pack to (e.g. v0.1.25)
         required: true
-        default: v0.1.22
+        default: v0.1.25
       version:
-        description: Engine pack version written to VERSION (e.g. 1.0.2)
+        description: Engine pack version written to VERSION (e.g. 1.0.3)
         required: true
-        default: 1.0.2
+        default: 1.0.3
 
 permissions:
   contents: write
