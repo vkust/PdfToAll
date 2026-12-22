@@ -4,6 +4,24 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 23.12.2026 (v0.1.30): после жалобы «изображения не редактируются» выяснилось, что в
+установленной v0.1.29 не был установлен engine pack, а `auto` для изображения молча откатывался на native
+и вставлял картинку вместо OCR. Исправлено: `convert.parse` для `image + auto` без OCR-движков теперь
+бросает `EngineError("image OCR needs an OCR engine, but no OCR engine is installed; install the OCR engine
+pack (or choose native to embed the image as a picture)")` (как скан PDF), `engines.resolve_engine` больше не
+откатывает изображение на native (сообщение «scanned PDF or image detected…»); `native` вставляется
+картинкой только при явном выборе. UI: `humanizeJobError` переводит ошибки OCR на русский (с указанием
+установить движки или выбрать native), в карточке ошибки появляется кнопка «Установить движки OCR», при
+добавлении изображений без OCR показывается предупреждающий тост, обновлены подсказки движка и статус
+engine pack. Тест `test_image_auto_requires_ocr_and_uses_available_engine` обновлён; всего **160 passed,
+1 skipped**, `ruff`/`node --check` чистые. Выпущен релиз v0.1.30 (workflow `51149611080`; engine pack остался
+1.0.7, т.к. с установленным пакетом OCR-ветка уже работает). На этой машине установлен v0.1.30 и локально
+поставлен engine pack 1.0.7 (через `install_engine_pack` с `PDFTOALL_ENGINE_PACK_URL=file://…zip`, SHA-256
+совпал; временный zip удалён; `%LOCALAPPDATA%\PdfToAll\engines\pack\VERSION=1.0.7`). Проверено:
+установленная v0.1.30 без pack на изображении с `auto` показывает русскую ошибку и кнопку установки; после
+установки pack `auto` на PNG-странице `page1.png` (1310×1853) через CDP даёт редактируемый DOCX (текст
+Quarterly Operations Review в предпросмотре, 0 картинок), XLSX «Документ»/`P1_T1`/`Index`, PPTX 1 слайд/
+26 текстовых блоков/1 таблица, 0 ошибок; Word/Excel/PowerPoint COM открывают результаты.
 Обновлено 22.12.2026 (вечер, v0.1.29): добавлен ввод изображений PNG/JPEG/WebP/BMP/TIFF/GIF.
 Новый `src/pdftoall/image_input.py`: `is_image_file`/`is_supported_input_name`, `image_to_document` (native:
 один `Block(kind="image")` на кадр, A4-альбом для горизонтальных/книга для вертикальных, поля 18pt, исходные
@@ -195,14 +213,14 @@ Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-side
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.29`; релиз v0.1.29 опубликован с `.deb` (63 602 208 Б), `.rpm` (63 697 385 Б),
-`.tar.gz` (62 399 683 Б), windows `.zip` (47 146 189 Б), `PdfToAll_0.1.29_x64-setup.exe` (48 828 242 Б,
-SHA-256 `6036a665…`), `PdfToAll_0.1.29_x64_en-US.msi` (50 065 408 Б), `SHA256SUMS.txt` (579 Б) и
+Текущая версия `0.1.30`; релиз v0.1.30 опубликован с `.deb` (63 604 618 Б), `.rpm` (63 697 421 Б),
+`.tar.gz` (62 401 472 Б), windows `.zip` (47 145 358 Б), `PdfToAll_0.1.30_x64-setup.exe` (48 825 045 Б,
+SHA-256 `805c1b9e…`), `PdfToAll_0.1.30_x64_en-US.msi` (50 069 504 Б), `SHA256SUMS.txt` (579 Б);
 **OCR engine pack 1.0.7** (`pdftoall-engines-1.0.7-windows-x64.zip`, 1 812 059 243 Б, SHA-256
-`8af3d30ce734878fc9c740bbb071999ebe17af5ed06dbba6cab575865e976c38`, 36 422 записи, собран workflow
-`engine-pack.yml`); в паке version 1.0.7 и код `pdftoall 0.1.29`. Предыдущий релиз v0.1.28 (`.deb`
-63 592 326 Б, `.rpm` 63 690 804 Б, `.tar.gz` 62 397 546 Б, windows zip 47 138 204 Б, NSIS 48 815 914 Б,
-MSI 50 057 216 Б, engine pack 1.0.6) и более старые релизы остаются в истории.
+`8af3d30ce734878fc9c740bbb071999ebe17af5ed06dbba6cab575865e976c38`, 36 422 записи, приложен к v0.1.29;
+v0.1.30 его переиспользует). Предыдущий релиз v0.1.29 (`.deb` 63 602 208 Б, `.rpm` 63 697 385 Б,
+`.tar.gz` 62 399 683 Б, windows zip 47 146 189 Б, NSIS 48 828 242 Б, MSI 50 065 408 Б) и более старые
+релизы остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -1381,9 +1399,11 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
   v1.0.3 — к v0.1.25, v1.0.4 — к v0.1.26, v1.0.5 — к v0.1.27, v1.0.6 — к v0.1.28, v1.0.7 — к v0.1.29
   (всем .sha256 тоже; v1.0.7: 1 812 059 243 Б, SHA-256 `8af3d30c…`, 36 422 записи, workflow `engine-pack.yml`
   `51135242001`; внутри `VERSION=1.0.7`, `pdftoall.__version__="0.1.29"` и `image_input.py`).
-  На этой машине сейчас установлен v0.1.29 (`%LOCALAPPDATA%\PdfToAll`, без engine pack — 1.81 ГБ локально
-  не скачивался; процессы закрыты); убрать — `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`.
-  Временные дистрибутивы/логи тестов и старые распаковки удалены для экономии места.
+  На этой машине сейчас установлен v0.1.30 и **engine pack 1.0.7** (`%LOCALAPPDATA%\PdfToAll\engines\pack`,
+  `VERSION=1.0.7`; поставлен через `install_engine_pack` с локальным `file://` URL, zip удалён; свободно
+  ~4.8 ГБ на C:); процессы закрыты, порт 8765 свободен; убрать всё — `& "$env:LOCALAPPDATA\PdfToAll\uninstall.exe" /S`.
+  Старые временные артефакты (tauri-debug-target, cargo-check-target, exam_extract, pdf-engines и др.)
+  удалены для экономии места.
 - DeskDive 0.4.1: `C:\Users\vkust\AppData\Local\DeskDive\bin\deskdive.exe` (добавлен в user PATH),
   `deskdive doctor --json` → `status=ok` (DISPLAY1 1920×1080 120 DPI), MCP-сервер `deskdive` прописан в
   `C:\Users\vkust\.config\opencode\opencode.json` (`mcp.servers.deskdive`, тип local) без изменения
@@ -1571,7 +1591,13 @@ $py = "$env:USERPROFILE\.venvs\pdftoall\Scripts\python.exe"
     чистые; проверено debug-оболочкой через CDP и Word/Excel/PowerPoint COM; marker OCR PNG работает.
     Релиз v0.1.29 опубликован (workflow `51133467260`), engine pack 1.0.7 — workflow `51135242001`;
     установленная v0.1.29 с `auto` на PNG без engine pack откатилась на native: 1 страница/1 картинка/1 слайд.
-31. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
+31. **[сделано]** OCR-ошибка для изображений (23.12.2026, v0.1.30): `parse(auto)` на изображении без
+    OCR-движков больше не откатывается молча на native-картинку, а бросает понятную `EngineError`;
+    `resolve_engine` без native-отката для изображений; UI переводит ошибки (`humanizeJobError`), показывает
+    кнопку «Установить движки OCR» в карточке ошибки и тост при добавлении изображений без OCR; тесты
+    обновлены (160 passed, 1 skipped); выпущен v0.1.30 (workflow `51149611080`), проверено без pack (ошибка
+    + кнопка) и с локально установленным pack 1.0.7 (PNG auto → редактируемый DOCX/XLSX/PPTX без ошибок).
+32. После исходного плана (см. README roadmap): подпись сборок (Authenticode/GPG), macOS dmg, arm64, установка
     MSI с admin/на чистой машине; при желании — дальнейшее улучшение docling/marker на формах/сканах.
 
 ## Как передать мне работу обратно
