@@ -149,6 +149,36 @@ def _add_textbox(slide, x: float, y: float, w: float, h: float, *, word_wrap: bo
     return box, tf
 
 
+def _line_specs_with_marker(line, block: Block, first_line: bool) -> list[TextRun]:
+    specs = _line_specs(line, block)
+    if not first_line or block.kind != "bullet":
+        return specs
+    marker = sanitize_text(block.marker or "").strip()
+    if not marker:
+        return specs
+    joined = "".join(sanitize_text(run.text or "") for run in specs).lstrip()
+    if joined.startswith(marker):
+        return specs
+    base = specs[0] if specs else TextRun(
+        text=line.text,
+        font_name=line.font_name or block.font_name,
+        font_size=line.font_size or block.font_size,
+        bold=line.bold or block.bold,
+        italic=line.italic or block.italic,
+        color=line.color or block.color,
+    )
+    marker_run = TextRun(
+        text=f"{marker} ",
+        font_name=base.font_name,
+        font_size=base.font_size,
+        bold=base.bold,
+        italic=base.italic,
+        underline=base.underline,
+        color=base.color,
+    )
+    return [marker_run, *specs]
+
+
 def _add_block_text(
     slide,
     block: Block,
@@ -173,7 +203,7 @@ def _add_block_text(
                 tf.paragraphs[0],
                 line,
                 block,
-                _line_specs(line, block),
+                _line_specs_with_marker(line, block, True),
                 scale=scale,
                 fallback_pt=fallback_pt,
             )
@@ -218,7 +248,7 @@ def _add_block_text(
                     para,
                     line,
                     block,
-                    _line_specs(line, block),
+                    _line_specs_with_marker(line, block, index == 0),
                     scale=scale,
                     fallback_pt=fallback_pt,
                 )
@@ -238,7 +268,7 @@ def _add_block_text(
                 para,
                 line,
                 block,
-                _line_specs(line, block),
+                _line_specs_with_marker(line, block, index == 0),
                 scale=scale,
                 fallback_pt=fallback_pt,
             )

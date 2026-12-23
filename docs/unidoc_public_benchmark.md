@@ -1,6 +1,6 @@
 # UniDoc public benchmark
 
-Сгенерировано: 2026-12-23T19:23:01+00:00 на `Windows-11-10.0.26300-SP0`, Python 3.12.10. Версии: pdftoall 0.1.31, docling 2.159.1, marker-pdf 2.2.1, easyocr 1.7.2
+Сгенерировано: 2026-12-23T20:30:28+00:00 на `Windows-11-10.0.26300-SP0`, Python 3.12.10. Версии: pdftoall 0.1.31, docling 2.159.1, marker-pdf 2.2.1, easyocr 1.7.2
 
 Корпус: `benchmarks/public_corpus.json` — реальные публичные PDF разных макетов (статьи arXiv, форма IRS, документы ООН на английском и русском, производный скан). Сами PDF не коммитятся; URL, размеры и SHA-256 зафиксированы в манифесте, скачивание — `python benchmarks/fetch_public_corpus.py`.
 
@@ -34,8 +34,8 @@
 
 | Движок | Документов OK | Всего, с | Среднее, с | Символов | Таблиц | Изображений |
 |---|---|---|---|---|---|---|
-| native | 7/7 | 12.61 | 1.80 | 85503 | 10 | 29 |
-| unidoc | 7/7 | 16.25 | 2.32 | 89591 | 2 | 8 |
+| native | 7/7 | 12.63 | 1.80 | 85503 | 10 | 29 |
+| unidoc | 7/7 | 17.37 | 2.48 | 89591 | 2 | 8 |
 
 Движки сравнивались на первых 4 страницах каждого документа (`--max-pages`); `detect()` и `auto` считались по полному файлу. Усечены: `arxiv_attention`, `arxiv_resnet`, `arxiv_bert`, `irs_w9`, `un_udhr_en`.
 
@@ -43,20 +43,20 @@
 
 | Документ | Движок | Время, с | Страниц | Символов | Таблиц | Картинок | OCR text F1 | OCR order |
 |---|---|---|---|---|---|---|---|---|
-| `arxiv_attention` | native | 1.72 | 4 | 11402 | 0 | 4 | — | — |
-| `arxiv_attention` | unidoc | 0.38 | 4 | 11372 | 0 | 3 | — | — |
-| `arxiv_resnet` | native | 2.40 | 4 | 18124 | 0 | 5 | — | — |
-| `arxiv_resnet` | unidoc | 0.29 | 4 | 17875 | 0 | 3 | — | — |
+| `arxiv_attention` | native | 1.75 | 4 | 11402 | 0 | 4 | — | — |
+| `arxiv_attention` | unidoc | 0.42 | 4 | 11372 | 0 | 3 | — | — |
+| `arxiv_resnet` | native | 2.48 | 4 | 18124 | 0 | 5 | — | — |
+| `arxiv_resnet` | unidoc | 0.36 | 4 | 17875 | 0 | 3 | — | — |
 | `arxiv_bert` | native | 3.57 | 4 | 16940 | 5 | 16 | — | — |
-| `arxiv_bert` | unidoc | 0.26 | 4 | 16366 | 0 | 1 | — | — |
-| `irs_w9` | native | 3.01 | 4 | 28542 | 5 | 2 | — | — |
-| `irs_w9` | unidoc | 0.26 | 4 | 28275 | 2 | 1 | — | — |
-| `un_udhr_ru` | native | 0.56 | 2 | 5217 | 0 | 0 | — | — |
+| `arxiv_bert` | unidoc | 0.29 | 4 | 16366 | 0 | 1 | — | — |
+| `irs_w9` | native | 3.06 | 4 | 28542 | 5 | 2 | — | — |
+| `irs_w9` | unidoc | 0.30 | 4 | 28275 | 2 | 1 | — | — |
+| `un_udhr_ru` | native | 0.57 | 2 | 5217 | 0 | 0 | — | — |
 | `un_udhr_ru` | unidoc | 0.12 | 2 | 5217 | 0 | 0 | — | — |
 | `un_udhr_en` | native | 0.49 | 4 | 5278 | 0 | 0 | — | — |
 | `un_udhr_en` | unidoc | 0.08 | 4 | 5278 | 0 | 0 | — | — |
-| `scan_udhr_ru` | native | 0.86 | 2 | 0 | 0 | 2 | 0.000 | 0.000 |
-| `scan_udhr_ru` | unidoc | 14.85 | 2 | 5208 | 0 | 0 | 0.981 | 0.960 |
+| `scan_udhr_ru` | native | 0.72 | 2 | 0 | 0 | 2 | 0.000 | 0.000 |
+| `scan_udhr_ru` | unidoc | 15.81 | 2 | 5208 | 0 | 0 | 0.981 | 0.960 |
 
 ## Сравнение с LibreOffice / Stirling
 

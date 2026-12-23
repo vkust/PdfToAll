@@ -1,6 +1,6 @@
 # UniDoc OCR benchmark
 
-Сгенерировано: 2026-12-23T19:20:53+00:00 на `Windows-11-10.0.26300-SP0`, Python 3.12.10. Версии: pdftoall 0.1.31, docling 2.159.1, marker-pdf 2.2.1, easyocr 1.7.2
+Сгенерировано: 2026-12-23T20:28:15+00:00 на `Windows-11-10.0.26300-SP0`, Python 3.12.10. Версии: pdftoall 0.1.31, docling 2.159.1, marker-pdf 2.2.1, easyocr 1.7.2
 
 Корпус: `benchmarks/ocr_corpus.json` — Multilingual OCR corpus: UN UDHR digital sources plus derived image-only scans (2 pages each) for en/ru/fr/es. Сами PDF не коммитятся; URL, размеры и SHA-256 зафиксированы в манифесте, скачивание — `python benchmarks/fetch_public_corpus.py --manifest benchmarks/ocr_corpus.json`.
 
@@ -36,7 +36,7 @@
 
 | Движок | Документов OK | Всего, с | Среднее, с | Символов | Таблиц | Изображений |
 |---|---|---|---|---|---|---|
-| unidoc | 8/8 | 45.15 | 5.64 | 29856 | 0 | 0 |
+| unidoc | 8/8 | 47.97 | 6.00 | 29856 | 0 | 0 |
 
 ## Качество OCR на производных сканах
 
@@ -50,14 +50,14 @@
 
 | Документ | Движок | Время, с | Страниц | Символов | Таблиц | Картинок | OCR text F1 | OCR order |
 |---|---|---|---|---|---|---|---|---|
-| `un_udhr_en` | unidoc | 0.07 | 2 | 3050 | 0 | 0 | — | — |
-| `un_udhr_ru` | unidoc | 0.11 | 2 | 5217 | 0 | 0 | — | — |
-| `un_udhr_fr` | unidoc | 0.08 | 2 | 3433 | 0 | 0 | — | — |
-| `un_udhr_es` | unidoc | 0.07 | 2 | 3234 | 0 | 0 | — | — |
-| `scan_udhr_en` | unidoc | 9.60 | 2 | 3050 | 0 | 0 | 1.000 | 1.000 |
-| `scan_udhr_ru` | unidoc | 15.08 | 2 | 5208 | 0 | 0 | 0.981 | 0.960 |
-| `scan_udhr_fr` | unidoc | 10.10 | 2 | 3433 | 0 | 0 | 1.000 | 1.000 |
-| `scan_udhr_es` | unidoc | 10.04 | 2 | 3231 | 0 | 0 | 0.990 | 0.990 |
+| `un_udhr_en` | unidoc | 0.20 | 2 | 3050 | 0 | 0 | — | — |
+| `un_udhr_ru` | unidoc | 0.25 | 2 | 5217 | 0 | 0 | — | — |
+| `un_udhr_fr` | unidoc | 0.20 | 2 | 3433 | 0 | 0 | — | — |
+| `un_udhr_es` | unidoc | 0.18 | 2 | 3234 | 0 | 0 | — | — |
+| `scan_udhr_en` | unidoc | 12.56 | 2 | 3050 | 0 | 0 | 1.000 | 1.000 |
+| `scan_udhr_ru` | unidoc | 15.06 | 2 | 5208 | 0 | 0 | 0.981 | 0.960 |
+| `scan_udhr_fr` | unidoc | 8.88 | 2 | 3433 | 0 | 0 | 1.000 | 1.000 |
+| `scan_udhr_es` | unidoc | 10.63 | 2 | 3231 | 0 | 0 | 0.990 | 0.990 |
 
 ## Сравнение с LibreOffice / Stirling
 

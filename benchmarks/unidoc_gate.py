@@ -16,8 +16,9 @@ Gates:
         text_f1 >= 0.98, order >= 0.95;
   * arctic PDF (default C:/Users/vkust/Downloads/Условия полетов в арктике 2022 год.pdf
     if it exists, or --arctic) vs native: text_f1 >= 0.99, order >= 0.99,
-    pages == 76, tables == 3. A missing optional arctic PDF is reported as
-    skipped and does not fail the gate.
+    pages == 76, tables == 3. A missing optional default-path arctic PDF is
+    reported as skipped and does not fail the gate; an explicitly passed
+    --arctic path that does not exist is a gate failure.
 
 The engine binary is taken from --bin (overrides UNIDOC_ENGINE_BIN); the OCR
 models directory is passed through UNIDOC_MODELS_DIR. Prints a JSON summary and
@@ -200,12 +201,16 @@ def main(argv: list[str] | None = None) -> int:
     arctic_explicit = args.arctic is not None
     arctic = Path(args.arctic) if arctic_explicit else Path(str(DEFAULT_ARCTIC))
     if not arctic.is_file():
-        reason = f"arctic PDF not found: {arctic}"
         if arctic_explicit:
-            reason += " (explicit --arctic)"
-        entry = {"name": "arctic", "ok": True, "skipped": True, "reason": reason}
-        results.append(entry)
-        print(f"[SKIP] arctic: {reason}", file=sys.stderr, flush=True)
+            reason = f"arctic PDF not found: {arctic} (explicit --arctic)"
+            entry = {"name": "arctic", "ok": False, "error": reason}
+            results.append(entry)
+            print(f"[FAIL] arctic: {reason}", file=sys.stderr, flush=True)
+        else:
+            reason = f"arctic PDF not found: {arctic} (default path; skipped)"
+            entry = {"name": "arctic", "ok": True, "skipped": True, "reason": reason}
+            results.append(entry)
+            print(f"[SKIP] arctic: {reason}", file=sys.stderr, flush=True)
     else:
         def arctic_gate() -> dict:
             native = parse(str(arctic), engine="native")

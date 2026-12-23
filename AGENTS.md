@@ -249,7 +249,7 @@ JSON `pdftoall-document/1`; PdfToAll вызывает `unidoc-engine parse <фа
 BERT 0.9840/0.9744 против docling; «Условия полетов в арктике 2022» 0.9984/0.9981, 76 стр., 3 таблицы);
 синтетика 7/7 avg F1/order 0.994; OCR UDHR `--check` exit 0 (avg F1 0.9927/order 0.9875); публичный корпус
 7/7 без ошибок; degraded/camera/handwriting без гейтов (F1 0.02–0.47 — известное ограничение Phase 1).
-Тесты: `unidoc-engine` 179 passed, PdfToAll 175 passed / 1 skipped с `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`.
+Тесты: `unidoc-engine` 185 passed, PdfToAll 178 passed / 1 skipped с `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`.
 
 ## Что это за проект
 

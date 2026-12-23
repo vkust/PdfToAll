@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T19:03:55+00:00",
+  "generated_at": "2026-12-23T20:31:50+00:00",
   "machine": {
     "platform": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10",
@@ -179,8 +179,8 @@
     "unidoc": {
       "documents_ok": 4,
       "documents_total": 4,
-      "total_seconds": 28.239,
-      "avg_seconds": 7.06,
+      "total_seconds": 29.364,
+      "avg_seconds": 7.341,
       "total_chars": 1628,
       "total_tables": 0,
       "total_images": 0
@@ -189,7 +189,7 @@
   "results": {
     "unidoc": {
       "camera_udhr_en": {
-        "seconds": 5.826,
+        "seconds": 6.259,
         "chars": 497,
         "tables": 0,
         "pages": 1,
@@ -199,7 +199,7 @@
         "ocr_order": 0.1402
       },
       "camera_udhr_ru": {
-        "seconds": 10.066,
+        "seconds": 10.354,
         "chars": 99,
         "tables": 0,
         "pages": 1,
@@ -209,7 +209,7 @@
         "ocr_order": 0.0205
       },
       "camera_udhr_fr": {
-        "seconds": 6.623,
+        "seconds": 6.84,
         "chars": 727,
         "tables": 0,
         "pages": 1,
@@ -219,7 +219,7 @@
         "ocr_order": 0.1515
       },
       "camera_udhr_es": {
-        "seconds": 5.724,
+        "seconds": 5.911,
         "chars": 305,
         "tables": 0,
         "pages": 1,

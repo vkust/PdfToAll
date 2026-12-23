@@ -23,10 +23,14 @@
 - цифровые PDF: текст, строки/раны со стилями, заголовки, абзацы, списки, таблицы с
   объединениями/заливками/границами, колонки и порядок чтения, картинки;
 - сканы: OCR через компактные ONNX-модели PP-OCRv5 (кириллица + латиница, CPU, офлайн);
-  если OCR выключен, страница остаётся картинкой;
+  если OCR выключен, страница остаётся картинкой; пустые/короткие цифровые страницы
+  (титулы, подписи, разделители) без растрового скана остаются цифровыми и не требуют
+  моделей OCR;
 - отдельные изображения PNG/JPEG/WebP/BMP/TIFF/GIF: EXIF-поворот, прозрачность,
-  многостраничные TIFF/GIF, раскладка на A4; адаптер передаёт движку **исходный файл**,
-  без обёртки во временный PDF.
+  многостраничные TIFF/GIF, 1-битные bilevel-TIFF (Group4/PackBits/LZW), раскладка на A4;
+  адаптер передаёт движку **исходный файл**, без обёртки во временный PDF
+  (Group3/Fax3 и palette-indexed TIFF не поддерживаются `tiff`-крейтом — конвертируйте
+  в Group4/RGB/grayscale).
 
 ## Сборка бинарника и модели
 
@@ -56,7 +60,7 @@ python scripts\fetch_models.py --out models
 ```powershell
 $env:ORT_LIB_PATH = "$env:TEMP\opencode\ort-win-x64-1.31.0\onnxruntime-win-x64-1.31.0\lib"
 powershell -File scripts\package.ps1 -Version 0.1.0 -OrtLibPath $env:ORT_LIB_PATH
-# dist\unidoc-engine-0.1.0-windows-x64.zip (34.2 МиБ, 14 файлов)
+# dist\unidoc-engine-0.1.0-windows-x64.zip (34.2 МиБ, 17 файлов, включая THIRD_PARTY_LICENSES.txt и docs/)
 ```
 
 Скрипт проверяет размер/SHA-256 моделей из manifest, печатает SHA-256 архива
@@ -66,9 +70,11 @@ powershell -File scripts\package.ps1 -Version 0.1.0 -OrtLibPath $env:ORT_LIB_PAT
 переменные `ORT_DYLIB_PATH`/`UNIDOC_MODELS_DIR` не обязательны. `pdfium.dll`
 загружается из каталога exe (fallback — встроенный кэш `pdfium-bundled`), а
 `onnxruntime.dll` — лениво только при OCR. Замеры распакованного архива:
-`--version` 0.1.0, цифровой PDF — 43.8–50.7 мс (медиана 49.2 мс) после
-холодного старта (первый запуск 141.0 мс), пик RAM 20.7 МиБ; скан A4
-200 dpi — 3.15 с, пик RAM 272.0 МиБ (лимит 500 МиБ).
+`--version` 0.1.0, цифровой PDF — 48.9–56.6 мс (медиана 51.5 мс) после
+холодного старта (первый запуск 162.2 мс), пик RAM 20.9 МиБ; скан A4
+200 dpi — 3.27 с, пик RAM 271.3 МиБ (лимит 500 МиБ). В архив также входят
+`THIRD_PARTY_LICENSES.txt` (полные тексты MIT/BSD-3/Apache-2.0), `docs/licenses.md`
+и `docs/benchmark.md`.
 
 Движок ищет `manifest.json`/модели в порядке: `--models-dir`, переменная
 `UNIDOC_MODELS_DIR`, `<каталог exe>\models`, `<каталог exe>\..\models`, `.\models`.
@@ -116,7 +122,8 @@ pdftoall convert page1.png -o out -e unidoc -f docx,xlsx,pptx,md
 
 ## Бенчмарки
 
-`benchmarks/run_public_benchmark.py` вызывает движки через общий `parse(..., engine=...)`,
+Для `benchmarks/unidoc_gate.py` нужен `pypdf` (входит в dev-зависимости
+`pip install -e ".[dev]"`). `benchmarks/run_public_benchmark.py` вызывает движки через общий `parse(..., engine=...)`,
 поэтому `unidoc` работает как обычный движок в `--engines` (предварительно скачайте
 корпус: `python benchmarks/fetch_public_corpus.py`). Указывайте отдельные `--markdown` и
 `--json`, чтобы не перезаписать штатные отчёты `docs/public_benchmark.md` и
@@ -155,18 +162,19 @@ python benchmarks\run_public_benchmark.py --manifest benchmarks\dirty_corpus.jso
   F1 0.9927 / order 0.9875 (en 1.0/1.0, ru 0.9805/0.9596, fr 1.0/1.0,
   es 0.9904/0.9904).
 - Публичный корпус (7 реальных PDF, 4 стр.): `unidoc` 7/7 без ошибок,
-  16.3 с суммарно; `auto` не затронут.
+  17.4 с суммарно; `auto` не затронут.
 - `benchmarks/unidoc_gate.py` exit 0: `quarterly-review` против native —
   F1/order 1.000, 3 стр., 2 таблицы; arXiv ResNet — 0.9931/0.9816,
   BERT — 0.9840/0.9744 против docling (порог 0.98/0.95); «Условия полетов в
   арктике 2022» — F1 0.9984 / order 0.9981, 76 стр., 3 таблицы (порог
-  0.99/0.99). Отсутствующий необязательный arctic PDF теперь помечается
-  `skipped: true` и не валит гейт (exit 1 только при реальных нарушениях).
+  0.99/0.99). Отсутствующий arctic PDF по пути по умолчанию помечается
+  `skipped: true` и не валит гейт; явно переданный несуществующий
+  `--arctic <path>` — FAIL (exit 1), как и реальные нарушения порогов.
 - Деградированные/камерные сканы и рукопись (без гейтов, для отчёта): средние
   OCR F1 0.129 (dirty), 0.114 (camera), 0.469 (Gettysburg); компактные
   PP-OCRv5-модели Phase 1 на них пока слабы — см. `Ограничения Phase 1`.
-- Тесты: `cargo test --workspace` — 179 passed; PdfToAll `pytest -q` с
-  `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR` — 175 passed, 1 skipped
+- Тесты: `cargo test --workspace` — 185 passed; PdfToAll `pytest -q` с
+  `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR` — 178 passed, 1 skipped
   (LibreOffice); `ruff` и `node --check` чистые.
 
 Тесты адаптера (юнит-тесты на фейковом `subprocess.run` + end-to-end, который
@@ -182,6 +190,12 @@ python -m pytest tests\test_unidoc_engine.py -q
   скачивается из UI и не устанавливается установщиком (бинарник кладётся
   вручную из zip `scripts/package.ps1` и подключается через
   `UNIDOC_ENGINE_BIN`).
+- Пустые и короткие цифровые страницы (без растра скана) остаются
+  цифровыми и не загружают OCR-модели; низкотекстовые страницы с крупным
+  растровым изображением по-прежнему уходят в OCR.
+- TIFF: поддерживаются 8/16-бит RGB/RGBA/Gray/GrayA и 1-битные
+  bilevel-сканы Group4/PackBits/LZW; Group3/Fax3 и palette-indexed TIFF
+  `tiff`-крейтом не поддерживаются.
 - Качество OCR на сложных/грязных сканах, камере и рукописи низкое (Phase 1:
   F1 0.02–0.22 на dirty/camera UDHR, 0.47 на рукописи), на чистых сканах
   UDHR — 0.98–1.0; движок не заменяет `native`/`docling`/`marker`.

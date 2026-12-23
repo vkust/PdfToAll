@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T19:19:33+00:00",
+  "generated_at": "2026-12-23T20:27:04+00:00",
   "machine": {
     "platform": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10",
@@ -12,8 +12,8 @@
     }
   },
   "warmup_seconds": {
-    "native": 0.083,
-    "unidoc": 0.055
+    "native": 0.082,
+    "unidoc": 0.077
   },
   "documents": [
     {
@@ -88,8 +88,8 @@
       "avg_order": 0.5762,
       "avg_table_recall": 0.6,
       "avg_table_cell_accuracy": 0.6,
-      "total_seconds": 0.879,
-      "avg_seconds": 0.126
+      "total_seconds": 0.875,
+      "avg_seconds": 0.125
     },
     "unidoc": {
       "documents_ok": 7,
@@ -98,14 +98,14 @@
       "avg_order": 0.994,
       "avg_table_recall": 1.0,
       "avg_table_cell_accuracy": 0.9875,
-      "total_seconds": 6.673,
-      "avg_seconds": 0.953
+      "total_seconds": 7.724,
+      "avg_seconds": 1.103
     }
   },
   "results": {
     "native": {
       "digital_report": {
-        "seconds": 0.07,
+        "seconds": 0.071,
         "chars": 680,
         "scanned": false,
         "tables": 1,
@@ -139,7 +139,7 @@
         "auto_choice": "docling"
       },
       "tables": {
-        "seconds": 0.057,
+        "seconds": 0.058,
         "chars": 322,
         "scanned": false,
         "tables": 2,
@@ -173,7 +173,7 @@
         "auto_choice": "docling"
       },
       "cyrillic_digital": {
-        "seconds": 0.066,
+        "seconds": 0.069,
         "chars": 267,
         "scanned": false,
         "tables": 1,
@@ -190,7 +190,7 @@
         "auto_choice": "native"
       },
       "scan_cyrillic": {
-        "seconds": 0.354,
+        "seconds": 0.391,
         "chars": 0,
         "scanned": true,
         "tables": 0,
@@ -207,7 +207,7 @@
         "auto_choice": "marker"
       },
       "scan_english": {
-        "seconds": 0.232,
+        "seconds": 0.186,
         "chars": 0,
         "scanned": true,
         "tables": 0,
@@ -226,7 +226,7 @@
     },
     "unidoc": {
       "digital_report": {
-        "seconds": 0.053,
+        "seconds": 0.055,
         "chars": 680,
         "scanned": false,
         "tables": 1,
@@ -243,7 +243,7 @@
         "auto_choice": "native"
       },
       "two_column": {
-        "seconds": 0.045,
+        "seconds": 0.048,
         "chars": 801,
         "scanned": false,
         "tables": 0,
@@ -260,7 +260,7 @@
         "auto_choice": "docling"
       },
       "tables": {
-        "seconds": 0.052,
+        "seconds": 0.056,
         "chars": 322,
         "scanned": false,
         "tables": 2,
@@ -277,7 +277,7 @@
         "auto_choice": "native"
       },
       "three_column": {
-        "seconds": 0.044,
+        "seconds": 0.043,
         "chars": 589,
         "scanned": false,
         "tables": 0,
@@ -294,7 +294,7 @@
         "auto_choice": "docling"
       },
       "cyrillic_digital": {
-        "seconds": 0.046,
+        "seconds": 0.048,
         "chars": 267,
         "scanned": false,
         "tables": 1,
@@ -311,7 +311,7 @@
         "auto_choice": "native"
       },
       "scan_cyrillic": {
-        "seconds": 2.984,
+        "seconds": 3.531,
         "chars": 267,
         "scanned": true,
         "tables": 1,
@@ -328,7 +328,7 @@
         "auto_choice": "marker"
       },
       "scan_english": {
-        "seconds": 3.449,
+        "seconds": 3.943,
         "chars": 560,
         "scanned": true,
         "tables": 1,
