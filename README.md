@@ -150,6 +150,7 @@ src/pdftoall/
 | native | входит в пакет | MIT | цифровые PDF, простая вёрстка, важна скорость |
 | docling | `.[docling]` | MIT | многоколоночный текст, сложные таблицы, нужен OCR (EasyOCR, языки по умолчанию `ru,en`, переопределяются `PDFTOALL_OCR_LANG`) |
 | marker | `.[marker]` | Apache-2.0 код / OpenRAIL-M веса | плохие сканы, максимальная точность; работает на CPU |
+| unidoc | отдельный бинарник `unidoc-engine` и ONNX-модели | MIT | **экспериментально**: цифровые PDF, сканы и изображения; в `auto` и engine pack не входит — см. `docs/unidoc.md` |
 | `--engine auto` | — | — | `detect()` выбирает native для цифрового PDF и docling/marker для скана |
 | LibreOffice | LibreOffice (`soffice`) и/или apt + unoserver | MPL-2.0 | **экспериментально** (проверяется отдельным job'ом в CI): сохранение вёрстки, `--libreoffice` — см. `docs/libreoffice.md` |
 

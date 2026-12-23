@@ -22,6 +22,7 @@ const ENGINE_HINTS = {
   auto: 'auto запускает detect(): цифровой PDF → native, скан/изображение → docling/marker (нужен engine pack, чтобы получить редактируемый текст).',
   docling: 'docling нужен для колонок, сложных таблиц и OCR; входит в engine pack.',
   marker: 'marker — максимальная точность на сканах; входит в engine pack.',
+  unidoc: 'UniDoc (Rust) — экспериментальный локальный движок: цифровые PDF, сканы и изображения; нужен бинарник unidoc-engine (UNIDOC_ENGINE_BIN или PATH).',
 };
 
 const state = {
@@ -122,6 +123,8 @@ function updateEngineHint() {
     hint += ' Сейчас движок недоступен — установите engine pack.';
   } else if (engine === 'auto' && !state.engines?.docling && !state.engines?.marker) {
     hint += ' Сейчас доступен только native: сканы и изображения не распознаются — установите движки OCR или выберите native (вставит картинкой).';
+  } else if (engine === 'unidoc' && !state.engines?.unidoc) {
+    hint += ' Движок недоступен — установите бинарник unidoc-engine или задайте UNIDOC_ENGINE_BIN.';
   }
   $('engine-hint').textContent = hint;
 }

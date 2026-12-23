@@ -12,18 +12,33 @@ without installing multi-GB frameworks.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from pathlib import Path
 
 from .ingest import attach_digital_images, attach_page_decorations
-from .model import Block, Document, ImageAsset, Page, Table, sanitize_text
+from .model import (
+    Block,
+    Document,
+    ImageAsset,
+    Page,
+    Table,
+    TableCell,
+    TextLine,
+    TextRun,
+    sanitize_text,
+)
 from .ocr_layout import estimate_scan_font_size, reconstruct_ocr_page
 
 DEFAULT_PAGE = (595.0, 842.0)
@@ -52,7 +67,12 @@ def _module(name: str) -> bool:
 
 
 def available_engines() -> dict[str, bool]:
-    return {"native": True, "docling": _module("docling"), "marker": _module("marker")}
+    return {
+        "native": True,
+        "docling": _module("docling"),
+        "marker": _module("marker"),
+        "unidoc": _unidoc_bin() is not None,
+    }
 
 
 def get_engine(name: str) -> EngineInfo:
@@ -693,6 +713,250 @@ def _parse_marker(path: str) -> Document:
                 os.unlink(temp_path)
 
 
+# ---------------------------------------------------------------- unidoc
+UNIDOC_SCHEMA = "pdftoall-document/1"
+_BLOCK_KINDS = {"heading", "paragraph", "bullet", "table", "caption", "image", "footer"}
+
+
+def _unidoc_bin() -> str | None:
+    """Locate the standalone Rust `unidoc-engine` binary (env, PATH, next to Python)."""
+    explicit = os.environ.get("UNIDOC_ENGINE_BIN", "").strip()
+    if explicit and os.path.isfile(explicit):
+        return explicit
+    for name in ("unidoc-engine", "unidoc-engine.exe"):
+        found = shutil.which(name)
+        if found:
+            return found
+    if sys.executable:
+        base = Path(sys.executable).parent
+        for name in ("unidoc-engine.exe", "unidoc-engine"):
+            candidate = base / name
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def _unidoc_bbox(value, default: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)):
+    if value is None:
+        return default
+    if not isinstance(value, (list, tuple)) or len(value) != 4:
+        raise EngineError(f"invalid unidoc bbox: {value!r}")
+    try:
+        return (float(value[0]), float(value[1]), float(value[2]), float(value[3]))
+    except (TypeError, ValueError) as exc:
+        raise EngineError(f"invalid unidoc bbox: {value!r}") from exc
+
+
+def _unidoc_optional_bbox(value):
+    if value is None:
+        return None
+    return _unidoc_bbox(value)
+
+
+def _unidoc_run(raw: dict) -> TextRun:
+    if not isinstance(raw, dict):
+        raise EngineError("invalid unidoc text run")
+    return TextRun(
+        text=sanitize_text(str(raw.get("text", "") or "")),
+        font_name=sanitize_text(str(raw.get("font_name", "") or "")),
+        font_size=float(raw.get("font_size", 0.0) or 0.0),
+        bold=bool(raw.get("bold", False)),
+        italic=bool(raw.get("italic", False)),
+        underline=bool(raw.get("underline", False)),
+        color=sanitize_text(str(raw.get("color", "") or "")),
+    )
+
+
+def _unidoc_line(raw: dict) -> TextLine:
+    if not isinstance(raw, dict):
+        raise EngineError("invalid unidoc text line")
+    return TextLine(
+        text=sanitize_text(str(raw.get("text", "") or "")),
+        bbox=_unidoc_bbox(raw.get("bbox")),
+        font_size=float(raw.get("font_size", 0.0) or 0.0),
+        font_name=sanitize_text(str(raw.get("font_name", "") or "")),
+        bold=bool(raw.get("bold", False)),
+        italic=bool(raw.get("italic", False)),
+        color=sanitize_text(str(raw.get("color", "") or "")),
+        runs=[_unidoc_run(run) for run in (raw.get("runs") or [])],
+    )
+
+
+def _unidoc_image(raw: dict) -> ImageAsset:
+    if not isinstance(raw, dict):
+        raise EngineError("invalid unidoc image")
+    encoded = raw.get("data_b64", "")
+    if not isinstance(encoded, str):
+        raise EngineError("invalid unidoc image data: expected a base64 string")
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except Exception as exc:
+        raise EngineError(f"invalid unidoc image data: {exc}") from exc
+    return ImageAsset(
+        data=data,
+        ext=sanitize_text(str(raw.get("ext", "") or "png")),
+        width=int(raw.get("width", 0) or 0),
+        height=int(raw.get("height", 0) or 0),
+    )
+
+
+def _unidoc_cell(raw: dict) -> TableCell:
+    if not isinstance(raw, dict):
+        raise EngineError("invalid unidoc table cell")
+    return TableCell(
+        text=sanitize_text(str(raw.get("text", "") or "")),
+        bbox=_unidoc_optional_bbox(raw.get("bbox")),
+        rowspan=max(1, int(raw.get("rowspan", 1) or 1)),
+        colspan=max(1, int(raw.get("colspan", 1) or 1)),
+        fill=sanitize_text(str(raw.get("fill", "") or "")),
+        color=sanitize_text(str(raw.get("color", "") or "")),
+        font_name=sanitize_text(str(raw.get("font_name", "") or "")),
+        font_size=float(raw.get("font_size", 0.0) or 0.0),
+        bold=bool(raw.get("bold", False)),
+        italic=bool(raw.get("italic", False)),
+        align=sanitize_text(str(raw.get("align", "") or "")),
+        pad_left=float(raw.get("pad_left", 0.0) or 0.0),
+        pad_right=float(raw.get("pad_right", 0.0) or 0.0),
+        pad_top=float(raw.get("pad_top", 0.0) or 0.0),
+        pad_bottom=float(raw.get("pad_bottom", 0.0) or 0.0),
+        rotation=float(raw.get("rotation", 0.0) or 0.0),
+        runs=[_unidoc_run(run) for run in (raw.get("runs") or [])],
+    )
+
+
+def _unidoc_table(raw: dict) -> Table:
+    if not isinstance(raw, dict):
+        raise EngineError("invalid unidoc table")
+    cells = [
+        [None if cell is None else _unidoc_cell(cell) for cell in row]
+        for row in (raw.get("cells") or [])
+    ]
+    return Table(
+        rows=[[sanitize_text(str(cell)) for cell in row] for row in (raw.get("rows") or [])],
+        bbox=_unidoc_optional_bbox(raw.get("bbox")),
+        col_edges=[float(edge) for edge in (raw.get("col_edges") or [])],
+        row_edges=[float(edge) for edge in (raw.get("row_edges") or [])],
+        cells=cells,
+        border_color=sanitize_text(str(raw.get("border_color", "") or "")),
+        border_width=float(raw.get("border_width", 0.0) or 0.0),
+    )
+
+
+def _unidoc_block(raw: dict) -> Block:
+    if not isinstance(raw, dict):
+        raise EngineError("invalid unidoc block")
+    kind = raw.get("kind", "paragraph")
+    if kind not in _BLOCK_KINDS:
+        raise EngineError(f"unsupported unidoc block kind '{kind}'")
+    raw_table = raw.get("table")
+    raw_image = raw.get("image")
+    return Block(
+        kind=kind,
+        text=sanitize_text(str(raw.get("text", "") or "")),
+        bbox=_unidoc_bbox(raw.get("bbox")),
+        level=int(raw.get("level", 0) or 0),
+        font_size=float(raw.get("font_size", 0.0) or 0.0),
+        bold=bool(raw.get("bold", False)),
+        table=_unidoc_table(raw_table) if isinstance(raw_table, dict) else None,
+        marker=sanitize_text(str(raw.get("marker", "") or "")),
+        image=_unidoc_image(raw_image) if isinstance(raw_image, dict) else None,
+        font_name=sanitize_text(str(raw.get("font_name", "") or "")),
+        italic=bool(raw.get("italic", False)),
+        color=sanitize_text(str(raw.get("color", "") or "")),
+        align=sanitize_text(str(raw.get("align", "") or "")),
+        background=sanitize_text(str(raw.get("background", "") or "")),
+        lines=[_unidoc_line(line) for line in (raw.get("lines") or [])],
+        runs=[_unidoc_run(run) for run in (raw.get("runs") or [])],
+        marker_bbox=_unidoc_optional_bbox(raw.get("marker_bbox")),
+        marker_body_bbox=_unidoc_optional_bbox(raw.get("marker_body_bbox")),
+        marker_font=sanitize_text(str(raw.get("marker_font", "") or "")),
+        marker_size=float(raw.get("marker_size", 0.0) or 0.0),
+        rotation=float(raw.get("rotation", 0.0) or 0.0),
+        ocr_line=bool(raw.get("ocr_line", False)),
+        space_before=float(raw.get("space_before", 0.0) or 0.0),
+        space_after=float(raw.get("space_after", 0.0) or 0.0),
+        first_line_indent=float(raw.get("first_line_indent", 0.0) or 0.0),
+        tab_stop=float(raw.get("tab_stop", 0.0) or 0.0),
+    )
+
+
+def _unidoc_page(raw: dict, fallback_number: int) -> Page:
+    if not isinstance(raw, dict):
+        raise EngineError("invalid unidoc page")
+    raw_background = raw.get("background")
+    return Page(
+        number=int(raw.get("number") or fallback_number),
+        width=float(raw.get("width", 0.0) or 0.0),
+        height=float(raw.get("height", 0.0) or 0.0),
+        blocks=[_unidoc_block(block) for block in (raw.get("blocks") or [])],
+        furniture=[_unidoc_block(block) for block in (raw.get("furniture") or [])],
+        background=_unidoc_image(raw_background) if isinstance(raw_background, dict) else None,
+    )
+
+
+def _document_from_unidoc_payload(payload: dict) -> Document:
+    """Map the `pdftoall-document/1` JSON contract from unidoc-engine to our model."""
+    if not isinstance(payload, dict):
+        raise EngineError("unsupported unidoc schema: payload is not an object")
+    schema = payload.get("schema")
+    if schema != UNIDOC_SCHEMA:
+        raise EngineError(f"unsupported unidoc schema '{schema}'")
+    pages = [
+        _unidoc_page(page, index)
+        for index, page in enumerate(payload.get("pages") or [], start=1)
+    ]
+    return Document(
+        pages=pages,
+        source=str(payload.get("source", "") or ""),
+        engine="unidoc",
+        title=sanitize_text(str(payload.get("title", "") or "")),
+        scanned=bool(payload.get("scanned", False)),
+    )
+
+
+def _parse_unidoc(path: str) -> Document:
+    """Run `unidoc-engine parse <path> --json` and decode the JSON contract."""
+    binary = _unidoc_bin()
+    if not binary:
+        raise EngineError(
+            "unidoc engine binary not found: set UNIDOC_ENGINE_BIN or add unidoc-engine to PATH"
+        )
+    cmd = [binary, "parse", path, "--json"]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            timeout=600,
+            check=False,
+            env=os.environ.copy(),
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise EngineError("unidoc engine timed out after 600s") from exc
+    except OSError as exc:
+        raise EngineError(f"unidoc engine failed to start: {exc}") from exc
+    if proc.returncode != 0:
+        raw_err = proc.stderr or b""
+        stderr = raw_err.decode("utf-8", "replace") if isinstance(raw_err, bytes) else str(raw_err)
+        raise EngineError(f"unidoc failed (exit {proc.returncode}): {stderr.strip()[-800:]}")
+    raw_out = proc.stdout or b""
+    stdout = raw_out.decode("utf-8", "replace") if isinstance(raw_out, bytes) else str(raw_out)
+    try:
+        payload = json.loads(stdout)
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise EngineError(f"unidoc returned invalid JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise EngineError("unsupported unidoc schema: payload is not an object")
+    schema = payload.get("schema")
+    if schema != UNIDOC_SCHEMA:
+        raise EngineError(f"unsupported unidoc schema '{schema}'")
+    try:
+        return _document_from_unidoc_payload(payload)
+    except EngineError:
+        raise
+    except (TypeError, ValueError, KeyError) as exc:
+        raise EngineError(f"invalid unidoc payload: {exc}") from exc
+
+
 # ---------------------------------------------------------------- registry
 ENGINES: dict[str, EngineInfo] = {
     "native": EngineInfo(
@@ -718,6 +982,14 @@ ENGINES: dict[str, EngineInfo] = {
         kind="neural",
         notes="Highest accuracy, CPU or GPU. ~1.5 GB models, needs ~4 GB RAM.",
         parse=_parse_marker,
+    ),
+    "unidoc": EngineInfo(
+        name="unidoc",
+        label="UniDoc (Rust, experimental)",
+        license="MIT",
+        kind="hybrid",
+        notes="Experimental in-repo Rust engine: digital PDFs, scans and images with compact ONNX OCR; no engine pack required.",
+        parse=_parse_unidoc,
     ),
 }
 

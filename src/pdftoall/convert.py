@@ -113,6 +113,16 @@ def parse(src: str, engine: str = "native") -> Document:
     if not os.path.isfile(src):
         raise FileNotFoundError(src)
     if is_image_file(src):
+        if engine == "unidoc":
+            # The Rust engine decodes images itself (EXIF, multi-frame, A4 layout);
+            # wrapping into a temporary PDF would hide the original bytes.
+            try:
+                doc = get_engine("unidoc").parse(src)
+            except EngineError:
+                raise
+            except Exception as exc:
+                raise PDFInputError(str(exc)) from exc
+            return clean_document(doc)
         try:
             if engine == "native":
                 return clean_document(image_to_document(src))

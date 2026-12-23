@@ -148,6 +148,7 @@ src/pdftoall/
 | native | included | MIT | born-digital PDFs, simple layout, speed matters |
 | docling | `.[docling]` | MIT | multi-column, complex tables, OCR (EasyOCR, default languages `ru,en`; override with `PDFTOALL_OCR_LANG`) |
 | marker | `.[marker]` | Apache-2.0 code / OpenRAIL-M weights | degraded scans, highest accuracy; runs on CPU |
+| unidoc | standalone `unidoc-engine` binary + ONNX models | MIT | **experimental**: digital PDFs, scans and images; not part of `auto` or the engine pack — see `docs/unidoc.md` |
 | `--engine auto` | — | — | `detect()` picks native for digital PDFs and docling/marker for scans |
 | LibreOffice | LibreOffice (`soffice`) and/or apt + unoserver | MPL-2.0 | **experimental** (own CI job): layout-preserving path, `--libreoffice` — see `docs/libreoffice.md` |
 

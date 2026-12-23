@@ -27,7 +27,7 @@ def _build() -> argparse.ArgumentParser:
     )
     c.add_argument("-o", "--out-dir", default=None)
     c.add_argument("-f", "--formats", default="docx,pptx,xlsx,md")
-    c.add_argument("-e", "--engine", default="native", help="native | docling | marker | auto")
+    c.add_argument("-e", "--engine", default="native", help="native | docling | marker | unidoc | auto")
     c.add_argument(
         "--docx-mode",
         choices=("layout", "flow"),
