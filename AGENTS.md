@@ -235,6 +235,22 @@ docling/marker передают геометрию, уровни заголов�
 Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-sidecar встроен в Tauri; engine pack
 (docling + marker + модели) ставится/удаляется из приложения и чистится NSIS-uninstaller'ом.
 
+## UniDoc (Rust, экспериментальный движок `unidoc`)
+
+Отдельный MIT-движок `vkust/unidoc-engine` (`..\unidoc-engine`): цифровые PDF, сканы и изображения →
+JSON `pdftoall-document/1`; PdfToAll вызывает `unidoc-engine parse <файл> --json` и переводит JSON в
+`Document` (рендеры DOCX/XLSX/PPTX/MD общие). Включается **только явно** (`-e unidoc`, `engine=unidoc`,
+пункт UI `UniDoc`); `auto` и engine pack не изменялись — `auto` выбирает `native`/`docling`/`marker`.
+Сборка/упаковка: `scripts/fetch_models.py`, `scripts/package.ps1` (zip `dist/unidoc-engine-0.1.0-windows-x64.zip`,
+34.2 МиБ, exe + ONNX Runtime 1.31 DLL + `pdfium.dll` + модели OCR; в git не коммитится); для тестов/OCR нужен
+`ORT_DYLIB_PATH` или DLL рядом с exe. Подробности, переменные `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`, отчёты
+и ограничения — в `docs/unidoc.md` и `docs/unidoc_*_benchmark.md`. Итоги Phase 1 (23.12.2026):
+`benchmarks/unidoc_gate.py` exit 0 (`quarterly-review` F1/order 1.0 и 2 таблицы; arXiv ResNet 0.9932/0.9828,
+BERT 0.9840/0.9744 против docling; «Условия полетов в арктике 2022» 0.9944/0.9938, 76 стр., 3 таблицы);
+синтетика 7/7 avg F1/order 0.994; OCR UDHR `--check` exit 0 (avg F1 0.9927/order 0.9875); публичный корпус
+7/7 без ошибок; degraded/camera/handwriting без гейтов (F1 0.02–0.47 — известное ограничение Phase 1).
+Тесты: `unidoc-engine` 172 passed, PdfToAll 175 passed / 1 skipped с `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`.
+
 ## Что это за проект
 
 `pdftoall` — конвертер PDF и изображений → DOCX / XLSX / PPTX, работающий локально. CLI + локальный HTTP-сервис

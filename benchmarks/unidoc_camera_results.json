@@ -1,0 +1,233 @@
+{
+  "generated_at": "2026-12-23T18:03:57+00:00",
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "versions": {
+      "pdftoall": "0.1.31",
+      "docling": "2.159.1",
+      "marker-pdf": "2.2.1",
+      "easyocr": "1.7.2"
+    },
+    "engines_available": {
+      "native": true,
+      "docling": true,
+      "marker": true,
+      "unidoc": true
+    }
+  },
+  "warmup_seconds": {},
+  "manifest": "benchmarks/camera_corpus.json",
+  "description": "«Камерные» сканы публичных UDHR (en/ru/fr/es, 1 страница): перспектива, тени/неравномерная засветка, наклон, шум и JPEG.",
+  "engines": [
+    "unidoc"
+  ],
+  "ids": [
+    "camera_udhr_en",
+    "camera_udhr_ru",
+    "camera_udhr_fr",
+    "camera_udhr_es"
+  ],
+  "max_pages": 1,
+  "truncated": {
+    "camera_udhr_en": false,
+    "camera_udhr_ru": false,
+    "camera_udhr_fr": false,
+    "camera_udhr_es": false
+  },
+  "documents": [
+    {
+      "id": "camera_udhr_en",
+      "file": "camera_udhr_en.pdf",
+      "derived_from": "un_udhr_en",
+      "rasterize_pages": 1,
+      "ocr_lang": "en",
+      "degrade": {
+        "dpi": 130,
+        "skew": -1.8,
+        "perspective": 0.045,
+        "shadow": 0.35,
+        "shadow_angle": 25,
+        "noise": 10,
+        "blur": 0.9,
+        "jpeg_quality": 55
+      },
+      "kind": [
+        "camera_scan",
+        "english",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_en camera-degraded: 130 dpi, -1.8°, perspective 0.045, shadow 0.35, noise 10, blur 0.9, JPEG 55",
+      "license": "United Nations document (derived camera scan)"
+    },
+    {
+      "id": "camera_udhr_ru",
+      "file": "camera_udhr_ru.pdf",
+      "derived_from": "un_udhr_ru",
+      "rasterize_pages": 1,
+      "ocr_lang": "ru,en",
+      "degrade": {
+        "dpi": 120,
+        "skew": 2.2,
+        "perspective": 0.055,
+        "shadow": 0.4,
+        "shadow_angle": -30,
+        "noise": 12,
+        "blur": 0.8,
+        "jpeg_quality": 50
+      },
+      "kind": [
+        "camera_scan",
+        "russian",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_ru camera-degraded: 120 dpi, +2.2°, perspective 0.055, shadow 0.40, noise 12, blur 0.8, JPEG 50",
+      "license": "United Nations document (derived camera scan)"
+    },
+    {
+      "id": "camera_udhr_fr",
+      "file": "camera_udhr_fr.pdf",
+      "derived_from": "un_udhr_fr",
+      "rasterize_pages": 1,
+      "ocr_lang": "fr,en",
+      "degrade": {
+        "dpi": 110,
+        "skew": 1.5,
+        "perspective": 0.06,
+        "shadow": 0.3,
+        "shadow_angle": 15,
+        "noise": 8,
+        "blur": 1.0,
+        "jpeg_quality": 45
+      },
+      "kind": [
+        "camera_scan",
+        "french",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_fr camera-degraded: 110 dpi, +1.5°, perspective 0.06, shadow 0.30, noise 8, blur 1.0, JPEG 45",
+      "license": "United Nations document (derived camera scan)"
+    },
+    {
+      "id": "camera_udhr_es",
+      "file": "camera_udhr_es.pdf",
+      "derived_from": "un_udhr_es",
+      "rasterize_pages": 1,
+      "ocr_lang": "es,en",
+      "degrade": {
+        "dpi": 140,
+        "skew": -2.0,
+        "perspective": 0.04,
+        "shadow": 0.45,
+        "shadow_angle": -20,
+        "noise": 14,
+        "blur": 0.9,
+        "jpeg_quality": 55
+      },
+      "kind": [
+        "camera_scan",
+        "spanish",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Page 1 of un_udhr_es camera-degraded: 140 dpi, -2.0°, perspective 0.04, shadow 0.45, noise 14, blur 0.9, JPEG 55",
+      "license": "United Nations document (derived camera scan)"
+    }
+  ],
+  "auto_routing": {
+    "matched": 4,
+    "total": 4,
+    "items": {
+      "camera_udhr_en": {
+        "pages_full": 1,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      },
+      "camera_udhr_ru": {
+        "pages_full": 1,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      },
+      "camera_udhr_fr": {
+        "pages_full": 1,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      },
+      "camera_udhr_es": {
+        "pages_full": 1,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      }
+    }
+  },
+  "summary": {
+    "unidoc": {
+      "documents_ok": 4,
+      "documents_total": 4,
+      "total_seconds": 28.38,
+      "avg_seconds": 7.095,
+      "total_chars": 1628,
+      "total_tables": 0,
+      "total_images": 0
+    }
+  },
+  "results": {
+    "unidoc": {
+      "camera_udhr_en": {
+        "seconds": 5.888,
+        "chars": 497,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": true,
+        "ocr_text_f1": 0.1456,
+        "ocr_order": 0.1402
+      },
+      "camera_udhr_ru": {
+        "seconds": 10.123,
+        "chars": 99,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": true,
+        "ocr_text_f1": 0.0205,
+        "ocr_order": 0.0205
+      },
+      "camera_udhr_fr": {
+        "seconds": 6.639,
+        "chars": 727,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": true,
+        "ocr_text_f1": 0.1748,
+        "ocr_order": 0.1515
+      },
+      "camera_udhr_es": {
+        "seconds": 5.73,
+        "chars": 305,
+        "tables": 0,
+        "pages": 1,
+        "images": 0,
+        "scanned": true,
+        "ocr_text_f1": 0.113,
+        "ocr_order": 0.0847
+      }
+    }
+  }
+}

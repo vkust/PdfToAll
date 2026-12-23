@@ -8,11 +8,15 @@
 Дальше работают те же Python-рендереры DOCX / XLSX / PPTX / Markdown — для них движок
 ничем не отличается от `native`/`docling`/`marker`.
 
-**Статус:** экспериментальный (Phase 1). Движок не входит в engine pack и в `auto`:
-`auto` по-прежнему выбирает только `native` / `docling` / `marker`. Включайте `unidoc`
-явно: `-e unidoc` в CLI, `engine=unidoc` в API или пункт
-`unidoc — UniDoc (Rust, экспериментальный)` в списке движков десктоп-оболочки.
-Когда бинарник не найден, пункт в UI отключается и показывается подсказка.
+**Статус Phase 1 (2026-12-23):** движок готов к явному использованию: гейты
+качества пройдены, release-бинарник упаковывается `scripts/package.ps1` в
+самодостаточный zip (exe + `onnxruntime*.dll` + `pdfium.dll` + модели OCR,
+34.2 МиБ, распаковка и запуск без репозитория проверены). Движок **не входит**
+в engine pack и в `auto`: `auto` по-прежнему выбирает только `native` /
+`docling` / `marker`. Включайте `unidoc` явно: `-e unidoc` в CLI,
+`engine=unidoc` в API или пункт `unidoc — UniDoc (Rust, экспериментальный)` в
+списке движков десктоп-оболочки. Когда бинарник не найден, пункт в UI
+отключается и показывается подсказка.
 
 Что движок умеет в Phase 1:
 
@@ -45,9 +49,26 @@ python scripts\fetch_models.py --out models
 # повторный запуск идемпотентен, файлы сверяются по SHA-256
 ```
 
-Готовый архив с `unidoc-engine.exe` (если релиз опубликован) можно взять в GitHub Releases
-репозитория `vkust/unidoc-engine`; распакуйте бинарник и модели рядом (`models\` рядом с
-exe) или укажите пути через `UNIDOC_ENGINE_BIN` и `UNIDOC_MODELS_DIR`.
+Готовый архив с `unidoc-engine.exe`, `onnxruntime.dll`,
+`onnxruntime_providers_shared.dll`, `pdfium.dll`, `LICENSE`, `README.md` и
+моделями OCR рядом с exe собирается в `unidoc-engine` командой:
+
+```powershell
+$env:ORT_LIB_PATH = "$env:TEMP\opencode\ort-win-x64-1.31.0\onnxruntime-win-x64-1.31.0\lib"
+powershell -File scripts\package.ps1 -Version 0.1.0 -OrtLibPath $env:ORT_LIB_PATH
+# dist\unidoc-engine-0.1.0-windows-x64.zip (34.2 МиБ, 14 файлов)
+```
+
+Скрипт проверяет размер/SHA-256 моделей из manifest, печатает SHA-256 архива
+и падает при размере > 100 МиБ. Для установки распакуйте архив в любой
+каталог (например `%LOCALAPPDATA%\PdfToAll\engines\unidoc`) и укажите
+`UNIDOC_ENGINE_BIN` на `unidoc-engine.exe` — модели и DLL ищутся рядом с exe,
+переменные `ORT_DYLIB_PATH`/`UNIDOC_MODELS_DIR` не обязательны. `pdfium.dll`
+загружается из каталога exe (fallback — встроенный кэш `pdfium-bundled`), а
+`onnxruntime.dll` — лениво только при OCR. Замеры распакованного архива:
+`--version` 0.1.0, цифровой PDF — 42–52 мс (медиана 48 мс) после холодного
+старта (первый запуск 131 мс), пик RAM 20.9 МиБ; скан A4 200 dpi — 3.13 с,
+пик RAM 272.2 МиБ (лимит 500 МиБ).
 
 Движок ищет `manifest.json`/модели в порядке: `--models-dir`, переменная
 `UNIDOC_MODELS_DIR`, `<каталог exe>\models`, `<каталог exe>\..\models`, `.\models`.
@@ -119,6 +140,34 @@ python benchmarks\run_public_benchmark.py --manifest benchmarks\dirty_corpus.jso
 `auto` при этом не меняется: `auto_choice` в отчёте по-прежнему считается по
 `native`/`docling`/`marker`, а `unidoc` входит только в явный список `--engines`.
 
+### Результаты Phase 1
+
+Отчёты и JSON: `docs/unidoc_synthetic_benchmark.md` (`benchmarks/unidoc_synthetic_results.json`),
+`docs/unidoc_ocr_benchmark.md` (`benchmarks/unidoc_ocr_results.json`),
+`docs/unidoc_public_benchmark.md` (`benchmarks/unidoc_public_results.json`),
+`docs/unidoc_dirty_benchmark.md`, `docs/unidoc_camera_benchmark.md`,
+`docs/unidoc_handwriting_benchmark.md`.
+
+- Синтетика (7 PDF): `unidoc` 7/7, text F1 0.994, order 0.994, table recall
+  1.000, cell accuracy 0.988; все цифровые документы быстрее `native` и дают
+  F1/order 1.000; сканы — F1 0.979.
+- OCR-корпус UDHR (en/ru/fr/es, 2 стр.): `--check` exit 0, средние OCR
+  F1 0.9927 / order 0.9875 (en 1.0/1.0, ru 0.9805/0.9596, fr 1.0/1.0,
+  es 0.9904/0.9904).
+- Публичный корпус (7 реальных PDF, 4 стр.): `unidoc` 7/7 без ошибок,
+  16.8 с суммарно; `auto` не затронут.
+- `benchmarks/unidoc_gate.py` exit 0: `quarterly-review` против native —
+  F1/order 1.000, 3 стр., 2 таблицы; arXiv ResNet — 0.9932/0.9828,
+  BERT — 0.9840/0.9744 против docling (порог 0.98/0.95); «Условия полетов в
+  арктике 2022» — F1 0.9944 / order 0.9938, 76 стр., 3 таблицы (порог
+  0.99/0.99).
+- Деградированные/камерные сканы и рукопись (без гейтов, для отчёта): средние
+  OCR F1 0.129 (dirty), 0.114 (camera), 0.469 (Gettysburg); компактные
+  PP-OCRv5-модели Phase 1 на них пока слабы — см. `Ограничения Phase 1`.
+- Тесты: `cargo test --workspace` — 172 passed; PdfToAll `pytest -q` с
+  `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR` — 175 passed, 1 skipped
+  (LibreOffice); `ruff` и `node --check` чистые.
+
 Тесты адаптера (юнит-тесты на фейковом `subprocess.run` + end-to-end, который
 запускается только при найденном бинарнике):
 
@@ -128,15 +177,24 @@ python -m pytest tests\test_unidoc_engine.py -q
 
 ## Ограничения Phase 1
 
-- `auto` не использует `unidoc`; движок не входит в engine pack и не скачивается из UI.
-- Качество OCR/таблиц на сложных сканах и рукописи ниже `marker`; это отдельный
-  интенсивно развиваемый движок, а не замена проверенным `native`/`docling`/`marker`.
+- `auto` не использует `unidoc`; движок не входит в engine pack, не
+  скачивается из UI и не устанавливается установщиком (бинарник кладётся
+  вручную из zip `scripts/package.ps1` и подключается через
+  `UNIDOC_ENGINE_BIN`).
+- Качество OCR на сложных/грязных сканах, камере и рукописи низкое (Phase 1:
+  F1 0.02–0.22 на dirty/camera UDHR, 0.47 на рукописи), на чистых сканах
+  UDHR — 0.98–1.0; движок не заменяет `native`/`docling`/`marker`.
+- Распознавание таблиц: на реальных документах публичного корпуса найдено
+  2 таблицы против 10 у native (срезы 4 стр.); на синтетике table recall
+  1.000; векторные таблицы с объединениями/заливками, OCR-таблицы — базовые.
 - Только CPU-инференс ONNX Runtime; GPU не используется.
 - Изображения в JSON передаются base64 (`data_b64`), поэтому большие сканы дают
   крупный JSON и требуют памяти на процесс; таймаут одного вызова — 600 с.
 - `Block.ocr_line` движок не выставляет: блоки уже логические (`heading`, `paragraph`,
   `bullet`, `caption`, `table`, `image`, `footer`) со строками/ранами.
 - PDFium-рендер и встроенные PDFium-библиотеки поставляются вместе с бинарником;
-  сборка/упаковка релизного zip (exe + модели ≤ 100 МиБ) — задача следующих фаз.
+  `pdfium.dll` и ONNX Runtime DLL входят в zip `dist/unidoc-engine-0.1.0-windows-x64.zip`
+  (сам архив в git не коммитится). Для сборки нужны Rust 1.100.1 и ONNX
+  Runtime 1.31.0 (для тестов/запуска OCR — `ORT_DYLIB_PATH` или DLL рядом с exe).
 - Предпросмотр в оболочке для `unidoc` общий: исходный файл + стандартные рендеры
   DOCX/XLSX/PPTX/MD; отдельного визуального рендерера у движка нет.

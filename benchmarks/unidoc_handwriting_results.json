@@ -1,0 +1,93 @@
+{
+  "generated_at": "2026-12-23T18:04:23+00:00",
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "versions": {
+      "pdftoall": "0.1.31",
+      "docling": "2.159.1",
+      "marker-pdf": "2.2.1",
+      "easyocr": "1.7.2"
+    },
+    "engines_available": {
+      "native": true,
+      "docling": true,
+      "marker": true,
+      "unidoc": true
+    }
+  },
+  "warmup_seconds": {},
+  "manifest": "benchmarks/handwriting_corpus.json",
+  "description": "Рукописный public-domain документ Wikimedia Commons: Gettysburg Address (Bliss copy, 3 страницы) с эталонной транскрипцией.",
+  "engines": [
+    "unidoc"
+  ],
+  "ids": [
+    "gettysburg_bliss"
+  ],
+  "max_pages": 0,
+  "truncated": {
+    "gettysburg_bliss": false
+  },
+  "documents": [
+    {
+      "id": "gettysburg_bliss",
+      "file": "gettysburg_bliss.pdf",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/9/9b/Gettysburg_Address_Bliss_copy.jpg",
+      "image_file": "gettysburg_bliss.jpg",
+      "image_sha256": "167e7b797f2bc4e8c97feb10d1c1a59e9c3253982ecd750170b662f612986976",
+      "image_bytes": 1358487,
+      "image_parts": 3,
+      "ocr_lang": "en",
+      "kind": [
+        "scan",
+        "handwriting",
+        "english",
+        "real_scan"
+      ],
+      "expected_engine": "marker",
+      "reference_text_file": "gettysburg_address.txt",
+      "source": "Abraham Lincoln, Gettysburg Address (Bliss copy), 1863 (Wikimedia Commons)",
+      "license": "Public domain (Wikimedia Commons)"
+    }
+  ],
+  "auto_routing": {
+    "matched": 1,
+    "total": 1,
+    "items": {
+      "gettysburg_bliss": {
+        "pages_full": 3,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      }
+    }
+  },
+  "summary": {
+    "unidoc": {
+      "documents_ok": 1,
+      "documents_total": 1,
+      "total_seconds": 9.55,
+      "avg_seconds": 9.55,
+      "total_chars": 1535,
+      "total_tables": 0,
+      "total_images": 0
+    }
+  },
+  "results": {
+    "unidoc": {
+      "gettysburg_bliss": {
+        "seconds": 9.55,
+        "chars": 1535,
+        "tables": 0,
+        "pages": 3,
+        "images": 0,
+        "scanned": true,
+        "ocr_text_f1": 0.4685,
+        "ocr_order": 0.4336
+      }
+    }
+  }
+}

@@ -1,0 +1,352 @@
+{
+  "generated_at": "2026-12-23T18:08:12+00:00",
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "versions": {
+      "pdftoall": "0.1.31",
+      "docling": "2.159.1",
+      "marker-pdf": "2.2.1",
+      "easyocr": "1.7.2"
+    },
+    "engines_available": {
+      "native": true,
+      "docling": true,
+      "marker": true,
+      "unidoc": true
+    }
+  },
+  "warmup_seconds": {},
+  "manifest": "benchmarks/public_corpus.json",
+  "description": "",
+  "engines": [
+    "native",
+    "unidoc"
+  ],
+  "ids": [],
+  "max_pages": 4,
+  "truncated": {
+    "arxiv_attention": true,
+    "arxiv_resnet": true,
+    "arxiv_bert": true,
+    "irs_w9": true,
+    "un_udhr_ru": false,
+    "un_udhr_en": true,
+    "scan_udhr_ru": false
+  },
+  "documents": [
+    {
+      "id": "arxiv_attention",
+      "file": "arxiv_attention.pdf",
+      "url": "https://arxiv.org/pdf/1706.03762",
+      "sha256": "bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697",
+      "bytes": 2215244,
+      "kind": [
+        "digital",
+        "english",
+        "academic",
+        "single_column"
+      ],
+      "expected_engine": "native",
+      "source": "arXiv:1706.03762 — Attention Is All You Need",
+      "license": "arXiv non-exclusive distribution license"
+    },
+    {
+      "id": "arxiv_resnet",
+      "file": "arxiv_resnet.pdf",
+      "url": "https://arxiv.org/pdf/1512.03385",
+      "sha256": "1e0651b6810ecba34a3dbc5b5b0209226f889004607c1f203540a48d64e5a93a",
+      "bytes": 819383,
+      "kind": [
+        "digital",
+        "english",
+        "academic",
+        "two_column"
+      ],
+      "expected_engine": "docling",
+      "source": "arXiv:1512.03385 — Deep Residual Learning for Image Recognition",
+      "license": "arXiv non-exclusive distribution license"
+    },
+    {
+      "id": "arxiv_bert",
+      "file": "arxiv_bert.pdf",
+      "url": "https://arxiv.org/pdf/1810.04805",
+      "sha256": "5692a5514787a8c6727b4ff3b726a3385798bc68e12138d1d4af83947e2acf6e",
+      "bytes": 775166,
+      "kind": [
+        "digital",
+        "english",
+        "academic",
+        "two_column"
+      ],
+      "expected_engine": "docling",
+      "source": "arXiv:1810.04805 — BERT: Pre-training of Deep Bidirectional Transformers",
+      "license": "arXiv non-exclusive distribution license"
+    },
+    {
+      "id": "irs_w9",
+      "file": "irs_w9.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/fw9.pdf",
+      "sha256": "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53",
+      "bytes": 140815,
+      "kind": [
+        "digital",
+        "english",
+        "form",
+        "tables",
+        "two_column"
+      ],
+      "expected_engine": "docling",
+      "source": "IRS Form W-9 (Rev. March 2024)",
+      "license": "US Government work (public domain)"
+    },
+    {
+      "id": "un_udhr_ru",
+      "file": "un_udhr_ru.pdf",
+      "url": "https://legal.un.org/avl/pdf/ha/udhr/udhr_ph_r.pdf",
+      "sha256": "1f65b448ddd5703f4ecc2f675d9bf836013c049b817ab0fcc67988681a707696",
+      "bytes": 69769,
+      "kind": [
+        "digital",
+        "russian",
+        "single_column"
+      ],
+      "expected_engine": "native",
+      "source": "UN Audiovisual Library of International Law — Всеобщая декларация прав человека",
+      "license": "United Nations document"
+    },
+    {
+      "id": "un_udhr_en",
+      "file": "un_udhr_en.pdf",
+      "url": "https://archives.un.org/sites/archives.un.org/files/UDHR/udhr.pdf",
+      "sha256": "245f28011786fbe03c1b2d10248d42cdbcec147731eacf6a199df28985c97c90",
+      "bytes": 118290,
+      "kind": [
+        "digital",
+        "english",
+        "single_column"
+      ],
+      "expected_engine": "native",
+      "source": "UN Archives — Universal Declaration of Human Rights",
+      "license": "United Nations document"
+    },
+    {
+      "id": "scan_udhr_ru",
+      "file": "scan_udhr_ru.pdf",
+      "derived_from": "un_udhr_ru",
+      "rasterize_pages": 2,
+      "kind": [
+        "scan",
+        "russian",
+        "derived_scan"
+      ],
+      "expected_engine": "marker",
+      "source": "Pages 1–2 of un_udhr_ru.pdf rasterized to images (150 dpi)",
+      "license": "United Nations document (derived scan)"
+    }
+  ],
+  "auto_routing": {
+    "matched": 7,
+    "total": 7,
+    "items": {
+      "arxiv_attention": {
+        "pages_full": 15,
+        "columns": 1,
+        "scanned": false,
+        "multi_column": false,
+        "auto_choice": "native",
+        "expected_engine": "native"
+      },
+      "arxiv_resnet": {
+        "pages_full": 12,
+        "columns": 2,
+        "scanned": false,
+        "multi_column": true,
+        "auto_choice": "docling",
+        "expected_engine": "docling"
+      },
+      "arxiv_bert": {
+        "pages_full": 16,
+        "columns": 2,
+        "scanned": false,
+        "multi_column": true,
+        "auto_choice": "docling",
+        "expected_engine": "docling"
+      },
+      "irs_w9": {
+        "pages_full": 6,
+        "columns": 2,
+        "scanned": false,
+        "multi_column": true,
+        "auto_choice": "docling",
+        "expected_engine": "docling"
+      },
+      "un_udhr_ru": {
+        "pages_full": 2,
+        "columns": 1,
+        "scanned": false,
+        "multi_column": false,
+        "auto_choice": "native",
+        "expected_engine": "native"
+      },
+      "un_udhr_en": {
+        "pages_full": 8,
+        "columns": 1,
+        "scanned": false,
+        "multi_column": false,
+        "auto_choice": "native",
+        "expected_engine": "native"
+      },
+      "scan_udhr_ru": {
+        "pages_full": 2,
+        "columns": 1,
+        "scanned": true,
+        "multi_column": false,
+        "auto_choice": "marker",
+        "expected_engine": "marker"
+      }
+    }
+  },
+  "summary": {
+    "native": {
+      "documents_ok": 7,
+      "documents_total": 7,
+      "total_seconds": 12.459,
+      "avg_seconds": 1.78,
+      "total_chars": 85503,
+      "total_tables": 10,
+      "total_images": 29
+    },
+    "unidoc": {
+      "documents_ok": 7,
+      "documents_total": 7,
+      "total_seconds": 16.747,
+      "avg_seconds": 2.392,
+      "total_chars": 89582,
+      "total_tables": 2,
+      "total_images": 8
+    }
+  },
+  "results": {
+    "native": {
+      "arxiv_attention": {
+        "seconds": 1.712,
+        "chars": 11402,
+        "tables": 0,
+        "pages": 4,
+        "images": 4,
+        "scanned": false
+      },
+      "arxiv_resnet": {
+        "seconds": 2.481,
+        "chars": 18124,
+        "tables": 0,
+        "pages": 4,
+        "images": 5,
+        "scanned": false
+      },
+      "arxiv_bert": {
+        "seconds": 3.355,
+        "chars": 16940,
+        "tables": 5,
+        "pages": 4,
+        "images": 16,
+        "scanned": false
+      },
+      "irs_w9": {
+        "seconds": 3.034,
+        "chars": 28542,
+        "tables": 5,
+        "pages": 4,
+        "images": 2,
+        "scanned": false
+      },
+      "un_udhr_ru": {
+        "seconds": 0.566,
+        "chars": 5217,
+        "tables": 0,
+        "pages": 2,
+        "images": 0,
+        "scanned": false
+      },
+      "un_udhr_en": {
+        "seconds": 0.479,
+        "chars": 5278,
+        "tables": 0,
+        "pages": 4,
+        "images": 0,
+        "scanned": false
+      },
+      "scan_udhr_ru": {
+        "seconds": 0.832,
+        "chars": 0,
+        "tables": 0,
+        "pages": 2,
+        "images": 2,
+        "scanned": true,
+        "ocr_text_f1": 0.0,
+        "ocr_order": 0.0
+      }
+    },
+    "unidoc": {
+      "arxiv_attention": {
+        "seconds": 0.38,
+        "chars": 11372,
+        "tables": 0,
+        "pages": 4,
+        "images": 3,
+        "scanned": false
+      },
+      "arxiv_resnet": {
+        "seconds": 0.307,
+        "chars": 17866,
+        "tables": 0,
+        "pages": 4,
+        "images": 3,
+        "scanned": false
+      },
+      "arxiv_bert": {
+        "seconds": 0.355,
+        "chars": 16366,
+        "tables": 0,
+        "pages": 4,
+        "images": 1,
+        "scanned": false
+      },
+      "irs_w9": {
+        "seconds": 0.277,
+        "chars": 28275,
+        "tables": 2,
+        "pages": 4,
+        "images": 1,
+        "scanned": false
+      },
+      "un_udhr_ru": {
+        "seconds": 0.125,
+        "chars": 5217,
+        "tables": 0,
+        "pages": 2,
+        "images": 0,
+        "scanned": false
+      },
+      "un_udhr_en": {
+        "seconds": 0.08,
+        "chars": 5278,
+        "tables": 0,
+        "pages": 4,
+        "images": 0,
+        "scanned": false
+      },
+      "scan_udhr_ru": {
+        "seconds": 15.223,
+        "chars": 5208,
+        "tables": 0,
+        "pages": 2,
+        "images": 0,
+        "scanned": true,
+        "ocr_text_f1": 0.9805,
+        "ocr_order": 0.9596
+      }
+    }
+  }
+}

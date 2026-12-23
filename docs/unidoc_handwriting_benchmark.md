@@ -1,0 +1,45 @@
+# UniDoc handwriting
+
+Сгенерировано: 2026-12-23T18:04:23+00:00 на `Windows-11-10.0.26300-SP0`, Python 3.12.10. Версии: pdftoall 0.1.31, docling 2.159.1, marker-pdf 2.2.1, easyocr 1.7.2
+
+Корпус: `benchmarks/handwriting_corpus.json` — Рукописный public-domain документ Wikimedia Commons: Gettysburg Address (Bliss copy, 3 страницы) с эталонной транскрипцией. Сами PDF не коммитятся; URL, размеры и SHA-256 зафиксированы в манифесте, скачивание — `python benchmarks/fetch_public_corpus.py --manifest benchmarks/handwriting_corpus.json`.
+
+## Документы
+
+| ID | Тип | Источник | Лицензия |
+|---|---|---|---|
+| `gettysburg_bliss` | scan, handwriting, english, real_scan | Abraham Lincoln, Gettysburg Address (Bliss copy), 1863 (Wikimedia Commons) (derived from `None`) | Public domain (Wikimedia Commons) |
+
+## Авто-роутинг (`detect()` + `resolve_engine("auto")`)
+
+Совпадений с ожидаемым движком: **1/1**.
+
+| Документ | Колонок | Скан | Ожидаемый движок | `auto` | Совпало |
+|---|---|---|---|---|---|
+| `gettysburg_bliss` | 1 | да | marker | marker | да |
+
+## Сводка по движкам
+
+| Движок | Документов OK | Всего, с | Среднее, с | Символов | Таблиц | Изображений |
+|---|---|---|---|---|---|---|
+| unidoc | 1/1 | 9.55 | 9.55 | 1535 | 0 | 0 |
+
+## По документам
+
+| Документ | Движок | Время, с | Страниц | Символов | Таблиц | Картинок | OCR text F1 | OCR order |
+|---|---|---|---|---|---|---|---|---|
+| `gettysburg_bliss` | unidoc | 9.55 | 3 | 1535 | 0 | 0 | 0.469 | 0.434 |
+
+## Сравнение с LibreOffice / Stirling
+
+- **LibreOffice:** доступен через `--engines native,libreoffice` (`unoconvert` или прямой `soffice --headless --infilter`); отчёт сравнения — `docs/libreoffice_benchmark.md`.
+- **Stirling-PDF:** доступен через `--engines native,stirling` при запущенном сервере (`STIRLING_URL`, по умолчанию `http://127.0.0.1:8080`; `POST /api/v1/convert/pdf/word` с полями `fileInput` и `outputFormat=docx`); отчёт сравнения — `docs/stirling_benchmark.md`.
+
+## Как воспроизвести
+
+```bash
+python benchmarks/fetch_public_corpus.py --manifest benchmarks/handwriting_corpus.json
+python benchmarks/run_public_benchmark.py --manifest benchmarks/handwriting_corpus.json --ids gettysburg_bliss --engines unidoc
+# при наличии LibreOffice/unoconvert:
+python benchmarks/run_public_benchmark.py --engines native,docling,marker,libreoffice
+```
