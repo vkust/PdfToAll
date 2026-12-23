@@ -66,9 +66,9 @@ powershell -File scripts\package.ps1 -Version 0.1.0 -OrtLibPath $env:ORT_LIB_PAT
 переменные `ORT_DYLIB_PATH`/`UNIDOC_MODELS_DIR` не обязательны. `pdfium.dll`
 загружается из каталога exe (fallback — встроенный кэш `pdfium-bundled`), а
 `onnxruntime.dll` — лениво только при OCR. Замеры распакованного архива:
-`--version` 0.1.0, цифровой PDF — 42–52 мс (медиана 48 мс) после холодного
-старта (первый запуск 131 мс), пик RAM 20.9 МиБ; скан A4 200 dpi — 3.13 с,
-пик RAM 272.2 МиБ (лимит 500 МиБ).
+`--version` 0.1.0, цифровой PDF — 43.8–50.7 мс (медиана 49.2 мс) после
+холодного старта (первый запуск 141.0 мс), пик RAM 20.7 МиБ; скан A4
+200 dpi — 3.15 с, пик RAM 272.0 МиБ (лимит 500 МиБ).
 
 Движок ищет `manifest.json`/модели в порядке: `--models-dir`, переменная
 `UNIDOC_MODELS_DIR`, `<каталог exe>\models`, `<каталог exe>\..\models`, `.\models`.
@@ -155,16 +155,17 @@ python benchmarks\run_public_benchmark.py --manifest benchmarks\dirty_corpus.jso
   F1 0.9927 / order 0.9875 (en 1.0/1.0, ru 0.9805/0.9596, fr 1.0/1.0,
   es 0.9904/0.9904).
 - Публичный корпус (7 реальных PDF, 4 стр.): `unidoc` 7/7 без ошибок,
-  16.8 с суммарно; `auto` не затронут.
+  16.3 с суммарно; `auto` не затронут.
 - `benchmarks/unidoc_gate.py` exit 0: `quarterly-review` против native —
-  F1/order 1.000, 3 стр., 2 таблицы; arXiv ResNet — 0.9932/0.9828,
+  F1/order 1.000, 3 стр., 2 таблицы; arXiv ResNet — 0.9931/0.9816,
   BERT — 0.9840/0.9744 против docling (порог 0.98/0.95); «Условия полетов в
-  арктике 2022» — F1 0.9944 / order 0.9938, 76 стр., 3 таблицы (порог
-  0.99/0.99).
+  арктике 2022» — F1 0.9984 / order 0.9981, 76 стр., 3 таблицы (порог
+  0.99/0.99). Отсутствующий необязательный arctic PDF теперь помечается
+  `skipped: true` и не валит гейт (exit 1 только при реальных нарушениях).
 - Деградированные/камерные сканы и рукопись (без гейтов, для отчёта): средние
   OCR F1 0.129 (dirty), 0.114 (camera), 0.469 (Gettysburg); компактные
   PP-OCRv5-модели Phase 1 на них пока слабы — см. `Ограничения Phase 1`.
-- Тесты: `cargo test --workspace` — 172 passed; PdfToAll `pytest -q` с
+- Тесты: `cargo test --workspace` — 179 passed; PdfToAll `pytest -q` с
   `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR` — 175 passed, 1 skipped
   (LibreOffice); `ruff` и `node --check` чистые.
 

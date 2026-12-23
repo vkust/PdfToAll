@@ -1,6 +1,6 @@
 # UniDoc handwriting
 
-Сгенерировано: 2026-12-23T18:04:23+00:00 на `Windows-11-10.0.26300-SP0`, Python 3.12.10. Версии: pdftoall 0.1.31, docling 2.159.1, marker-pdf 2.2.1, easyocr 1.7.2
+Сгенерировано: 2026-12-23T19:04:20+00:00 на `Windows-11-10.0.26300-SP0`, Python 3.12.10. Версии: pdftoall 0.1.31, docling 2.159.1, marker-pdf 2.2.1, easyocr 1.7.2
 
 Корпус: `benchmarks/handwriting_corpus.json` — Рукописный public-domain документ Wikimedia Commons: Gettysburg Address (Bliss copy, 3 страницы) с эталонной транскрипцией. Сами PDF не коммитятся; URL, размеры и SHA-256 зафиксированы в манифесте, скачивание — `python benchmarks/fetch_public_corpus.py --manifest benchmarks/handwriting_corpus.json`.
 
@@ -22,13 +22,13 @@
 
 | Движок | Документов OK | Всего, с | Среднее, с | Символов | Таблиц | Изображений |
 |---|---|---|---|---|---|---|
-| unidoc | 1/1 | 9.55 | 9.55 | 1535 | 0 | 0 |
+| unidoc | 1/1 | 9.20 | 9.20 | 1535 | 0 | 0 |
 
 ## По документам
 
 | Документ | Движок | Время, с | Страниц | Символов | Таблиц | Картинок | OCR text F1 | OCR order |
 |---|---|---|---|---|---|---|---|---|
-| `gettysburg_bliss` | unidoc | 9.55 | 3 | 1535 | 0 | 0 | 0.469 | 0.434 |
+| `gettysburg_bliss` | unidoc | 9.20 | 3 | 1535 | 0 | 0 | 0.469 | 0.434 |
 
 ## Сравнение с LibreOffice / Stirling
 

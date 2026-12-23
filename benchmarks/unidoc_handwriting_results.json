@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T18:04:23+00:00",
+  "generated_at": "2026-12-23T19:04:20+00:00",
   "machine": {
     "platform": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10",
@@ -69,8 +69,8 @@
     "unidoc": {
       "documents_ok": 1,
       "documents_total": 1,
-      "total_seconds": 9.55,
-      "avg_seconds": 9.55,
+      "total_seconds": 9.196,
+      "avg_seconds": 9.196,
       "total_chars": 1535,
       "total_tables": 0,
       "total_images": 0
@@ -79,7 +79,7 @@
   "results": {
     "unidoc": {
       "gettysburg_bliss": {
-        "seconds": 9.55,
+        "seconds": 9.196,
         "chars": 1535,
         "tables": 0,
         "pages": 3,

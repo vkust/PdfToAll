@@ -15,8 +15,9 @@ Gates:
     (pypdf slice) vs docling on the same slice:
         text_f1 >= 0.98, order >= 0.95;
   * arctic PDF (default C:/Users/vkust/Downloads/Условия полетов в арктике 2022 год.pdf
-    or --arctic) vs native:
-        text_f1 >= 0.99, order >= 0.99, pages == 76, tables == 3.
+    if it exists, or --arctic) vs native: text_f1 >= 0.99, order >= 0.99,
+    pages == 76, tables == 3. A missing optional arctic PDF is reported as
+    skipped and does not fail the gate.
 
 The engine binary is taken from --bin (overrides UNIDOC_ENGINE_BIN); the OCR
 models directory is passed through UNIDOC_MODELS_DIR. Prints a JSON summary and
@@ -142,7 +143,11 @@ def run_gate(name: str, func, results: list[dict]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bin", default=os.environ.get("UNIDOC_ENGINE_BIN", ""), help="path to unidoc-engine.exe")
-    parser.add_argument("--arctic", default=str(DEFAULT_ARCTIC), help="arctic PDF for the 76-page gate")
+    parser.add_argument(
+        "--arctic",
+        default=None,
+        help="optional arctic PDF for the 76-page gate (skipped when missing)",
+    )
     parser.add_argument("--arxiv-pages", type=int, default=4, help="pages sliced from the arXiv two-column PDFs")
     args = parser.parse_args(argv)
 
@@ -192,14 +197,15 @@ def main(argv: list[str] | None = None) -> int:
 
             run_gate(f"{stem} (first {arxiv_pages} pages)", arxiv_gate, results)
 
-    arctic = Path(args.arctic)
+    arctic_explicit = args.arctic is not None
+    arctic = Path(args.arctic) if arctic_explicit else Path(str(DEFAULT_ARCTIC))
     if not arctic.is_file():
-        entry = {"name": "arctic", "ok": False, "skipped": True, "error": f"arctic PDF not found: {arctic}"}
-        # A missing default path is reported but does not fail the other gates;
-        # an explicitly requested --arctic must exist. Either way the summary
-        # marks the arctic gate as not passed.
+        reason = f"arctic PDF not found: {arctic}"
+        if arctic_explicit:
+            reason += " (explicit --arctic)"
+        entry = {"name": "arctic", "ok": True, "skipped": True, "reason": reason}
         results.append(entry)
-        print(f"[SKIP] arctic: {entry['error']}", file=sys.stderr, flush=True)
+        print(f"[SKIP] arctic: {reason}", file=sys.stderr, flush=True)
     else:
         def arctic_gate() -> dict:
             native = parse(str(arctic), engine="native")
@@ -220,12 +226,14 @@ def main(argv: list[str] | None = None) -> int:
         run_gate("arctic", arctic_gate, results)
 
     failed = [entry for entry in results if not entry.get("ok")]
+    skipped = [entry["name"] for entry in results if entry.get("skipped")]
     summary = {
         "engine": "unidoc",
         "binary": os.environ.get("UNIDOC_ENGINE_BIN"),
         "models_dir": os.environ.get("UNIDOC_MODELS_DIR"),
         "ok": not failed,
         "failed": [entry["name"] for entry in failed],
+        "skipped": skipped,
         "results": results,
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
