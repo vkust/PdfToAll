@@ -4,6 +4,22 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 24.12.2026 (v0.1.33, engine pack 1.0.10): релиз опубликован — PdfToAll **0.1.33** (тег
+`v0.1.33`: `.deb` 63 646 052 Б, `.rpm` 63 740 468 Б, `.tar.gz` 62 447 742 Б, windows zip
+47 188 862 Б, NSIS 48 880 180 Б, MSI 50 118 656 Б, `SHA256SUMS.txt`), release workflow run
+`51554279733`; **engine pack 1.0.10** (`pdftoall-engines-1.0.10-windows-x64.zip`, 1 812 622 765 Б,
+SHA-256 `04af005c5a1af3e601168c1d743e01b028aa5a8171069f29688356ad944c316c`, workflow `engine-pack.yml`
+run `51555674840`). Исправлены две ошибки: кнопка удаления/обновления OCR-движков после
+установки/удаления оставалась disabled до перезагрузки окна (`finally` в `installEnginePack`/
+`removeEnginePack` теперь перерисовывает статус после сброса `enginePackInstalling`); flow-DOCX больше
+не дублирует таблицы фоновым слоем — `_flow_background_png` в `render/docx.py` вырезает bbox таблиц из
+`Page.background` перед якорем, оставляя украшения вне таблиц. Тесты: **242 passed, 1 skipped** с
+`UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`/`ORT_DYLIB_PATH`, `ruff`/`node --check`/`version.py --check
+--tag 0.1.33` чистые. Live-проверка установленной 0.1.33: обновление pack 1.0.9→1.0.10 из UI
+(кнопка стала enabled без reload), `/health` `0.1.33`/все движки true/UniDoc `0.2.0`, конвертация
+`quarterly-review.pdf` в `auto` — DOCX-предпросмотр без наложенной таблицы, в DOCX 0 медиа/якорей и
+2 таблицы; OCR `scan_udhr_ru.pdf` через UniDoc — 8,9 с. Подробности — в разделе «Что проверено запуском».
+
 Обновлено 24.12.2026 (v0.1.32, UniDoc v0.2.0, engine pack 1.0.9): релизы опубликованы — PdfToAll
 **0.1.32** (тег `v0.1.32`: `.deb` 63 643 374 Б, `.rpm` 63 738 837 Б, `.tar.gz` 62 442 579 Б, windows zip
 47 187 138 Б, NSIS 48 877 311 Б, MSI 50 114 560 Б, `SHA256SUMS.txt`), **engine pack 1.0.9**
@@ -313,13 +329,13 @@ false. Uninstaller NSIS (`installer-hooks.nsh`, `NSIS_HOOK_PREUNINSTALL`) уда
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.32`; релиз v0.1.32 опубликован с `.deb` (63 643 374 Б), `.rpm` (63 738 837 Б),
-`.tar.gz` (62 442 579 Б), windows `.zip` (47 187 138 Б), `PdfToAll_0.1.32_x64-setup.exe` (48 877 311 Б),
-`PdfToAll_0.1.32_x64_en-US.msi` (50 114 560 Б), `SHA256SUMS.txt` (579 Б) и
-**OCR engine pack 1.0.9** (`pdftoall-engines-1.0.9-windows-x64.zip`, 1 812 621 609 Б, SHA-256
-`625c6b92c61210b3ea545d65895d0bab4ab4774e097935c9876adc1b8b539bc6`, workflow `engine-pack.yml` run
-`51544525836`); в паке version 1.0.9 и код `pdftoall 0.1.32` с `/unidoc-pack`. Предыдущие релизы
-v0.1.31 (engine pack 1.0.8) и более старые остаются в истории.
+Текущая версия `0.1.33`; релиз v0.1.33 опубликован с `.deb` (63 646 052 Б), `.rpm` (63 740 468 Б),
+`.tar.gz` (62 447 742 Б), windows `.zip` (47 188 862 Б), `PdfToAll_0.1.33_x64-setup.exe` (48 880 180 Б),
+`PdfToAll_0.1.33_x64_en-US.msi` (50 118 656 Б), `SHA256SUMS.txt` (579 Б) и
+**OCR engine pack 1.0.10** (`pdftoall-engines-1.0.10-windows-x64.zip`, 1 812 622 765 Б, SHA-256
+`04af005c5a1af3e601168c1d743e01b028aa5a8171069f29688356ad944c316c`, workflow `engine-pack.yml` run
+`51555674840`); в паке version 1.0.10 и код `pdftoall 0.1.33` с исправленным flow-DOCX. Предыдущий релиз
+v0.1.32 (engine pack 1.0.9) и более старые остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -458,7 +474,7 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   изображения max-width 100%, пунктирный `.md-page-break`, `@media print` page-break).
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
-  `ENGINE_PACK_VERSION=1.0.9`, `ENGINE_PACK_URL` → `v0.1.32/pdftoall-engines-1.0.9-windows-x64.zip` (актуально для 0.1.32; 1.0.8 остался на v0.1.31, 1.0.7 — на v0.1.29).
+  `ENGINE_PACK_VERSION=1.0.10`, `ENGINE_PACK_URL` → `v0.1.33/pdftoall-engines-1.0.10-windows-x64.zip` (актуально для 0.1.33; 1.0.9 остался на v0.1.32, 1.0.8 — на v0.1.31).
 - `render/markdown.py` (v0.1.31) — Markdown (`.md`): `_prepare_flow_blocks` для OCR-группировки,
   `_block_line_groups`/`_block_runs` (строки в абзац, маркеры списков снимаются с runs, inline-стили
   `TextRun`: `**bold**`, `*italic*`, `***both***`, `<u>`, `<span style="color:#...">`, моно `` `code` ``;
@@ -590,6 +606,21 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 
 ## Что проверено запуском
 
+- **v0.1.33 (проверено 24.12.2026):** исправлены и покрыты тестами 2 дефекта: (1)
+  `desktop/web/app.js` — `installEnginePack`/`removeEnginePack` в `finally` после сброса
+  `state.enginePackInstalling` вызывают `updateEnginePackStatus(state.enginePack)` (кнопка
+  «Удалить движки OCR…» больше не остаётся disabled до перезагрузки); (2)
+  `render/docx.py::_flow_background_png` вырезает bbox таблиц из `Page.background` перед
+  якорем flow-DOCX (таблица не дублируется фоновым слоем; украшения вне таблиц сохраняются).
+  Тест `test_ui_engine_pack_status_refreshes_after_install_and_remove`,
+  `test_docx_flow_background_layer_skips_table_graphics`; всего **242 passed, 1 skipped**,
+  `ruff`/`node --check`/`version.py --check --tag 0.1.33` чистые. Live на установленной
+  0.1.33 (NSIS): UI-обновление pack 1.0.9→1.0.10 — кнопка сразу enabled без reload,
+  `/health` `0.1.33` (`native/docling/marker/unidoc=true`), UniDoc 0.2.0 сохранён;
+  `quarterly-review.pdf` в `auto` — DOCX/XLSX/PPTX/MD-предпросмотр, в flow-DOCX 0 медиа/якорей,
+  2 таблицы (EMEA-строка без тёмной накладки); OCR `scan_udhr_ru.pdf` через UniDoc — 8,9 с.
+  Релиз v0.1.33 (workflow `51554279733`) и engine pack 1.0.10 (workflow `51555674840`)
+  опубликованы.
 - **OCR сканов с таблицами (проверено 20.12.2026, `C:\Users\vkust\Downloads\Protokol_BD.pdf`):**
   `detect()` → marker (6 стр., 300 dpi, кириллица, 4 таблицы, синяя печать, пустая стр. 6);
   `docling` — 245 с и много ошибок кириллицы/структуры, `marker` — 13–22 с. Добавлены
