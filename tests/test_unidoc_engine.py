@@ -639,6 +639,16 @@ def test_ui_unidoc_pack_block_buttons_and_api_routes():
         "unidoc-pack-remove",
         "refreshUnidocPack",
         "updateEngineAvailability",
+        "response.status === 404",
+        "UNIDOC_PACK_OUTDATED_API_MESSAGE",
+        "Обновите OCR-движки (engine pack), чтобы управлять UniDoc из приложения",
+        "UNIDOC_PACK_SHA_PENDING_MESSAGE",
+        "станет доступна после публикации релиза v0.2.0",
+        "PDFTOALL_UNIDOC_PACK_URL",
+        "PDFTOALL_UNIDOC_PACK_SHA256",
+        "humanizeUnidocPackError",
+        "status.supported !== false",
+        "status.install_available !== false",
     ):
         assert marker in js, marker
     # auto routing and engine pack UI hints remain untouched.
@@ -674,3 +684,30 @@ def test_adapter_rejects_bad_image_data_and_start_failure(monkeypatch, sample_pd
     monkeypatch.setattr(engines.subprocess, "run", fail_start)
     with pytest.raises(EngineError, match="failed to start"):
         parse(sample_pdf, engine="unidoc")
+
+
+def test_adapter_rejects_overflowing_integers():
+    payload = _payload()
+    payload["pages"][0]["blocks"][2]["image"]["width"] = float("inf")
+    with pytest.raises(EngineError, match="image width"):
+        engines._document_from_unidoc_payload(payload)
+
+    payload = _rich_payload()
+    table_block = next(block for block in payload["pages"][0]["blocks"] if block["kind"] == "table")
+    table_block["table"]["cells"][0][0]["rowspan"] = 1e999
+    with pytest.raises(EngineError, match="rowspan"):
+        engines._document_from_unidoc_payload(payload)
+
+    payload = _payload()
+    payload["pages"][0]["blocks"][0]["level"] = float("inf")
+    with pytest.raises(EngineError, match="level"):
+        engines._document_from_unidoc_payload(payload)
+
+    payload = _payload()
+    payload["pages"][0]["number"] = float("inf")
+    with pytest.raises(EngineError, match="page number"):
+        engines._document_from_unidoc_payload(payload)
+
+    assert engines._unidoc_int("42", 0, "n") == 42
+    assert engines._unidoc_int(None, 7, "n") == 7
+    assert engines._unidoc_int(0, 1, "span", minimum=1) == 1

@@ -254,16 +254,25 @@ JSON `pdftoall-document/1`; PdfToAll вызывает `unidoc-engine parse <фа
 (quarterly 1.0/1.0; arXiv ResNet 0.9931/0.9816, BERT 0.9840/0.9744; arctic 0.9984/0.9981, 76 стр./3 табл.);
 публичный корпус 7/7 без ошибок (18.1 с, 8 таблиц). Память: arctic 76 стр. ~35.4 МБ, A4 200 dpi скан
 ~283.4 МБ (≤500 МБ); холодный старт цифрового PDF 136 мс (≤300 мс). Локальный GNU-пакет `0.2.0`:
-`dist/unidoc-engine-0.2.0-windows-x64.zip` — 18 записей, **43 213 760 Б (41.21 MiB)**, SHA-256
-`2f99238b1b6f9793369fd66a6780ebcc9dadfaae0a4cf9b45c43b74c5414f711` (в git не коммитится; модели 8 файлов,
+`dist/unidoc-engine-0.2.0-windows-x64.zip` — 18 записей, **43 213 751 Б (41.21 MiB)**, SHA-256
+`8f06c8dbd60df63a085df789b914a6930f8f6fc40927bf118932394ef848798a` (в git не коммитится; модели 8 файлов,
 29 694 871 Б; `docs/benchmark.md` в zip не входит). **Релиз `v0.2.0` ещё не опубликован**: CI-ассет
 (MSVC) будет иметь другой SHA, поэтому `UNIDOC_PACK_SHA256` в `src/pdftoall/unidoc_pack.py` пуст и
 установка из UI/API по умолчанию отказывает до заполнения SHA из `.zip.sha256` релиза; локально/в
 разработке — `PDFTOALL_UNIDOC_PACK_URL=file://…zip` + `PDFTOALL_UNIDOC_PACK_SHA256`. Без двойного env —
 ручная распаковка в `%LOCALAPPDATA%\PdfToAll\unidoc` + `VERSION=0.2.0`. Тесты: `unidoc-engine`
-**256 passed** (`cargo test --workspace --locked`), PdfToAll **216 passed, 1 skipped** с
-`UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`/`ORT_DYLIB_PATH` (214 passed, 3 skipped без бинарника),
-`ruff`/`node --check` чистые. Отчёты/доки: `docs/unidoc.md`, `docs/unidoc_phase2_gate.md`
+**256 passed** (`cargo test --workspace --locked`), PdfToAll **221 passed, 1 skipped** с
+`UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`/`ORT_DYLIB_PATH` (219 passed, 3 skipped без бинарника),
+`ruff`/`node --check` чистые. **Порядок релиза Phase 2** (не выполнялся; `main.rs`
+`ENGINE_PACK_VERSION=1.0.8` не менялся): поднять версию PdfToAll и смержить `unidoc-phase2` в
+`main` → в `desktop/src-tauri/src/main.rs` поднять `ENGINE_PACK_VERSION`/`ENGINE_PACK_URL` (1.0.8 →
+следующая) → после релиза приложения запустить `engine-pack.yml` из merged `main` (собрать pack с
+`/unidoc-pack` и актуальным `pdftoall`, загрузить в релиз; иначе старый pack 1.0.8 отдаёт
+`pack\python -m pdftoall serve` без `/unidoc-pack` — UI показывает «Обновите OCR-движки (engine pack)…»)
+→ опубликовать `unidoc-engine` `v0.2.0` и закрепить SHA CI-ассета в `UNIDOC_PACK_SHA256` follow-up
+коммитом → `pytest tests/test_unidoc_pack.py tests/test_api.py` + CDP install/remove/convert.
+Uninstaller NSIS (`installer-hooks.nsh`, `NSIS_HOOK_PREUNINSTALL`) удаляет и `engines`, и `unidoc`.
+Отчёты/доки: `docs/unidoc.md`, `docs/unidoc_phase2_gate.md`
 (`benchmarks/unidoc_phase2_results.json`, baseline FAIL — `docs/unidoc_phase2_baseline.md`),
 `docs/unidoc_*_benchmark.md` (перегенерированы), `unidoc-engine/docs/benchmark.md`; рекомендация по
 включению в `auto` (без изменений кода до одобрения) — `docs/superpowers/specs/2026-12-24-unidoc-auto-decision.md`.

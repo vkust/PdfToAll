@@ -327,7 +327,8 @@ def test_main_runs_all_gates_and_writes_reports(tmp_path, monkeypatch, capsys):
     assert summary["ok"] is True
     assert summary["failed"] == []
     assert summary["failures"] == []
-    assert summary["binary"] == str(bin_path.resolve())
+    assert summary["binary"] == bin_path.name
+    assert summary["models_dir"] in (None, "models")
     assert summary["thresholds"] == {
         "min_dirty_f1": 0.81,
         "min_dirty_order": 0.82,
@@ -368,6 +369,60 @@ def test_main_runs_all_gates_and_writes_reports(tmp_path, monkeypatch, capsys):
     assert "`dirty`" in markdown
     assert "`gettysburg_bliss`" in markdown
     assert "`irs_w9`" in markdown
+    assert f"--json {json_path.as_posix()}" in markdown
+    assert f"--markdown {markdown_path.as_posix()}" in markdown
+    assert "unidoc_phase2_baseline" not in markdown
+
+
+def test_markdown_repro_uses_actual_args_or_placeholders_and_paths_are_sanitized(tmp_path, monkeypatch):
+    gate = _load_benchmark_module("unidoc_phase2_gate")
+    monkeypatch.setenv("UNIDOC_MODELS_DIR", str(tmp_path / "models"))
+    assert gate._display_binary(str(tmp_path / "unidoc-engine.exe")) == "unidoc-engine.exe"
+    assert gate._display_models_dir() == "models"
+    assert gate._display_binary(str(ROOT / "samples" / "quarterly-review.pdf")) == "samples/quarterly-review.pdf"
+    monkeypatch.setenv("UNIDOC_MODELS_DIR", str(ROOT / "benchmarks"))
+    assert gate._display_models_dir() == "benchmarks"
+
+    summary = {
+        "generated_at": "2026-12-24T00:00:00+00:00",
+        "platform": "test",
+        "python": "3.12",
+        "pdftoall_version": "0.1.31",
+        "binary": "unidoc-engine.exe",
+        "models_dir": "models",
+        "corpus": "benchmarks/public_corpus",
+        "thresholds": {
+            "min_dirty_f1": 0.85,
+            "min_dirty_order": 0.85,
+            "min_camera_f1": 0.85,
+            "min_camera_order": 0.85,
+            "min_handwriting_f1": 0.55,
+            "min_handwriting_order": 0.5,
+            "min_table_recall": 0.8,
+            "arxiv_pages": 4,
+        },
+        "ok": True,
+        "failed": [],
+        "failures": [],
+        "gates": {
+            "dirty": {"ok": True, "avg_f1": 1.0, "avg_order": 1.0, "documents_ok": 4, "documents_total": 4, "documents": {}},
+            "camera": {"ok": True, "avg_f1": 1.0, "avg_order": 1.0, "documents_ok": 4, "documents_total": 4, "documents": {}},
+            "handwriting": {"ok": True, "avg_f1": 1.0, "avg_order": 1.0, "documents_ok": 1, "documents_total": 1, "documents": {}},
+            "tables": {"ok": True, "native_total": 0, "unidoc_total": 0, "recall": 0.0, "false_positives": [], "documents": {}},
+        },
+    }
+    default_md = gate.to_markdown(summary)
+    assert "--json <summary.json>" in default_md
+    assert "--markdown <report.md>" in default_md
+    assert "unidoc_phase2_baseline" not in default_md
+
+    custom_md = gate.to_markdown(
+        summary,
+        json_path="benchmarks\\unidoc_phase2_results.json",
+        markdown_path="docs\\unidoc_phase2_gate.md",
+    )
+    assert "--json benchmarks/unidoc_phase2_results.json" in custom_md
+    assert "--markdown docs/unidoc_phase2_gate.md" in custom_md
 
 
 def test_main_exits_one_and_reports_gate_failures(tmp_path, monkeypatch, capsys):

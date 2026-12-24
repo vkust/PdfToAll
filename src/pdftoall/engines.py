@@ -750,6 +750,25 @@ def _unidoc_float(value, default: float = 0.0, what: str = "number") -> float:
     return number
 
 
+def _unidoc_int(value, default: int = 0, what: str = "integer", minimum: int | None = None) -> int:
+    if value is None or value == "":
+        number = default
+    else:
+        try:
+            as_float = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise EngineError(f"invalid unidoc {what}: {value!r}") from exc
+        if not math.isfinite(as_float):
+            raise EngineError(f"invalid unidoc {what}: non-finite value")
+        try:
+            number = int(as_float)
+        except (OverflowError, ValueError) as exc:
+            raise EngineError(f"invalid unidoc {what}: out of range") from exc
+    if minimum is not None and number < minimum:
+        number = minimum
+    return number
+
+
 def _unidoc_json_constant(token: str):
     raise ValueError(f"non-finite JSON number: {token}")
 
@@ -852,8 +871,8 @@ def _unidoc_image(raw: dict) -> ImageAsset:
     return ImageAsset(
         data=data,
         ext=sanitize_text(str(raw.get("ext", "") or "png")),
-        width=int(raw.get("width", 0) or 0),
-        height=int(raw.get("height", 0) or 0),
+        width=_unidoc_int(raw.get("width", 0) or 0, what="image width"),
+        height=_unidoc_int(raw.get("height", 0) or 0, what="image height"),
     )
 
 
@@ -863,8 +882,8 @@ def _unidoc_cell(raw: dict) -> TableCell:
     return TableCell(
         text=sanitize_text(str(raw.get("text", "") or "")),
         bbox=_unidoc_optional_bbox(raw.get("bbox")),
-        rowspan=max(1, int(raw.get("rowspan", 1) or 1)),
-        colspan=max(1, int(raw.get("colspan", 1) or 1)),
+        rowspan=_unidoc_int(raw.get("rowspan", 1) or 1, 1, "rowspan", minimum=1),
+        colspan=_unidoc_int(raw.get("colspan", 1) or 1, 1, "colspan", minimum=1),
         fill=sanitize_text(str(raw.get("fill", "") or "")),
         color=sanitize_text(str(raw.get("color", "") or "")),
         font_name=sanitize_text(str(raw.get("font_name", "") or "")),
@@ -918,7 +937,7 @@ def _unidoc_block(raw: dict) -> Block:
         kind=kind,
         text=sanitize_text(str(raw.get("text", "") or "")),
         bbox=_unidoc_bbox(raw.get("bbox")),
-        level=int(raw.get("level", 0) or 0),
+        level=_unidoc_int(raw.get("level", 0) or 0, 0, "level"),
         font_size=_unidoc_float(raw.get("font_size"), what="font_size"),
         bold=bool(raw.get("bold", False)),
         table=_unidoc_table(raw_table) if isinstance(raw_table, dict) else None,
@@ -949,7 +968,7 @@ def _unidoc_page(raw: dict, fallback_number: int) -> Page:
         raise EngineError("invalid unidoc page")
     raw_background = raw.get("background")
     return Page(
-        number=int(raw.get("number") or fallback_number),
+        number=_unidoc_int(raw.get("number") or fallback_number, fallback_number, "page number"),
         width=_unidoc_float(raw.get("width"), what="page width"),
         height=_unidoc_float(raw.get("height"), what="page height"),
         blocks=[_unidoc_block(block) for block in (raw.get("blocks") or [])],

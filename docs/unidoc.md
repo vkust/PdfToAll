@@ -34,8 +34,8 @@ Phase 2 зелёные без ослабления порогов:
 | `unidoc_gate.py` (quarterly, arXiv ResNet/BERT, arctic) | **4/4 PASS**: 1.0/1.0; 0.9931/0.9816; 0.9840/0.9744; 0.9984/0.9981, 76 стр./3 табл. | без ослабления Phase 1 |
 | RAM: arctic 76 стр. / A4 200 dpi скан | **35.44 МБ / 283.4 МБ** пик | arctic без регрессии, ≤ 500 МБ |
 | холодный старт цифрового PDF (распакованный zip) | **136 мс** | ≤ 300 мс |
-| zip-пакет (локальная GNU-сборка) | **18 файлов, 43 213 760 Б (41.21 MiB)** | ≤ 100 MiB |
-| тесты | Rust **256 passed**; PdfToAll **216 passed, 1 skipped** (с env) / 214/3 без бинарника | зелёные |
+| zip-пакет (локальная GNU-сборка) | **18 файлов, 43 213 751 Б (41.21 MiB)** | ≤ 100 MiB |
+| тесты | Rust **256 passed**; PdfToAll **221 passed, 1 skipped** (с env) / 219/3 без бинарника | зелёные |
 
 Таблицы `8/10` — **структурный максимум** при запрете ложных таблиц: 5 из 10
 «таблиц» native на публичном гейте — панели рисунка BERT (arXiv), которые UniDoc
@@ -100,15 +100,29 @@ SHA».
 «Скачиваем и устанавливаем…»; после успеха UI обновляет `/health`,
 `state.engines`, доступность пункта `unidoc` в списке движков и подсказку.
 Ошибки бэкенда (например, незакреплённый SHA-256, несовпадение контрольной
-суммы, недоступность сети) показываются в статусе блока и тостом.
+суммы, недоступность сети) показываются в статусе блока и тостом. Пока
+`UNIDOC_PACK_SHA256` пуст, кнопка установки скрыта, а статус объясняет по-русски:
+«Установка из приложения станет доступна после публикации релиза v0.2.0
+(SHA-256 ещё не закреплён); локально задайте PDFTOALL_UNIDOC_PACK_URL и
+PDFTOALL_UNIDOC_PACK_SHA256.» Если API отвечает `404` на `GET /unidoc-pack`
+(старый engine pack 1.0.8 без этих эндпоинтов), блок показывает «Обновите
+OCR-движки (engine pack), чтобы управлять UniDoc из приложения» и скрывает
+кнопки; технические английские ошибки адаптер/UI переводят в понятные русские
+сообщения.
 
 **API:**
 
 | Метод и путь | Назначение |
 |---|---|
-| `GET /unidoc-pack` | статус без сети: `{installed, version, expected_version, update_available, path, engine_path, error, engines}` (`engines` — свежий снимок `/health`, в т.ч. `engines.unidoc`) |
-| `POST /unidoc-pack/install` | скачать, проверить SHA-256, безопасно распаковать и атомарно заменить пакет; выполняется в threadpool. Ошибки: `400` — небезопасный URL/пустой или некорректный SHA-256; `409` — установка/удаление уже идёт; `502` — сеть/проверка/распаковка/замена |
-| `DELETE /unidoc-pack` | удалить каталог пакета (идемпотентно), вернуть статус; `409` при параллельной операции |
+| `GET /unidoc-pack` | статус без сети: `{installed, version, expected_version, update_available, path, engine_path, error, supported, install_available, engines}` (`engines` — свежий снимок `/health`, в т.ч. `engines.unidoc`; `supported` — Windows; `install_available` — Windows и валидный закреплённый SHA-256). Вне Windows возвращает `supported: false`, `install_available: false` и понятную ошибку |
+| `POST /unidoc-pack/install` | скачать, проверить SHA-256, безопасно распаковать и атомарно заменить пакет; выполняется в threadpool. Ошибки: `400` — небезопасный URL/пустой или некорректный SHA-256; `409` — установка/удаление уже идёт; `502` — сеть/проверка/распаковка/замена или неподдерживаемая ОС (пакет только Windows x64) |
+| `DELETE /unidoc-pack` | удалить каталог пакета (идемпотентно), вернуть статус; `409` при параллельной операции; вне Windows — `502` |
+
+**Платформа:** пакет UniDoc поставляется только для Windows x64. На других ОС
+`unidoc_status()` возвращает `supported: false`/`install_available: false`,
+а `install_unidoc_pack()`/`remove_unidoc_pack()` бросают
+`UnidocPackError("... supported on Windows only")` (API 502) без сетевых
+запросов и изменений файлов.
 
 **Переменные окружения:**
 
@@ -144,6 +158,12 @@ SHA».
    домашний каталог; отсутствие пакета — идемпотентный no-op. `unidoc_status()`
    проверяет наличие обязательных файлов и manifest без хеширования и сети.
 
+**Удаление приложения (NSIS uninstaller):** хук `NSIS_HOOK_PREUNINSTALL` в
+`desktop/src-tauri/installer-hooks.nsh` удаляет `%LOCALAPPDATA%\PdfToAll\engines`
+(engine pack) и `%LOCALAPPDATA%\PdfToAll\unidoc` (пакет UniDoc), чтобы удаление
+приложения не оставляло скачанные пакеты (~2 ГБ + ~41 МБ). Ручной каталог,
+заданный через `PDFTOALL_UNIDOC_DIR`, uninstaller не знает и не трогает.
+
 Порядок поиска бинарника в `engines._unidoc_bin()`: существующий
 `UNIDOC_ENGINE_BIN` → exe установленного пакета (`PDFTOALL_UNIDOC_DIR` или
 `%LOCALAPPDATA%\PdfToAll\unidoc\unidoc-engine.exe`) → `PATH`
@@ -151,12 +171,67 @@ SHA».
 установки/удаления из UI `/health` и `engines.unidoc` обновляются автоматически
 без перезапуска API.
 
-### Публикация релиза и закрепление SHA (следующие шаги; пока не выполнено)
+### Порядок релиза Phase 2 (app → engine pack → UniDoc v0.2.0)
 
-Сейчас релиз `v0.2.0` не опубликован, а локальный zip (GNU-сборка, 43 213 760 Б,
-SHA-256 `2f99238b1b6f9793369fd66a6780ebcc9dadfaae0a4cf9b45c43b74c5414f711`)
+**Почему это важно:** engine pack **1.0.8** (текущая константа
+`ENGINE_PACK_VERSION`/`ENGINE_PACK_URL` в `desktop/src-tauri/src/main.rs`)
+содержит **pre-Phase-2** `pdftoall 0.1.31`: в нём нет эндпоинтов
+`/unidoc-pack` и нового адаптера. `start_backend` в `main.rs`
+предпочитает `pack\python\python.exe -m pdftoall serve` нативному sidecar,
+поэтому у пользователя с engine pack 1.0.8 новый интерфейс без установки
+нового pack получит 404 на `/unidoc-pack` и будет работать со старым
+адаптером (без `UNIDOC_TIMEOUT`/exit 2→`PDFInputError`/строгой валидации).
+Лёгкая защита в UI уже есть: `app.js` при `GET /unidoc-pack` → 404
+показывает «Обновите OCR-движки (engine pack), чтобы управлять UniDoc из
+приложения» и скрывает кнопки.
+
+Точная последовательность (сейчас **не выполнялась**; константы
+`main.rs`, `UNIDOC_PACK_SHA256` и engine pack не менялись):
+
+1. **Поднять версию приложения PdfToAll и смержить:** обновить
+   `src/pdftoall/__init__.py` (`__version__`), выполнить
+   `python packaging/version.py --write` (синхронизирует `Cargo.toml`),
+   обновить README/артефакты, смержить `unidoc-phase2` в `main`.
+2. **Поднять константы engine pack в приложении:** в
+   `desktop/src-tauri/src/main.rs` заменить `ENGINE_PACK_VERSION` `1.0.8` →
+   следующую (например `1.0.9`) и `ENGINE_PACK_URL` →
+   `https://github.com/vkust/PdfToAll/releases/download/v<новый-тег>/pdftoall-engines-1.0.9-windows-x64.zip`;
+   закоммитить в `main` до сборки релиза. Тогда пользователи с pack 1.0.8
+   увидят обновление движков OCR, а новый pack будет содержать
+   `/unidoc-pack` и актуальный `pdftoall`.
+3. **Опубликовать релиз приложения и пересобрать engine pack из merged
+   `main`:** создать/запушить тег `v<новый-тег>` (release workflow собирает
+   установщики и создаёт GitHub Release), затем запустить
+   `.github/workflows/engine-pack.yml` с merged `main`:
+   `gh workflow run engine-pack.yml -f tag=v<новый-тег> -f version=1.0.9 --ref main`;
+   дождаться успеха и проверить, что в релиз `v<новый-тег>` загружены
+   `pdftoall-engines-1.0.9-windows-x64.zip` и `.sha256` (<2 ГиБ, `--clobber`
+   при повторном запуске). Старый 1.0.8 остаётся на `v0.1.31`; после
+   обновления `/health` нового backend отдаёт `engines.unidoc` и
+   `/unidoc-pack` работает.
+4. **Опубликовать UniDoc `v0.2.0` и закрепить SHA:** в `unidoc-engine`
+   поставить тег `v0.2.0` на финальный коммит (после merge в `main`) и
+   запушить — release workflow приложит к релизу
+   `unidoc-engine-0.2.0-windows-x64.zip` и `.zip.sha256`; скачать
+   опубликованный `.zip.sha256` CI-сборки (MSVC), взять 64-hex и заполнить
+   `UNIDOC_PACK_SHA256` в `src/pdftoall/unidoc_pack.py` отдельным
+   follow-up коммитом (константа попадает в бинарь при следующей
+   сборке/релизе приложения; до этого установка из UI использует
+   `PDFTOALL_UNIDOC_PACK_SHA256` или отказывает).
+5. **Перепроверить:** `pytest -q tests/test_unidoc_pack.py tests/test_api.py`,
+   затем CDP-проверка установки/удаления/конвертации UniDoc с реальным
+   engine pack 1.0.9, реальным URL и закреплённым SHA-256 (включая
+   обновление с 1.0.8 и сообщение 404 на старом API).
+
+### Публикация релиза UniDoc и закрепление SHA (следующие шаги; пока не выполнено)
+
+Сейчас релиз `v0.2.0` не опубликован, а локальный zip (GNU-сборка,
+43 213 751 Б, SHA-256
+`8f06c8dbd60df63a085df789b914a6930f8f6fc40927bf118932394ef848798a`)
 **нельзя** использовать как пин для CI-ассета: release workflow собирает
-MSVC-бинарник с другим SHA-256. После решения о публикации:
+MSVC-бинарник с другим SHA-256. Детали шага 4 (команды тега, скачивания
+`.sha256`, заполнения `UNIDOC_PACK_SHA256` и локальные/офлайн-варианты)
+приведены ниже.
 
 1. Убедиться, что финальный коммит `unidoc-phase2` (или после merge в `main`)
    проходит `python scripts/check_version.py --expected v0.2.0`, и создать тег
@@ -194,7 +269,7 @@ MSVC-бинарник с другим SHA-256. После решения о пу
 `update_available: true`). Для локальной проверки через UI/API можно задать
 `PDFTOALL_UNIDOC_PACK_URL=file:///C:/.../unidoc-engine-0.2.0-windows-x64.zip` и
 `PDFTOALL_UNIDOC_PACK_SHA256=<SHA локального zip>` (для GNU-архива выше —
-`2f99238b…`). Можно также распаковать в любой каталог и задать
+`8f06c8db…`). Можно также распаковать в любой каталог и задать
 `PDFTOALL_UNIDOC_DIR` или `UNIDOC_ENGINE_BIN` на сам exe; DLL и `models/`
 ищутся рядом с exe. Ручная распаковка не проверяет SHA-256/zip-лимиты —
 используйте только доверенный архив.
@@ -239,8 +314,8 @@ python scripts\verify_package.py dist\unidoc-engine-0.2.0-windows-x64.zip --vers
 ```
 
 Фактические результаты финальной локальной GNU-сборки (2026-12-24):
-`dist\unidoc-engine-0.2.0-windows-x64.zip` — **43 213 760 Б (41.21 MiB)**, 18
-записей, SHA-256 `2f99238b1b6f9793369fd66a6780ebcc9dadfaae0a4cf9b45c43b74c5414f711`;
+`dist\unidoc-engine-0.2.0-windows-x64.zip` — **43 213 751 Б (41.21 MiB)**, 18
+записей, SHA-256 `8f06c8dbd60df63a085df789b914a6930f8f6fc40927bf118932394ef848798a`;
 скрипт проверяет размер/SHA-256 моделей, лицензии/ссылки, лимит 100 MiB и
 детерминирован (фиксированный timestamp записей). После распаковки в чистый
 каталог без env-переменных: `--version` → `unidoc-engine 0.2.0`; цифровой

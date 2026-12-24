@@ -384,7 +384,9 @@ def _make_unidoc_zip(path) -> str:
 
 def test_unidoc_pack_endpoints_install_health_remove(tmp_path, monkeypatch):
     from pdftoall import engines
+    from pdftoall import unidoc_pack as pack
 
+    monkeypatch.setattr(pack, "_is_windows", lambda: True)
     zip_path = tmp_path / "unidoc.zip"
     sha = _make_unidoc_zip(zip_path)
     install_dir = tmp_path / "installed" / "unidoc"

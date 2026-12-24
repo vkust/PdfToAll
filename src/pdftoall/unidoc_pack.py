@@ -10,7 +10,8 @@ The archive SHA-256 is pinned in `UNIDOC_PACK_SHA256`; until the release asset
 is published the constant is intentionally empty and installation refuses
 before touching the network. `PDFTOALL_UNIDOC_PACK_SHA256` and
 `PDFTOALL_UNIDOC_PACK_URL` (https or file:// for tests/dev only) override the
-defaults.
+defaults. The pack is Windows x64 only: status reports `supported` /
+`install_available`, and install/remove refuse on other platforms.
 """
 
 from __future__ import annotations
@@ -71,6 +72,20 @@ class UnidocPackConfigError(UnidocPackError):
 
 def _env(name: str) -> str:
     return os.environ.get(name, "").strip()
+
+
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
+def _require_windows(action: str) -> None:
+    if not _is_windows():
+        raise UnidocPackError(f"UniDoc pack {action} is supported on Windows only")
+
+
+def _pinned_sha_present() -> bool:
+    raw = (_env("PDFTOALL_UNIDOC_PACK_SHA256") or UNIDOC_PACK_SHA256.strip()).lower()
+    return bool(_SHA256_RE.fullmatch(raw))
 
 
 def unidoc_pack_dir() -> Path:
@@ -174,6 +189,7 @@ def _sha256_file(path: Path) -> str:
 def unidoc_status() -> dict:
     """Inspect the local UniDoc pack without network access."""
     root = unidoc_pack_dir()
+    windows = _is_windows()
     status = {
         "installed": False,
         "version": None,
@@ -182,7 +198,12 @@ def unidoc_status() -> dict:
         "path": str(root),
         "engine_path": None,
         "error": None,
+        "supported": windows,
+        "install_available": windows and _pinned_sha_present(),
     }
+    if not windows:
+        status["error"] = "UniDoc pack is supported on Windows only"
+        return status
     if root.exists() and not root.is_dir():
         status["error"] = f"UniDoc path is not a directory: {root}"
         return status
@@ -394,6 +415,7 @@ def _replace_install_dir(staging: Path, target: Path) -> None:
 
 def install_unidoc_pack(progress: Progress = None) -> dict:
     """Download, verify, safely extract and atomically install the UniDoc pack."""
+    _require_windows("installation")
     url = _resolve_url()
     expected_sha = _resolve_sha256()
     target = _validate_install_dir(unidoc_pack_dir())
@@ -426,6 +448,7 @@ def install_unidoc_pack(progress: Progress = None) -> dict:
 
 def remove_unidoc_pack() -> dict:
     """Remove the installed UniDoc pack directory; a missing pack is a no-op."""
+    _require_windows("removal")
     raw = unidoc_pack_dir()
     if not _env("PDFTOALL_UNIDOC_DIR") and not raw.exists():
         return unidoc_status()

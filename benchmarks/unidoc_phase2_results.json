@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-24T06:15:02+00:00",
+  "generated_at": "2026-12-24T07:09:10+00:00",
   "engine": "unidoc",
-  "binary": "C:\\Users\\vkust\\AppData\\Local\\Temp\\opencode\\unidoc-target\\release\\unidoc-engine.exe",
-  "models_dir": "C:\\Users\\vkust\\Yandex.Disk\\projects\\unidoc-engine\\models",
+  "binary": "unidoc-engine.exe",
+  "models_dir": "models",
   "corpus": "benchmarks/public_corpus",
   "platform": "Windows-11-10.0.26300-SP0",
   "python": "3.12.10",
@@ -40,7 +40,7 @@
           "pages": 1,
           "chars": 1726,
           "tables": 0,
-          "seconds": 6.852,
+          "seconds": 6.674,
           "text_f1": 0.9911,
           "order": 0.8988,
           "precision": 0.9929,
@@ -52,7 +52,7 @@
           "pages": 1,
           "chars": 3580,
           "tables": 0,
-          "seconds": 10.894,
+          "seconds": 10.562,
           "text_f1": 0.9223,
           "order": 0.729,
           "precision": 0.9052,
@@ -64,7 +64,7 @@
           "pages": 1,
           "chars": 2150,
           "tables": 0,
-          "seconds": 7.242,
+          "seconds": 7.162,
           "text_f1": 0.9728,
           "order": 0.9619,
           "precision": 0.9754,
@@ -76,7 +76,7 @@
           "pages": 1,
           "chars": 1760,
           "tables": 0,
-          "seconds": 6.938,
+          "seconds": 6.877,
           "text_f1": 0.9932,
           "order": 0.949,
           "precision": 0.9932,
@@ -105,7 +105,7 @@
           "pages": 1,
           "chars": 1726,
           "tables": 0,
-          "seconds": 7.051,
+          "seconds": 7.098,
           "text_f1": 0.9929,
           "order": 0.9681,
           "precision": 0.9929,
@@ -117,7 +117,7 @@
           "pages": 1,
           "chars": 3575,
           "tables": 0,
-          "seconds": 11.336,
+          "seconds": 10.788,
           "text_f1": 0.8737,
           "order": 0.7221,
           "precision": 0.8592,
@@ -129,7 +129,7 @@
           "pages": 1,
           "chars": 2154,
           "tables": 0,
-          "seconds": 7.552,
+          "seconds": 7.36,
           "text_f1": 0.9905,
           "order": 0.9823,
           "precision": 0.9918,
@@ -141,7 +141,7 @@
           "pages": 1,
           "chars": 1761,
           "tables": 0,
-          "seconds": 7.534,
+          "seconds": 7.276,
           "text_f1": 0.9898,
           "order": 0.9864,
           "precision": 0.9898,
@@ -170,7 +170,7 @@
           "pages": 3,
           "chars": 1571,
           "tables": 0,
-          "seconds": 13.887,
+          "seconds": 13.665,
           "text_f1": 0.5848,
           "order": 0.5363,
           "precision": 0.5808,
@@ -208,40 +208,40 @@
           "unidoc_tables": 0,
           "native_pages": 4,
           "unidoc_pages": 4,
-          "native_seconds": 1.968,
-          "unidoc_seconds": 0.411
+          "native_seconds": 1.997,
+          "unidoc_seconds": 0.41
         },
         "arxiv_resnet": {
           "native_tables": 0,
           "unidoc_tables": 0,
           "native_pages": 4,
           "unidoc_pages": 4,
-          "native_seconds": 2.482,
-          "unidoc_seconds": 0.352
+          "native_seconds": 2.445,
+          "unidoc_seconds": 0.323
         },
         "arxiv_bert": {
           "native_tables": 5,
           "unidoc_tables": 0,
           "native_pages": 4,
           "unidoc_pages": 4,
-          "native_seconds": 3.633,
-          "unidoc_seconds": 0.308
+          "native_seconds": 3.572,
+          "unidoc_seconds": 0.271
         },
         "irs_w9": {
           "native_tables": 5,
           "unidoc_tables": 8,
           "native_pages": 4,
           "unidoc_pages": 4,
-          "native_seconds": 3.113,
-          "unidoc_seconds": 0.423
+          "native_seconds": 3.154,
+          "unidoc_seconds": 0.425
         },
         "un_udhr_ru": {
           "native_tables": 0,
           "unidoc_tables": 0,
           "native_pages": 2,
           "unidoc_pages": 2,
-          "native_seconds": 0.606,
-          "unidoc_seconds": 0.12
+          "native_seconds": 0.62,
+          "unidoc_seconds": 0.122
         },
         "un_udhr_en": {
           "native_tables": 0,
@@ -249,15 +249,15 @@
           "native_pages": 4,
           "unidoc_pages": 4,
           "native_seconds": 0.388,
-          "unidoc_seconds": 0.09
+          "unidoc_seconds": 0.084
         },
         "scan_udhr_ru": {
           "native_tables": 0,
           "unidoc_tables": 0,
           "native_pages": 2,
           "unidoc_pages": 2,
-          "native_seconds": 0.878,
-          "unidoc_seconds": 16.042
+          "native_seconds": 0.859,
+          "unidoc_seconds": 16.122
         }
       }
     }

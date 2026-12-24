@@ -128,5 +128,5 @@ pdf.js (Apache-2.0), docx-preview (Apache-2.0), JSZip (MIT/GPLv3), SheetJS (`xls
   ~1.2 ГБ) из GitHub Release. Если пакет не установлен, `auto` на скане вернёт понятную ошибку «no OCR engine
   is installed», а явный `native` на скане вставит страницы как изображения.
 - Кнопка **«Удалить движки OCR»** в блоке engine pack удаляет пакет (~2 ГБ) и перезапускает API на `native`;
-  NSIS-uninstaller также очищает `%LOCALAPPDATA%\PdfToAll\engines` через хук
-  `desktop/src-tauri/installer-hooks.nsh`.
+  NSIS-uninstaller также очищает `%LOCALAPPDATA%\PdfToAll\engines` и `%LOCALAPPDATA%\PdfToAll\unidoc`
+  (пакет UniDoc) через хук `desktop/src-tauri/installer-hooks.nsh`.

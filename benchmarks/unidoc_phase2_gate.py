@@ -377,6 +377,29 @@ def _display_path(path: Path | str) -> str:
         return str(resolved)
 
 
+def _display_binary(bin_path: str | Path | None) -> str | None:
+    """Path safe to commit: relative when inside the repo, else just the file name."""
+    if not bin_path:
+        return None
+    resolved = Path(bin_path).resolve()
+    try:
+        return resolved.relative_to(ROOT).as_posix()
+    except ValueError:
+        return resolved.name
+
+
+def _display_models_dir() -> str | None:
+    """Sanitize UNIDOC_MODELS_DIR (relative when inside the repo, else basename)."""
+    raw = os.environ.get("UNIDOC_MODELS_DIR")
+    if not raw:
+        return None
+    resolved = Path(raw).expanduser().resolve()
+    try:
+        return resolved.relative_to(ROOT).as_posix()
+    except ValueError:
+        return resolved.name or "models"
+
+
 def _write_text(path: Path | str, text: str) -> None:
     target = Path(path)
     try:
@@ -396,7 +419,15 @@ def _number(value, digits: int = 4) -> str:
     return "—"
 
 
-def to_markdown(summary: dict, title: str = "UniDoc Phase 2 gate") -> str:
+def to_markdown(
+    summary: dict,
+    title: str = "UniDoc Phase 2 gate",
+    *,
+    json_path: str | Path | None = None,
+    markdown_path: str | Path | None = None,
+) -> str:
+    json_target = Path(json_path).as_posix() if json_path else "<summary.json>"
+    markdown_target = Path(markdown_path).as_posix() if markdown_path else "<report.md>"
     thresholds = summary["thresholds"]
     gates = summary["gates"]
     lines = [
@@ -513,8 +544,8 @@ def to_markdown(summary: dict, title: str = "UniDoc Phase 2 gate") -> str:
         "",
         "```bash",
         "python benchmarks/unidoc_phase2_gate.py --bin <unidoc-engine.exe> \\",
-        "    --json benchmarks/unidoc_phase2_baseline.json \\",
-        "    --markdown docs/unidoc_phase2_baseline.md",
+        f"    --json {json_target} \\",
+        f"    --markdown {markdown_target}",
         "```",
         "",
     ]
@@ -616,11 +647,13 @@ def main(argv: list[str] | None = None) -> int:
         if not gate.get("ok")
         for failure in (gate.get("failures") or ["gate failed"])
     ]
+    binary_display = _display_binary(bin_path)
+    models_display = _display_models_dir()
     summary = {
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "engine": "unidoc",
-        "binary": str(Path(bin_path).resolve()) if bin_path else None,
-        "models_dir": os.environ.get("UNIDOC_MODELS_DIR"),
+        "binary": binary_display,
+        "models_dir": models_display,
         "corpus": _display_path(corpus),
         "platform": platform.platform(),
         "python": platform.python_version(),
@@ -645,8 +678,8 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "generated_at": summary["generated_at"],
                 "engine": "unidoc",
-                "binary": summary["binary"],
-                "models_dir": summary["models_dir"],
+                "binary": binary_display,
+                "models_dir": models_display,
                 "corpus": summary["corpus"],
                 "thresholds": {
                     key: thresholds[key]
@@ -670,8 +703,8 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "generated_at": summary["generated_at"],
                 "engine": "unidoc",
-                "binary": summary["binary"],
-                "models_dir": summary["models_dir"],
+                "binary": binary_display,
+                "models_dir": models_display,
                 "corpus": summary["corpus"],
                 "thresholds": {
                     "min_table_recall": args.min_table_recall,
@@ -685,7 +718,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         _write_json(args.json, summary)
     if args.markdown:
-        _write_text(args.markdown, to_markdown(summary))
+        _write_text(
+            args.markdown,
+            to_markdown(summary, json_path=args.json, markdown_path=args.markdown),
+        )
 
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 1 if failed else 0

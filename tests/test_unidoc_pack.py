@@ -48,6 +48,7 @@ def _write_zip(
 
 def _set_env(monkeypatch, tmp_path, zip_path: Path, *, sha: str | None = None):
     install_dir = tmp_path / "installed" / "unidoc"
+    monkeypatch.setattr(pack, "_is_windows", lambda: True)
     monkeypatch.setenv("PDFTOALL_UNIDOC_PACK_URL", zip_path.resolve().as_uri())
     monkeypatch.setenv(
         "PDFTOALL_UNIDOC_PACK_SHA256",
@@ -112,6 +113,10 @@ def test_constants_and_default_status(monkeypatch, tmp_path):
 
     monkeypatch.setenv("PDFTOALL_UNIDOC_DIR", str(tmp_path / "absent" / "unidoc"))
     monkeypatch.delenv("PDFTOALL_UNIDOC_PACK_SHA256", raising=False)
+    monkeypatch.setattr(pack, "_is_windows", lambda: True)
+    pinned = len(pack.UNIDOC_PACK_SHA256) == 64 and all(
+        c in "0123456789abcdef" for c in pack.UNIDOC_PACK_SHA256
+    )
     status = pack.unidoc_status()
     assert status == {
         "installed": False,
@@ -121,6 +126,8 @@ def test_constants_and_default_status(monkeypatch, tmp_path):
         "path": str(tmp_path / "absent" / "unidoc"),
         "engine_path": None,
         "error": None,
+        "supported": True,
+        "install_available": pinned,
     }
     assert pack.unidoc_engine_path() is None
 
@@ -437,6 +444,7 @@ def test_install_replaces_existing_pack_atomically_and_restores_on_failure(monke
 
 def test_remove_unidoc_pack_idempotent_and_safe(monkeypatch, tmp_path):
     install_dir = tmp_path / "installed" / "unidoc"
+    monkeypatch.setattr(pack, "_is_windows", lambda: True)
     monkeypatch.setenv("PDFTOALL_UNIDOC_DIR", str(install_dir))
     monkeypatch.delenv("PDFTOALL_UNIDOC_PACK_SHA256", raising=False)
     # Removing an absent pack is a no-op.
@@ -488,3 +496,48 @@ def test_install_streams_https_download_and_verifies_sha(monkeypatch, tmp_path):
     assert download_events[-1]["downloaded"] == len(payload)
     assert any(event["stage"] == "verify" and event["sha256"] == hashlib.sha256(payload).hexdigest() for event in events)
     assert _leftovers(install_dir.parent) == []
+
+
+def test_non_windows_status_and_actions_are_unsupported(monkeypatch, tmp_path):
+    install_dir = tmp_path / "installed" / "unidoc"
+    monkeypatch.setattr(pack, "_is_windows", lambda: False)
+    monkeypatch.setenv("PDFTOALL_UNIDOC_DIR", str(install_dir))
+    monkeypatch.setenv("PDFTOALL_UNIDOC_PACK_SHA256", "a" * 64)
+    status = pack.unidoc_status()
+    assert status["installed"] is False
+    assert status["supported"] is False
+    assert status["install_available"] is False
+    assert "Windows only" in status["error"]
+
+    monkeypatch.setattr(pack.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no network")))
+    with pytest.raises(pack.UnidocPackError, match="Windows only"):
+        pack.install_unidoc_pack()
+    with pytest.raises(pack.UnidocPackError, match="Windows only"):
+        pack.remove_unidoc_pack()
+    assert not install_dir.exists()
+
+
+def test_status_install_available_follows_pinned_sha(monkeypatch, tmp_path):
+    monkeypatch.setattr(pack, "_is_windows", lambda: True)
+    monkeypatch.setenv("PDFTOALL_UNIDOC_DIR", str(tmp_path / "absent"))
+    monkeypatch.delenv("PDFTOALL_UNIDOC_PACK_SHA256", raising=False)
+    monkeypatch.setattr(pack, "UNIDOC_PACK_SHA256", "")
+    status = pack.unidoc_status()
+    assert status["supported"] is True and status["install_available"] is False
+
+    monkeypatch.setenv("PDFTOALL_UNIDOC_PACK_SHA256", "a" * 64)
+    assert pack.unidoc_status()["install_available"] is True
+
+    monkeypatch.setenv("PDFTOALL_UNIDOC_PACK_SHA256", "not-a-sha")
+    assert pack.unidoc_status()["install_available"] is False
+
+
+def test_nsis_uninstall_hook_removes_engine_and_unidoc_packs():
+    root = Path(__file__).resolve().parent.parent
+    hook = (root / "desktop/src-tauri/installer-hooks.nsh").read_text(encoding="utf-8")
+    assert "!macro NSIS_HOOK_PREUNINSTALL" in hook
+    assert "!macroend" in hook
+    assert 'RMDir /r "$LOCALAPPDATA\\PdfToAll\\engines"' in hook
+    assert 'RMDir /r "$LOCALAPPDATA\\PdfToAll\\unidoc"' in hook
+    conf = (root / "desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8")
+    assert '"installerHooks": "installer-hooks.nsh"' in conf
