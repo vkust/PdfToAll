@@ -18,6 +18,7 @@ import contextlib
 import math
 import os
 import statistics
+from dataclasses import replace
 from io import BytesIO
 from xml.sax.saxutils import escape
 
@@ -444,7 +445,68 @@ def _fit_line_spacing(
     if abs(delta) < 0.25:
         return 0
     spacing = round(delta * 20.0 / text_len)
-    return max(-80, min(80, spacing))
+    if spacing > 8:
+        # Large positive deltas come from source word gaps (form fields,
+        # justified lines, TOC leaders), not from font metric mismatch.
+        # Spreading them across every character letter-spaces the word.
+        return 0
+    return max(-80, min(8, spacing))
+
+
+def _fit_cell_font_size(
+    cell: TableCell,
+    fallback_font: str,
+    fallback_size: float,
+    max_width: float | None,
+) -> float | None:
+    """Largest Word half-point size whose visual cell lines fit max_width.
+
+    Word cannot store arbitrary point sizes: 5.8pt becomes 6.0pt and can push
+    a tight table line onto an extra wrapped row (clipping fixed-height rows).
+    Returns None when measurement is unavailable.
+    """
+    if max_width is None or max_width <= 0.0:
+        return None
+    lines = cell_visual_lines(cell)
+    if not lines:
+        return None
+    run_sizes = [run.font_size for line in lines for run in line if run.font_size > 0.0]
+    base = cell.font_size or (max(run_sizes) if run_sizes else fallback_size)
+    if base <= 0.0:
+        return None
+    start_half = max(8, math.ceil(base * 2.0))
+    floor_half = max(8, math.floor(base * 1.3))
+    text = "".join(run.text for line in lines for run in line if run.text)
+    if not text.strip():
+        return None
+    for half in range(start_half, floor_half - 1, -1):
+        size = half / 2.0
+        widest = 0.0
+        measurable = True
+        for line in lines:
+            line_width = 0.0
+            for run in line:
+                if is_visual_line_break(run) or not run.text:
+                    continue
+                width = _measure_word_width(
+                    run.text,
+                    run.font_name or cell.font_name or fallback_font,
+                    size,
+                    run.bold or cell.bold,
+                    run.italic or cell.italic,
+                )
+                if width is None:
+                    measurable = False
+                    break
+                line_width += width
+            if not measurable:
+                break
+            widest = max(widest, line_width)
+        if not measurable:
+            return None
+        if widest <= max_width - 0.5:
+            return size
+    return floor_half / 2.0
 
 
 def _bullet_marker_shape(block: Block) -> tuple[float, float, float, float] | None:
@@ -823,9 +885,13 @@ def _layout_cell_line_pitch(cell: TableCell, n_lines: int, size: float) -> float
         avail = cell_h - float(cell.pad_top or 0.0) - float(cell.pad_bottom or 0.0)
         if avail > 0:
             pitch = (avail - size) / (n_lines - 1)
-            if size * 1.05 <= pitch <= size * 3.5:
+            # Exact 1em leading (or slightly below when a cell's padding is
+            # generous) still renders 5.8-12pt glyphs without clipping; the
+            # old 1.05em floor fell back to 1.28em and overflowed fixed rows
+            # (last visual line cut by the cell border).
+            if size * 0.90 <= pitch <= size * 3.5:
                 return pitch
-    return round(size * 1.28, 2)
+    return round(size * 1.15, 2)
 
 
 def _cell_paragraph_xml(
@@ -834,10 +900,25 @@ def _cell_paragraph_xml(
     fallback_size: float,
     *,
     use_line_pitch: bool = True,
+    font_size_limit: float | None = None,
 ) -> str:
-    align = cell.align if cell.align in ("left", "center", "right") else "left"
+    align = cell.align if cell.align in ("left", "center", "right", "justify") else "left"
+    runs = cell.runs
+    if font_size_limit is not None and runs:
+        runs = [
+            run
+            if is_visual_line_break(run)
+            else replace(
+                run,
+                font_size=min(run.font_size, font_size_limit) if run.font_size > 0 else run.font_size,
+            )
+            for run in runs
+        ]
+    fallback_size = (
+        min(fallback_size, font_size_limit) if font_size_limit is not None else fallback_size
+    )
     runs_xml = _styled_runs_xml(
-        cell.runs,
+        runs,
         fallback_text=cell.text,
         fallback_font=cell.font_name or fallback_font,
         fallback_size=cell.font_size or fallback_size,
@@ -862,6 +943,8 @@ def _cell_paragraph_xml(
     if not cell.text and not runs_xml:
         runs_xml = ""
     size = cell.font_size or fallback_size
+    if font_size_limit is not None:
+        size = min(size, font_size_limit)
     n_lines = len(cell_visual_lines(cell))
     pitch = _layout_cell_line_pitch(cell, n_lines, size) if use_line_pitch else None
     if pitch is not None:
@@ -996,7 +1079,7 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
                 if fill
                 else ""
             )
-            align = cell.align if cell.align in ("left", "center", "right") else "left"
+            align = cell.align if cell.align in ("left", "center", "right", "justify") else "left"
             if native_meta:
                 if align == "right":
                     left_mar = 0.0
@@ -1034,11 +1117,20 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
                 cell.text = rows[r][c]
             if not cell.font_size:
                 cell.font_size = fallback_size
+            cell_fit = _fit_cell_font_size(
+                cell,
+                cell.font_name or default_font,
+                fallback_size,
+                max(1.0, cell_w - left_mar - right_mar - 0.8),
+            )
             p_xml = _cell_paragraph_xml(
                 cell,
                 default_font,
                 fallback_size,
                 use_line_pitch=not getattr(block, "ocr_line", False),
+                font_size_limit=(
+                    cell_fit if cell_fit is not None and cell_fit < (cell.font_size or fallback_size) else None
+                ),
             )
             cells_xml.append(f"<w:tc>{tcpr}{p_xml}</w:tc>")
             c += colspan

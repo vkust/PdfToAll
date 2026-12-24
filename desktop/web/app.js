@@ -287,7 +287,7 @@ async function installEnginePack() {
 /* ------------------------------------------------------------------ UniDoc pack */
 
 const UNIDOC_PACK_SHA_PENDING_MESSAGE =
-  'Установка из приложения станет доступна после публикации релиза v0.2.0 (SHA-256 ещё не закреплён); локально задайте PDFTOALL_UNIDOC_PACK_URL и PDFTOALL_UNIDOC_PACK_SHA256.';
+  'Установка из приложения станет доступна после публикации релиза v0.2.1 (SHA-256 ещё не закреплён); локально задайте PDFTOALL_UNIDOC_PACK_URL и PDFTOALL_UNIDOC_PACK_SHA256.';
 const UNIDOC_PACK_OUTDATED_API_MESSAGE =
   'Обновите OCR-движки (engine pack), чтобы управлять UniDoc из приложения: установленный API ещё не содержит /unidoc-pack.';
 

@@ -644,7 +644,7 @@ def test_ui_unidoc_pack_block_buttons_and_api_routes():
         "UNIDOC_PACK_OUTDATED_API_MESSAGE",
         "Обновите OCR-движки (engine pack), чтобы управлять UniDoc из приложения",
         "UNIDOC_PACK_SHA_PENDING_MESSAGE",
-        "станет доступна после публикации релиза v0.2.0",
+        "станет доступна после публикации релиза v0.2.1",
         "PDFTOALL_UNIDOC_PACK_URL",
         "PDFTOALL_UNIDOC_PACK_SHA256",
         "humanizeUnidocPackError",

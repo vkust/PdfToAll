@@ -809,6 +809,7 @@ def test_docx_layout_line_width_fit_and_star_footnote(monkeypatch, tmp_path):
     from reportlab.pdfgen import canvas
 
     from pdftoall.ingest import _match_list_marker
+    from pdftoall.render import docx as docx_render
     from pdftoall.render import docx_layout
 
     # A footnote star glued to text is not a list bullet; "* item" still is.
@@ -827,6 +828,45 @@ def test_docx_layout_line_width_fit_and_star_footnote(monkeypatch, tmp_path):
     spacing = docx_layout._fit_line_spacing(line, block, "Arial", 10.0, 80.0)
     assert spacing == round((80.0 - 120.0) * 20.0 / len(line.text))
     assert spacing < 0
+    # Large positive deltas come from PDF word gaps (form fields/TOC), not
+    # font metric mismatch: never letter-space the entire line.
+    monkeypatch.setattr(docx_layout, "_measure_line_width", lambda *args: 40.0)
+    assert docx_layout._fit_line_spacing(line, block, "Arial", 10.0, 80.0) == 0
+    # Small positive metric corrections still apply.
+    assert docx_layout._fit_line_spacing(line, block, "Arial", 10.0, 42.0) > 0
+    monkeypatch.setattr(docx_layout, "_measure_line_width", lambda *args: 40.0)
+    assert docx_render._flow_line_char_spacing(line, block, "Arial", 10.0) == 0
+
+    cell = TableCell(
+        text="one\ntwo",
+        bbox=(0.0, 0.0, 100.0, 41.88),
+        pad_top=2.93,
+        pad_bottom=2.96,
+        font_name="Arial",
+        font_size=12.0,
+    )
+    # 3 lines in 41.88pt with ~6pt padding -> 12pt pitch (old 1.05em floor
+    # rejected it and fell back to 15.36pt, clipping the last line).
+    assert docx_layout._layout_cell_line_pitch(cell, 3, 12.0) == pytest.approx(12.0, abs=0.2)
+    assert docx_render._cell_line_pitch(cell, 3, 12.0) == pytest.approx(12.0, abs=0.2)
+
+    # A tight 5.8pt cell line: Word rounds 5.8 up to 6.0pt and wraps; fit the
+    # cell to 5.5pt instead.
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            docx_layout,
+            "_measure_word_width",
+            lambda text, font, size, bold, italic: len(text) * size * 0.57,
+        )
+        tight = TableCell(
+            text="СРЕДНЯЯ ОБЩЕОБРАЗОВАТЕЛЬНАЯ ШКОЛА №",
+            font_name="Arial",
+            font_size=5.8,
+        )
+        fitted = docx_layout._fit_cell_font_size(tight, "Arial", 5.8, 111.0)
+        assert fitted == 5.5
+    # Restore the wide-measure stub for the real conversion check.
+    monkeypatch.setattr(docx_layout, "_measure_line_width", lambda *args: 120.0)
 
     pdf = tmp_path / "fit.pdf"
     c = canvas.Canvas(str(pdf), pagesize=(300, 120))

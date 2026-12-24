@@ -268,9 +268,12 @@ def _cell_line_pitch(cell: TableCell, n_lines: int, size: float) -> float | None
         avail = cell_h - float(cell.pad_top or 0.0) - float(cell.pad_bottom or 0.0)
         if avail > 0:
             pitch = (avail - size) / (n_lines - 1)
-            if size * 1.05 <= pitch <= size * 3.5:
+            # Exact 1em leading still renders small table glyphs without
+            # clipping; the old 1.05em floor fell back to 1.28em and
+            # overflowed fixed rows (last visual line crossed the border).
+            if size * 0.90 <= pitch <= size * 3.5:
                 return pitch
-    return round(size * 1.28, 2)
+    return round(size * 1.15, 2)
 
 
 def _font_pt(size: float):
@@ -394,7 +397,10 @@ def _flow_line_char_spacing(
         delta = target - measured
         if abs(delta) < 0.25:
             return 0
-        return max(-80, min(80, round(delta * 20.0 / text_len)))
+        spacing = round(delta * 20.0 / text_len)
+        if spacing > 8:
+            return 0
+        return max(-80, min(8, spacing))
     except Exception:
         return 0
 
@@ -468,6 +474,7 @@ def _fill_flow_cell(
     fallback_size: float,
     header_bold: bool = False,
     font_scale: float = 1.0,
+    max_width: float | None = None,
 ) -> None:
     paragraphs = list(cell_obj.paragraphs)
     paragraph = paragraphs[0]
@@ -475,15 +482,26 @@ def _fill_flow_cell(
         extra._element.getparent().remove(extra._element)
     for run in list(paragraph.runs):
         run._element.getparent().remove(run._element)
-    align = cell.align if cell.align in ("left", "center", "right") else "left"
+    align = cell.align if cell.align in ("left", "center", "right", "justify") else "left"
     paragraph.alignment = {
         "left": WD_ALIGN_PARAGRAPH.LEFT,
         "center": WD_ALIGN_PARAGRAPH.CENTER,
         "right": WD_ALIGN_PARAGRAPH.RIGHT,
+        "justify": WD_ALIGN_PARAGRAPH.JUSTIFY,
     }[align]
     paragraph.paragraph_format.space_before = Pt(0)
     paragraph.paragraph_format.space_after = Pt(0)
     size = _safe_size(cell.font_size, fallback_size) * font_scale
+    fit_limit = None
+    if max_width is not None and font_scale == 1.0:
+        from .docx_layout import _fit_cell_font_size
+
+        fitted = _fit_cell_font_size(
+            cell, cell.font_name or fallback_font, size, max_width
+        )
+        if fitted is not None and fitted < size:
+            fit_limit = fitted
+            size = fitted
     lines = cell_visual_lines(cell)
     pitch = _cell_line_pitch(cell, len(lines), size)
     if font_scale < 1.0:
@@ -507,11 +525,14 @@ def _fill_flow_cell(
             has_native_runs = bool(cell.runs)
             bold = spec.bold if has_native_runs else bool(spec.bold or cell.bold or header_bold)
             italic = spec.italic if has_native_runs else bool(spec.italic or cell.italic)
+            run_size = _safe_size(spec.font_size, size) if has_native_runs else size
+            if fit_limit is not None and has_native_runs and run_size > fit_limit:
+                run_size = fit_limit
             _add_text_run(
                 paragraph,
                 text,
                 font_name=spec.font_name or cell.font_name or fallback_font,
-                font_size=_safe_size(spec.font_size, size) if has_native_runs else size,
+                font_size=run_size,
                 bold=bold,
                 italic=italic,
                 underline=spec.underline,
@@ -627,12 +648,17 @@ def _render_flow_table(
                 cell.text = rows[r][c]
             cell_obj = table.cell(r, c)
             span_cols = max(1, int(cell.colspan or 1))
-            cell_obj.width = Pt(sum(col_ws[c : c + span_cols]))
+            cell_width = sum(col_ws[c : c + span_cols])
+            cell_obj.width = Pt(cell_width)
             fallback_size = (
                 cell.font_size
                 if 4.0 <= (cell.font_size or 0.0) <= 72.0
                 else (block.font_size if 4.0 <= (block.font_size or 0.0) <= 72.0 else body_size)
             )
+            left_pad = cell.pad_left if native_meta and cell.pad_left > 0 else 2.0
+            right_pad = cell.pad_right if native_meta and cell.pad_right > 0 else 2.0
+            if cell.align == "center":
+                left_pad = right_pad = 2.0
             _fill_flow_cell(
                 cell_obj,
                 cell,
@@ -640,12 +666,9 @@ def _render_flow_table(
                 fallback_size=fallback_size,
                 header_bold=(r == 0 and not native_meta),
                 font_scale=0.90 if getattr(block, "ocr_line", False) else 1.0,
+                max_width=max(1.0, cell_width - min(12.0, left_pad) - min(12.0, right_pad) - 1.0),
             )
             _set_flow_cell_text_direction(cell_obj, cell.rotation)
-            left_pad = cell.pad_left if native_meta and cell.pad_left > 0 else 2.0
-            right_pad = cell.pad_right if native_meta and cell.pad_right > 0 else 2.0
-            if cell.align == "center":
-                left_pad = right_pad = 2.0
             _set_flow_cell_margins(cell_obj, min(12.0, left_pad), min(12.0, right_pad))
             if cell.fill:
                 _set_flow_cell_shading(cell_obj, cell.fill)
@@ -1245,8 +1268,11 @@ def _is_prose_block(block: Block) -> bool:
         return True
     if len(lines) < 2:
         return False
+    # Two-line justified blocks are usually signature labels / form lines
+    # whose explicit line breaks must be kept; reflowing can wrap them into a
+    # third stretched line.
     if block.align == "justify":
-        return True
+        return len(lines) >= 3
     xs = [float(line.bbox[0]) for line in lines]
     # Allow a paragraph's first-line indent when continuation lines align.
     if len(xs) > 2 and block.first_line_indent > 0.5:
@@ -1636,6 +1662,11 @@ def _render_flow_docx(doc: Document, out_path: str) -> str:
                     # Leave metric slack so dot leaders + page numbers stay on
                     # their source line instead of wrapping by a couple of points.
                     right_indent = max(0.0, right_indent - 14.0)
+                else:
+                    # Windows Times/Arial runs a few points wider than embedded
+                    # PDF subsets; a small slack avoids premature wraps (and
+                    # the huge word gaps Word creates when justifying them).
+                    right_indent = max(0.0, right_indent - 4.0)
                 if left_indent > 0.25:
                     paragraph.paragraph_format.left_indent = Pt(left_indent)
                 if right_indent > 0.25:
