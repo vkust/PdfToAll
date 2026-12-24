@@ -12,7 +12,7 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.32 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
+**Status:** v0.1.33 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
 flow mode (`--docx-mode flow`) groups OCR lines into logical paragraphs, lists and tables. Inputs now include
 images (PNG, JPEG, WebP, BMP, TIFF, GIF): each image becomes an A4 page (landscape/portrait by orientation);
 native embeds the original picture in DOCX/PPTX/XLSX “Документ”, while marker/docling OCR its text when the
@@ -29,7 +29,7 @@ offline preview (slides with text, pictures and tables including merges, borders
 instead of a text list. PPTX tables preserve merges, borders, multiline cells and rotated headers; long
 tables (>16 rows) continue on new slides with a repeated header, and lines of one paragraph/heading are
 grouped into a single editable text box (soft line breaks inside the paragraph) instead of a separate box per
-line. OCR engines update through engine pack 1.0.9. The native pipeline works
+line. OCR engines update through engine pack 1.0.10. Version 0.1.33 fixes the OCR engine remove/update button staying disabled after an install or removal (until reload) and duplicate table graphics from the flow-DOCX background layer: table regions are erased from the layer while decorations outside tables are kept. The native pipeline works
 end to end and is covered by tests; XLSX numbers, PPTX geometry, lists, headers/footers and broken-PDF errors
 are fixed. Formatting detection is improved: paragraphs with first-line indents and justification, inline
 bold/italic runs, semantic heading levels (chapters/subsections), lettered and numbered lists with restarted
@@ -67,18 +67,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.32_amd64.deb
+sudo dpkg -i pdftoall_0.1.33_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.32-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.33-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.32-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.33-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.32-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.32_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.32_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
+Windows: unzip `pdftoall-0.1.33-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.33_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.33_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
 started by the app when port 8765 is free; an external API (`pdftoall serve --port 8765` or
 `uvicorn pdftoall.api:app --port 8765`) is also supported.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.

@@ -237,6 +237,7 @@ async function removeEnginePack() {
     button.textContent = 'Удалить движки OCR (освободить ~2 ГБ)';
   } finally {
     state.enginePackInstalling = false;
+    if (state.enginePack) updateEnginePackStatus(state.enginePack);
   }
 }
 
@@ -279,6 +280,7 @@ async function installEnginePack() {
     button.textContent = 'Повторить установку OCR-движков';
   } finally {
     state.enginePackInstalling = false;
+    if (state.enginePack) updateEnginePackStatus(state.enginePack);
   }
 }
 

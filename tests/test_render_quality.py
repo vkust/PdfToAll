@@ -6,8 +6,10 @@ than asserting that a file merely exists.
 
 from __future__ import annotations
 
+import io
 import subprocess
 import sys
+import zipfile
 from io import BytesIO
 from itertools import pairwise
 from pathlib import Path
@@ -19,6 +21,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from openpyxl import load_workbook
 from PIL import Image as PILImage
+from PIL import ImageDraw
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
@@ -309,6 +312,48 @@ def test_docx_flow_page_setup_fonts_alignment_and_sizes(tmp_path):
     assert table_obj.alignment == WD_TABLE_ALIGNMENT.CENTER
     assert table_obj.columns[0].width.pt == pytest.approx(150.0, abs=1.0)
     assert table_obj.cell(0, 0).text == "Region"
+
+
+def test_docx_flow_background_layer_skips_table_graphics(tmp_path):
+    def png_bytes(*, decoration: bool) -> bytes:
+        image = PILImage.new("RGBA", (200, 200), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        if decoration:
+            draw.rectangle([10, 150, 60, 156], fill=(200, 0, 0, 255))
+        draw.rectangle([50, 50, 110, 90], fill=(31, 41, 55, 255))
+        out = io.BytesIO()
+        image.save(out, format="PNG", optimize=True)
+        return out.getvalue()
+
+    def render(background: bytes, name: str) -> Path:
+        table = Table(
+            rows=[["A", "B"], ["C", "D"]],
+            bbox=(40, 40, 120, 100),
+            col_edges=[40, 80, 120],
+            row_edges=[40, 70, 100],
+        )
+        page = Page(
+            number=1,
+            width=200,
+            height=200,
+            blocks=[Block(kind="table", bbox=(40, 40, 120, 100), table=table)],
+            background=ImageAsset(data=background, ext="png", width=200, height=200),
+        )
+        out = tmp_path / name
+        render_docx(Document(pages=[page]), str(out), mode="flow")
+        return out
+
+    table_only = render(png_bytes(decoration=False), "table-only.docx")
+    with zipfile.ZipFile(table_only) as zf:
+        assert not [n for n in zf.namelist() if n.startswith("word/media/")]
+
+    with_decoration = render(png_bytes(decoration=True), "table-and-decoration.docx")
+    with zipfile.ZipFile(with_decoration) as zf:
+        media = [n for n in zf.namelist() if n.startswith("word/media/")]
+        assert len(media) == 1
+        masked = PILImage.open(io.BytesIO(zf.read(media[0]))).convert("RGBA")
+    assert masked.getpixel((80, 70))[3] == 0
+    assert masked.getpixel((30, 153))[3] > 0
 
 
 def test_estimate_font_size_for_ocr_blocks():

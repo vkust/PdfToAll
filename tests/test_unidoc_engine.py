@@ -1,6 +1,7 @@
 """Experimental `unidoc` engine adapter: JSON contract mapping, errors, CLI/UI wiring."""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -655,6 +656,20 @@ def test_ui_unidoc_pack_block_buttons_and_api_routes():
     assert "auto: 'auto запускает detect()" in js
     assert "UniDoc (если установлен)" in js
     assert "engine_pack_status" in js and "install_engine_pack" in js
+
+
+def test_ui_engine_pack_status_refreshes_after_install_and_remove():
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "desktop/web/app.js").read_text(encoding="utf-8")
+    for name in ("installEnginePack", "removeEnginePack"):
+        match = re.search(rf"async function {name}\(\) \{{(.*?)\n\}}\n", js, re.S)
+        assert match, name
+        body = match.group(1)
+        final = body[body.rfind("finally {") :]
+        reset = final.index("state.enginePackInstalling = false;")
+        # The button's disabled state is rendered from enginePackInstalling, so
+        # the status must be re-rendered after that flag is cleared.
+        assert "updateEnginePackStatus(state.enginePack)" in final[reset:], name
 
 
 def test_ui_unidoc_availability_hint_and_job_paths_are_wired():

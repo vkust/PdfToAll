@@ -14,6 +14,7 @@ Both keep the document editable in Word/LibreOffice.
 from __future__ import annotations
 
 import copy
+import math
 import re
 import statistics
 from dataclasses import replace
@@ -1306,14 +1307,65 @@ def _set_paragraph_numbering(paragraph, num_id: int) -> None:
     num_pr.get_or_add_numId().val = num_id
 
 
-def _add_page_background_anchor(paragraph, page, page_w: float, page_h: float, rel_height: int) -> bool:
-    """Anchor the transparent vector decoration layer behind flow text."""
+def _flow_background_png(page) -> bytes | None:
+    """Erase table regions from the vector layer used behind flow content.
+
+    Flow tables are laid out in the text stream, not at their PDF coordinates;
+    table fills/grids baked into the page background would ghost behind the
+    editable table. Decorations outside table boxes stay untouched.
+    """
     background = getattr(page, "background", None)
     if background is None or not getattr(background, "data", b""):
+        return None
+    page_w = float(getattr(page, "width", 0.0) or 0.0)
+    page_h = float(getattr(page, "height", 0.0) or 0.0)
+    tables: list[tuple[float, float, float, float]] = []
+    for block in getattr(page, "blocks", None) or []:
+        if getattr(block, "kind", "") != "table":
+            continue
+        bbox = getattr(block, "bbox", None) or ()
+        if len(bbox) != 4:
+            continue
+        x0, top, x1, bottom = (float(v) for v in bbox)
+        if x1 > x0 and bottom > top:
+            tables.append((x0, top, x1, bottom))
+    if not tables or page_w <= 0.0 or page_h <= 0.0:
+        return background.data
+    try:
+        from PIL import Image, ImageDraw
+
+        with Image.open(BytesIO(background.data)) as source:
+            img = source.convert("RGBA")
+    except Exception:
+        return background.data
+    sx = img.width / page_w
+    sy = img.height / page_h
+    draw = ImageDraw.Draw(img)
+    for x0, top, x1, bottom in tables:
+        left = max(0, math.floor((x0 - 1.0) * sx))
+        upper = max(0, math.floor((top - 1.0) * sy))
+        right = min(img.width, math.ceil((x1 + 1.0) * sx))
+        lower = min(img.height, math.ceil((bottom + 1.0) * sy))
+        if right > left and lower > upper:
+            draw.rectangle((left, upper, right - 1, lower - 1), fill=(0, 0, 0, 0))
+    if img.getchannel("A").getbbox() is None:
+        return None
+    out = BytesIO()
+    try:
+        img.save(out, format="PNG", optimize=True)
+    except Exception:
+        return background.data
+    return out.getvalue() or background.data
+
+
+def _add_page_background_anchor(paragraph, page, page_w: float, page_h: float, rel_height: int) -> bool:
+    """Anchor the transparent vector decoration layer behind flow text."""
+    data = _flow_background_png(page)
+    if not data:
         return False
     try:
         run = paragraph.add_run()
-        run.add_picture(BytesIO(background.data), width=Pt(page_w), height=Pt(page_h))
+        run.add_picture(BytesIO(data), width=Pt(page_w), height=Pt(page_h))
         from .docx_layout import _anchor_picture
 
         _anchor_picture(run, 0.0, 0.0, page_w, page_h, rel_height=rel_height)
