@@ -6,12 +6,13 @@ manages the per-user copy at `%LOCALAPPDATA%\\PdfToAll\\unidoc` (or
 `PDFTOALL_UNIDOC_DIR`): status without network, verified download, safe
 extraction, atomic replace and removal.
 
-The archive SHA-256 is pinned in `UNIDOC_PACK_SHA256`; until the release asset
-is published the constant is intentionally empty and installation refuses
-before touching the network. `PDFTOALL_UNIDOC_PACK_SHA256` and
-`PDFTOALL_UNIDOC_PACK_URL` (https or file:// for tests/dev only) override the
-defaults. The pack is Windows x64 only: status reports `supported` /
-`install_available`, and install/remove refuse on other platforms.
+The archive SHA-256 is pinned in `UNIDOC_PACK_SHA256` to the published CI
+v0.2.0 release asset, so Windows UI/API installs work with no environment
+variables; if the pin is empty/invalid, installation refuses before touching
+the network. `PDFTOALL_UNIDOC_PACK_SHA256` and `PDFTOALL_UNIDOC_PACK_URL`
+(https or file:// for tests/dev only) override the defaults. The pack is
+Windows x64 only: status reports `supported` / `install_available`, and
+install/remove refuse on other platforms.
 """
 
 from __future__ import annotations
@@ -36,9 +37,11 @@ UNIDOC_PACK_URL = (
     "https://github.com/vkust/unidoc-engine/releases/download/v0.2.0/"
     "unidoc-engine-0.2.0-windows-x64.zip"
 )
-# Filled from the published CI build of the v0.2.0 release asset (SHA-256 of the
-# zip). Empty until then: install refuses without verifying a pinned checksum.
-UNIDOC_PACK_SHA256 = ""
+# SHA-256 of the published CI (MSVC) v0.2.0 release asset
+# `unidoc-engine-0.2.0-windows-x64.zip` (43 442 649 B), copied from its
+# `.zip.sha256`. The local GNU build has a different hash. Empty/invalid pin:
+# install refuses before any network request.
+UNIDOC_PACK_SHA256 = "b80dbd97281c1a5741b2115f26737400066068093d3883566e8008a1ea3c2e50"
 UNIDOC_PACK_MAX_BYTES = 104_857_600  # 100 MiB, same cap as the engine packaging script
 UNIDOC_PACK_MAX_UNCOMPRESSED_BYTES = 300 * 1024 * 1024
 UNIDOC_PACK_MAX_ENTRIES = 100

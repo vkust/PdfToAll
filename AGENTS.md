@@ -4,13 +4,18 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
-Обновлено 24.12.2026 (ветка `release-0.1.32`, UniDoc v0.2.0): `auto` теперь
-использует установленный `unidoc` (Этапы A+B1+C мемо `docs/superpowers/specs/2026-12-24-unidoc-auto-decision.md`):
-`detect()` получил `dominant_merged_table`; простой цифровой PDF → `unidoc`/`native`, формы → всегда `native`,
-multi-column `docling`→`marker`→`unidoc`→`native`, скан/изображение `marker`→`unidoc`→`docling`→ошибка
-(изображение для `unidoc` — исходный путь без временного PDF). `auto` ничего не скачивает; engine pack,
-`UNIDOC_PACK_SHA256` и версия не менялись. Тесты: **240 passed, 1 skipped** с `UNIDOC_ENGINE_BIN`
-(238 passed, 3 skipped без него), `ruff`/`node --check` чистые. Подробности — в разделе UniDoc ниже.
+Обновлено 24.12.2026 (ветка `release-0.1.32`, UniDoc v0.2.0): подготовка релиза PdfToAll **0.1.32**
+(`__version__="0.1.32"`, `Cargo.toml`/`Cargo.lock` синхронизированы `version.py --write`;
+`ENGINE_PACK_VERSION=1.0.9`, `ENGINE_PACK_URL` → `v0.1.32/pdftoall-engines-1.0.9-windows-x64.zip`; README/AGENTS/доки
+обновлены; коммит в ветке, без push/тега и без сборки engine pack 1.0.9). `auto` использует установленный
+`unidoc` (Этапы A+B1+C мемо `docs/superpowers/specs/2026-12-24-unidoc-auto-decision.md`): `detect()` получил
+`dominant_merged_table`; простой цифровой PDF → `unidoc`/`native`, формы → всегда `native`, multi-column
+`docling`→`marker`→`unidoc`→`native`, скан/изображение `marker`→`unidoc`→`docling`→ошибка (изображение для
+`unidoc` — исходный путь без временного PDF). `auto` ничего не скачивает. Релиз `unidoc-engine` `v0.2.0` опубликован
+(CI-ассет `unidoc-engine-0.2.0-windows-x64.zip`, 43 442 649 Б, SHA-256 `b80dbd97…c2e50`), SHA закреплён в
+`UNIDOC_PACK_SHA256` → установка из UI/API на Windows x64 работает по умолчанию без env. Тесты: **240 passed,
+1 skipped** с `UNIDOC_ENGINE_BIN` (238 passed, 3 skipped без него), `ruff`/`node --check`/`version.py --check --tag
+0.1.32` чистые. Подробности — в разделе UniDoc ниже.
 
 Обновлено 23.12.2026 (v0.1.31): добавлен формат **Markdown (`.md`)**. Новый `render/markdown.py`:
 `_prepare_flow_blocks` для OCR-группировки; `_block_line_groups`/`_block_runs` (склейка строк абзаца,
@@ -249,7 +254,7 @@ Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-side
 JSON `pdftoall-document/1`; PdfToAll вызывает `unidoc-engine parse <файл> --json` и переводит JSON в
 `Document` (рендеры DOCX/XLSX/PPTX/MD общие). Включается явно (`-e unidoc`, `engine=unidoc`, пункт UI
 `UniDoc`) и с 2026-12-24 участвует в `auto`, если `available_engines()["unidoc"]` (пакет/бинарник
-установлен); engine pack не менялся, `auto` сам ничего не скачивает и не делает retry при ошибке парса.
+установлен), не входит в engine pack; `auto` сам ничего не скачивает и не делает retry при ошибке парса.
 Маршрутизация `auto` (Этапы A+B1+C): простой цифровой PDF → `unidoc` (без него `native`); форма с
 доминирующей merged-таблицей (`detect()["dominant_merged_table"]`) → всегда `native`; multi-column →
 `docling`→`marker`→`unidoc`→`native`; скан/изображение → `marker`→`unidoc`→`docling`→`EngineError`
@@ -267,25 +272,23 @@ JSON `pdftoall-document/1`; PdfToAll вызывает `unidoc-engine parse <фа
 **0.9927/0.9875**, synthetic 7/7 **0.9947/0.9947** recall 1.000 cell 0.9875; `unidoc_gate.py` 4/4 PASS
 (quarterly 1.0/1.0; arXiv ResNet 0.9931/0.9816, BERT 0.9840/0.9744; arctic 0.9984/0.9981, 76 стр./3 табл.);
 публичный корпус 7/7 без ошибок (18.1 с, 8 таблиц). Память: arctic 76 стр. ~35.4 МБ, A4 200 dpi скан
-~283.4 МБ (≤500 МБ); холодный старт цифрового PDF 136 мс (≤300 мс). Локальный GNU-пакет `0.2.0`:
-`dist/unidoc-engine-0.2.0-windows-x64.zip` — 18 записей, **43 213 751 Б (41.21 MiB)**, SHA-256
-`8f06c8dbd60df63a085df789b914a6930f8f6fc40927bf118932394ef848798a` (в git не коммитится; модели 8 файлов,
-29 694 871 Б; `docs/benchmark.md` в zip не входит). **Релиз `v0.2.0` ещё не опубликован**: CI-ассет
-(MSVC) будет иметь другой SHA, поэтому `UNIDOC_PACK_SHA256` в `src/pdftoall/unidoc_pack.py` пуст и
-установка из UI/API по умолчанию отказывает до заполнения SHA из `.zip.sha256` релиза; локально/в
-разработке — `PDFTOALL_UNIDOC_PACK_URL=file://…zip` + `PDFTOALL_UNIDOC_PACK_SHA256`. Без двойного env —
-ручная распаковка в `%LOCALAPPDATA%\PdfToAll\unidoc` + `VERSION=0.2.0`. Тесты: `unidoc-engine`
-**256 passed** (`cargo test --workspace --locked`), PdfToAll **240 passed, 1 skipped** с
-`UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`/`ORT_DYLIB_PATH` (238 passed, 3 skipped без бинарника),
-`ruff`/`node --check` чистые (обновление `auto` 24.12.2026, ветка `release-0.1.32`). **Порядок релиза Phase 2** (не выполнялся; `main.rs`
-`ENGINE_PACK_VERSION=1.0.8` не менялся): поднять версию PdfToAll и смержить `unidoc-phase2` в
-`main` → в `desktop/src-tauri/src/main.rs` поднять `ENGINE_PACK_VERSION`/`ENGINE_PACK_URL` (1.0.8 →
-следующая) → после релиза приложения запустить `engine-pack.yml` из merged `main` (собрать pack с
-`/unidoc-pack` и актуальным `pdftoall`, загрузить в релиз; иначе старый pack 1.0.8 отдаёт
-`pack\python -m pdftoall serve` без `/unidoc-pack` — UI показывает «Обновите OCR-движки (engine pack)…»)
-→ опубликовать `unidoc-engine` `v0.2.0` и закрепить SHA CI-ассета в `UNIDOC_PACK_SHA256` follow-up
-коммитом → `pytest tests/test_unidoc_pack.py tests/test_api.py` + CDP install/remove/convert.
-Uninstaller NSIS (`installer-hooks.nsh`, `NSIS_HOOK_PREUNINSTALL`) удаляет и `engines`, и `unidoc`.
+~283.4 МБ (≤500 МБ); холодный старт цифрового PDF 136 мс (≤300 мс). Опубликованный релиз `unidoc-engine` `v0.2.0` (2026-12-24): CI-ассет (MSVC)
+`unidoc-engine-0.2.0-windows-x64.zip` — 18 записей, **43 442 649 Б (41.43 MiB)**, SHA-256
+`b80dbd97281c1a5741b2115f26737400066068093d3883566e8008a1ea3c2e50` (из `.zip.sha256`); локальная GNU-сборка
+(не релизный ассет, для сравнения) — 43 213 751 Б (41.21 MiB), SHA-256 `8f06c8db…` (модели 8 файлов,
+29 694 871 Б; `docs/benchmark.md` в zip не входит). `UNIDOC_PACK_SHA256` в `src/pdftoall/unidoc_pack.py` закреплён
+на CI SHA → на Windows x64 установка пакета из UI/API работает по умолчанию без env; override
+(`PDFTOALL_UNIDOC_PACK_URL`/`PDFTOALL_UNIDOC_PACK_SHA256`, `file://`) — для тестов/dev, при пустом/невалидном SHA
+установка отказывает до сети. Ручная распаковка в `%LOCALAPPDATA%\PdfToAll\unidoc` + `VERSION=0.2.0` —
+офлайн-вариант. Тесты: `unidoc-engine` **256 passed** (`cargo test --workspace --locked`), PdfToAll **240 passed,
+1 skipped** с `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`/`ORT_DYLIB_PATH` (238 passed, 3 skipped без бинарника),
+`ruff`/`node --check`/`version.py --check --tag 0.1.32` чистые. **Подготовка релиза 0.1.32 (ветка `release-0.1.32`,
+не запушено/без тега):** версия 0.1.32 + `Cargo.toml`/`Cargo.lock`; `main.rs` `ENGINE_PACK_VERSION=1.0.9`,
+`ENGINE_PACK_URL` → `v0.1.32/pdftoall-engines-1.0.9-windows-x64.zip`; дефолты `engine-pack.yml` — `v0.1.32`/`1.0.9`.
+Осталось после merge/push `v0.1.32`: запустить `engine-pack.yml` из merged `main` (`-f tag=v0.1.32 -f version=1.0.9`,
+собрать/приложить pack 1.0.9 с `/unidoc-pack`; старый pack 1.0.8 на `v0.1.31` даёт 404 → UI просит обновить
+OCR-движки) и CDP/API-проверить установку/удаление/конвертацию на реальном URL `v0.2.0` (обновление с 1.0.8,
+404 на старом API). Uninstaller NSIS (`installer-hooks.nsh`, `NSIS_HOOK_PREUNINSTALL`) удаляет и `engines`, и `unidoc`.
 Отчёты/доки: `docs/unidoc.md`, `docs/unidoc_phase2_gate.md`
 (`benchmarks/unidoc_phase2_results.json`, baseline FAIL — `docs/unidoc_phase2_baseline.md`),
 `docs/unidoc_*_benchmark.md` (перегенерированы), `unidoc-engine/docs/benchmark.md`; решение по `auto`
@@ -297,8 +300,10 @@ Uninstaller NSIS (`installer-hooks.nsh`, `NSIS_HOOK_PREUNINSTALL`) удаляе�
 `pdftoall` — конвертер PDF и изображений → DOCX / XLSX / PPTX, работающий локально. CLI + локальный HTTP-сервис
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
-Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.31`; релиз v0.1.31 опубликован с `.deb` (63 619 640 Б), `.rpm` (63 714 634 Б),
+Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `release-0.1.32` (подготовка релиза `0.1.32`,
+тег ещё не создан, не запушена); основная — `main`.
+Текущая версия `0.1.32` (готовится к публикации; релиз `v0.1.32` ещё не опубликован, engine pack 1.0.9 будет
+собран после публикации). Предыдущий релиз v0.1.31 опубликован с `.deb` (63 619 640 Б), `.rpm` (63 714 634 Б),
 `.tar.gz` (62 418 858 Б), windows `.zip` (47 163 076 Б), `PdfToAll_0.1.31_x64-setup.exe` (48 847 969 Б,
 SHA-256 `8323e5f9…`), `PdfToAll_0.1.31_x64_en-US.msi` (50 089 984 Б), `SHA256SUMS.txt` (579 Б) и
 **OCR engine pack 1.0.8** (`pdftoall-engines-1.0.8-windows-x64.zip`, 1 812 066 411 Б, SHA-256
@@ -444,7 +449,7 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   изображения max-width 100%, пунктирный `.md-page-break`, `@media print` page-break).
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
-  `ENGINE_PACK_VERSION=1.0.8`, `ENGINE_PACK_URL` → `v0.1.31/pdftoall-engines-1.0.8-windows-x64.zip` (актуально для 0.1.31; 1.0.7 остался на v0.1.29).
+  `ENGINE_PACK_VERSION=1.0.9`, `ENGINE_PACK_URL` → `v0.1.32/pdftoall-engines-1.0.9-windows-x64.zip` (актуально для 0.1.32; 1.0.8 остался на v0.1.31, 1.0.7 — на v0.1.29).
 - `render/markdown.py` (v0.1.31) — Markdown (`.md`): `_prepare_flow_blocks` для OCR-группировки,
   `_block_line_groups`/`_block_runs` (строки в абзац, маркеры списков снимаются с runs, inline-стили
   `TextRun`: `**bold**`, `*italic*`, `***both***`, `<u>`, `<span style="color:#...">`, моно `` `code` ``;

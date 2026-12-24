@@ -96,9 +96,11 @@ def test_constants_and_default_status(monkeypatch, tmp_path):
         "https://github.com/vkust/unidoc-engine/releases/download/v0.2.0/"
         "unidoc-engine-0.2.0-windows-x64.zip"
     )
-    assert pack.UNIDOC_PACK_SHA256 == "" or (
-        len(pack.UNIDOC_PACK_SHA256) == 64
-        and all(c in "0123456789abcdef" for c in pack.UNIDOC_PACK_SHA256)
+    assert pack.UNIDOC_PACK_SHA256 == (
+        "b80dbd97281c1a5741b2115f26737400066068093d3883566e8008a1ea3c2e50"
+    )
+    assert len(pack.UNIDOC_PACK_SHA256) == 64 and all(
+        c in "0123456789abcdef" for c in pack.UNIDOC_PACK_SHA256
     )
     assert pack.UNIDOC_PACK_MAX_BYTES == 104_857_600
 
@@ -114,9 +116,6 @@ def test_constants_and_default_status(monkeypatch, tmp_path):
     monkeypatch.setenv("PDFTOALL_UNIDOC_DIR", str(tmp_path / "absent" / "unidoc"))
     monkeypatch.delenv("PDFTOALL_UNIDOC_PACK_SHA256", raising=False)
     monkeypatch.setattr(pack, "_is_windows", lambda: True)
-    pinned = len(pack.UNIDOC_PACK_SHA256) == 64 and all(
-        c in "0123456789abcdef" for c in pack.UNIDOC_PACK_SHA256
-    )
     status = pack.unidoc_status()
     assert status == {
         "installed": False,
@@ -127,7 +126,7 @@ def test_constants_and_default_status(monkeypatch, tmp_path):
         "engine_path": None,
         "error": None,
         "supported": True,
-        "install_available": pinned,
+        "install_available": True,
     }
     assert pack.unidoc_engine_path() is None
 
@@ -523,6 +522,9 @@ def test_status_install_available_follows_pinned_sha(monkeypatch, tmp_path):
     monkeypatch.setattr(pack, "_is_windows", lambda: True)
     monkeypatch.setenv("PDFTOALL_UNIDOC_DIR", str(tmp_path / "absent"))
     monkeypatch.delenv("PDFTOALL_UNIDOC_PACK_SHA256", raising=False)
+    status = pack.unidoc_status()
+    assert status["supported"] is True and status["install_available"] is True
+
     monkeypatch.setattr(pack, "UNIDOC_PACK_SHA256", "")
     status = pack.unidoc_status()
     assert status["supported"] is True and status["install_available"] is False
