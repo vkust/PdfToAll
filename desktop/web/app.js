@@ -650,6 +650,21 @@ function humanizeJobError(message) {
   if (/no OCR engine is installed/i.test(text)) {
     return 'Для этого файла нужен OCR-движок. Установите движки OCR в панели слева (кнопка «Установить движки OCR») или выберите native — страницы будут вставлены картинками.';
   }
+  if (/unidoc engine binary not found/i.test(text)) {
+    return 'Движок UniDoc не установлен. Установите его в панели слева (кнопка «Установить движок UniDoc») или задайте переменную UNIDOC_ENGINE_BIN / добавьте unidoc-engine в PATH.';
+  }
+  if (/unidoc engine timed out/i.test(text)) {
+    return 'Движок UniDoc не успел обработать файл (таймаут). Увеличьте значение UNIDOC_TIMEOUT (в секундах) или упростите документ.';
+  }
+  if (/unidoc failed \(exit 3\)|fetch_models\.py|UNIDOC_MODELS_DIR/i.test(text)) {
+    return 'OCR-модели UniDoc не найдены или не загрузились. Переустановите движок UniDoc в панели слева или укажите каталог моделей через UNIDOC_MODELS_DIR.';
+  }
+  if (/PDF is password-protected/i.test(text)) {
+    return 'PDF защищён паролем — снимите пароль и повторите конвертацию.';
+  }
+  if (/cannot read PDF|cannot read image|unsupported input|unidoc rejected the input file|invalid unidoc image/i.test(text)) {
+    return 'Не удалось прочитать файл: он повреждён или этот формат не поддерживается.';
+  }
   return text;
 }
 

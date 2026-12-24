@@ -168,6 +168,7 @@ powershell -File scripts\package.ps1 -Version 0.1.0 -OrtLibPath $env:ORT_LIB_PAT
 |---|---|
 | `UNIDOC_ENGINE_BIN` | полный путь к бинарнику `unidoc-engine.exe` (имеет приоритет, если файл существует). Если не задана или файл не найден, PdfToAll берёт exe установленного пакета UniDoc (`PDFTOALL_UNIDOC_DIR` / `%LOCALAPPDATA%\PdfToAll\unidoc`), затем ищет `unidoc-engine` / `unidoc-engine.exe` в `PATH`, затем рядом с `sys.executable` (у установленной оболочки — рядом с `pdftoall-api`/Python). |
 | `UNIDOC_MODELS_DIR` | каталог с `manifest.json` и ONNX-моделями; пробрасывается движку без изменений. Удобно указывать, если бинарник лежит не рядом с папкой `models`. |
+| `UNIDOC_TIMEOUT` | таймаут одного вызова `unidoc-engine parse` в секундах (по умолчанию 600). Некорректное/неположительное значение молча откатывается к 600. |
 | `PDFTOALL_UNIDOC_DIR` | каталог установки UniDoc-пакета (по умолчанию `%LOCALAPPDATA%\PdfToAll\unidoc`); используется статусом, установщиком/удалением и поиском exe. |
 | `PDFTOALL_UNIDOC_PACK_URL` | переопределение URL архива UniDoc-пакета (в тестах/разработке допускается `file://`; по умолчанию https-ассет релиза). |
 | `PDFTOALL_UNIDOC_PACK_SHA256` | переопределение закреплённого SHA-256 архива UniDoc-пакета (64 hex); необходимо, пока константа `UNIDOC_PACK_SHA256` пустая до публикации релиза. |
@@ -196,14 +197,17 @@ pdftoall convert page1.png -o out -e unidoc -f docx,xlsx,pptx,md
 В API то же самое: `engine=unidoc` в `/convert` или `/jobs`. `/health` отдаёт
 `engines.unidoc: true|false`; UI включает/отключает пункт `unidoc` по этому полю.
 
-Ошибки движка приходят как `EngineError` без трейсбека:
-- `unidoc engine binary not found ...` — бинарник не найден;
+Ошибки движка не роняют процесс трейсбеком:
+- `unidoc engine binary not found ...` — бинарник не найден (`EngineError`);
 - `unidoc failed (exit 3): ...` — ошибка OCR/моделей (в хвосте stderr движка есть подсказка
-  про `scripts/fetch_models.py`/`UNIDOC_MODELS_DIR`); код 2 — ошибка входного файла
-  (битый/зашифрованный PDF, плохая картинка), код 1 — JSON/IO;
-- `unidoc engine timed out after 600s`, `unidoc returned invalid JSON: ...`,
-  `unsupported unidoc schema ...`, `unsupported unidoc block kind ...`,
-  `invalid unidoc image data: ...`.
+  про `scripts/fetch_models.py`/`UNIDOC_MODELS_DIR`, `EngineError`, API 501); код 1 — JSON/IO;
+- код выхода 2 (битый/зашифрованный PDF, неподдерживаемая/плохая картинка) адаптер
+  превращает в `PDFInputError` с очищенным сообщением движка: API `/convert` отвечает
+  **422**, CLI — код 2, а UI переводит ошибку на русский в карточке задания;
+- `unidoc engine timed out after 600s` (или `UNIDOC_TIMEOUT`s), `unidoc returned invalid JSON: ...`
+  (включая `NaN`/`Infinity`), `unsupported unidoc schema ...`, `unsupported unidoc block kind ...`
+  / `missing kind`, `invalid unidoc contract: block.ocr_line must never be true`,
+  `invalid unidoc bbox: non-finite value`, `invalid unidoc image data: ...` — `EngineError`.
 
 ## Бенчмарки
 

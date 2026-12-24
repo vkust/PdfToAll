@@ -36,15 +36,12 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import difflib
 import json
 import os
 import platform
-import re
 import sys
 import tempfile
 import time
-from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -52,11 +49,14 @@ ROOT = Path(__file__).resolve().parent.parent
 BENCHMARKS = ROOT / "benchmarks"
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
+if str(BENCHMARKS) not in sys.path:
+    sys.path.insert(0, str(BENCHMARKS))
+
+from unidoc_gate import document_text, slice_pdf, text_metrics, tokens  # noqa: E402,F401
 
 from pdftoall import __version__  # noqa: E402
 from pdftoall.convert import parse  # noqa: E402
 
-TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
 DEFAULT_CORPUS = BENCHMARKS / "public_corpus"
 DIRTY_MANIFEST = BENCHMARKS / "dirty_corpus.json"
 CAMERA_MANIFEST = BENCHMARKS / "camera_corpus.json"
@@ -71,36 +71,6 @@ TABLE_DOCUMENTS = (
     "scan_udhr_ru",
 )
 OCR_GATE_NAMES = ("dirty", "camera", "handwriting")
-
-
-def tokens(text: str) -> list[str]:
-    return TOKEN_RE.findall(text.casefold())
-
-
-def text_metrics(expected: str, actual: str) -> dict:
-    """Bag-of-words F1 and token-sequence order ratio (as in run_benchmark.py)."""
-    exp = tokens(expected)
-    act = tokens(actual)
-    if not exp:
-        return {"text_f1": 0.0, "order": 0.0, "expected_words": 0, "actual_words": len(act)}
-    exp_counter, act_counter = Counter(exp), Counter(act)
-    overlap = sum((exp_counter & act_counter).values())
-    precision = overlap / len(act) if act else 0.0
-    recall = overlap / len(exp)
-    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-    order = difflib.SequenceMatcher(None, exp, act, autojunk=False).ratio() if act else 0.0
-    return {
-        "text_f1": round(f1, 4),
-        "order": round(order, 4),
-        "precision": round(precision, 4),
-        "recall": round(recall, 4),
-        "expected_words": len(exp),
-        "actual_words": len(act),
-    }
-
-
-def document_text(document) -> str:
-    return "\n".join(page.text for page in document.pages)
 
 
 def load_manifest(path: Path | str) -> list[dict]:
@@ -360,19 +330,6 @@ def run_handwriting_gate(
     return ocr_gate(documents, min_f1=min_f1, min_order=min_order)
 
 
-def slice_pdf(source: Path, pages: int, target: Path) -> Path:
-    """Write the first `pages` pages of `source` to `target` with pypdf."""
-    from pypdf import PdfReader, PdfWriter
-
-    reader = PdfReader(str(source))
-    writer = PdfWriter()
-    for page in reader.pages[:pages]:
-        writer.add_page(page)
-    with target.open("wb") as handle:
-        writer.write(handle)
-    return target
-
-
 def run_table_gate(
     corpus: Path,
     bin_path: str | os.PathLike[str] | None,
@@ -422,8 +379,11 @@ def _display_path(path: Path | str) -> str:
 
 def _write_text(path: Path | str, text: str) -> None:
     target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise SystemExit(f"error: cannot write {target}: {exc}") from exc
 
 
 def _write_json(path: Path | str, payload: dict) -> None:

@@ -123,6 +123,30 @@ def test_broken_and_encrypted_pdf_return_422(tmp_path, encrypted_pdf):
             assert fragment in r.json()["detail"]
 
 
+def test_convert_unidoc_exit2_input_error_returns_422(monkeypatch, sample_pdf):
+    import subprocess
+
+    from pdftoall import engines
+
+    monkeypatch.setattr(engines, "_unidoc_bin", lambda: "unidoc-engine.exe")
+    data = open(sample_pdf, "rb").read()
+    for stderr, fragment in (
+        (b"error: cannot read PDF: corrupt xref\n", "cannot read PDF: corrupt xref"),
+        (b"error: PDF is password-protected; remove the password and try again\n", "password-protected"),
+    ):
+        def run(cmd, _stderr=stderr, **kwargs):
+            return subprocess.CompletedProcess(cmd, 2, stdout=b"", stderr=_stderr)
+
+        monkeypatch.setattr(engines.subprocess, "run", run)
+        r = client.post(
+            "/convert",
+            files={"file": ("bad.pdf", io.BytesIO(data), "application/pdf")},
+            data={"formats": "docx", "engine": "unidoc"},
+        )
+        assert r.status_code == 422, r.text
+        assert fragment in r.json()["detail"]
+
+
 def test_convert_cleans_temp_dirs_on_success_and_failure(sample_pdf, tmp_path):
     before = _temp_dirs()
     data = open(sample_pdf, "rb").read()

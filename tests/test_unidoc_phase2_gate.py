@@ -429,3 +429,21 @@ def test_main_exits_one_and_reports_gate_failures(tmp_path, monkeypatch, capsys)
     markdown = markdown_path.read_text(encoding="utf-8")
     assert "FAIL" in markdown
     assert "boom gettysburg_bliss" in markdown
+
+
+def test_write_text_reports_unwritable_path_cleanly(tmp_path):
+    gate = _load_benchmark_module("unidoc_phase2_gate")
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a directory", encoding="utf-8")
+    with pytest.raises(SystemExit, match="cannot write"):
+        gate._write_text(blocker / "report.md", "text")
+
+
+def test_unidoc_gate_arctic_help_explains_explicit_missing_fails(capsys):
+    gate = _load_benchmark_module("unidoc_gate")
+    with pytest.raises(SystemExit) as exc:
+        gate.main(["--help"])
+    assert exc.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "--arctic" in help_text
+    assert "explicit" in help_text and "fails the gate" in help_text

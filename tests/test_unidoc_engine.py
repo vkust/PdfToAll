@@ -174,6 +174,139 @@ def test_adapter_surfaces_exit_error_and_timeout(monkeypatch, sample_pdf):
         parse(sample_pdf, engine="unidoc")
 
 
+def test_adapter_enforces_contract_invariants(monkeypatch, sample_pdf):
+    # `ocr_line` must never be true in the JSON contract.
+    payload = _payload()
+    payload["pages"][0]["blocks"][0]["ocr_line"] = True
+    with pytest.raises(EngineError, match="ocr_line"):
+        engines._document_from_unidoc_payload(payload)
+    payload = _payload()
+    payload["pages"][0]["blocks"][0]["ocr_line"] = 1
+    with pytest.raises(EngineError, match="ocr_line"):
+        engines._document_from_unidoc_payload(payload)
+    # `kind` is required on every block.
+    payload = _payload()
+    del payload["pages"][0]["blocks"][0]["kind"]
+    with pytest.raises(EngineError, match="missing kind"):
+        engines._document_from_unidoc_payload(payload)
+    # Default stays false for the fake payload.
+    doc = engines._document_from_unidoc_payload(_payload())
+    assert all(not block.ocr_line for page in doc.pages for block in page.blocks)
+
+
+def test_adapter_rejects_non_finite_numbers(monkeypatch, sample_pdf):
+    monkeypatch.setattr(engines, "_unidoc_bin", lambda: "unidoc-engine.exe")
+    for token in ("NaN", "Infinity", "-Infinity"):
+        raw = (
+            '{"schema":"pdftoall-document/1","pages":[{"number":1,"width":595.28,"height":841.89,'
+            f'"blocks":[{{"kind":"paragraph","text":"x","bbox":[0,0,{token},1]}}]}}]}}'
+        ).encode()
+        run, _ = _fake_run(stdout=raw)
+        monkeypatch.setattr(engines.subprocess, "run", run)
+        with pytest.raises(EngineError, match="invalid JSON"):
+            parse(sample_pdf, engine="unidoc")
+    payload = _payload()
+    payload["pages"][0]["blocks"][0]["bbox"] = [0, 0, float("nan"), 1]
+    with pytest.raises(EngineError, match="bbox"):
+        engines._document_from_unidoc_payload(payload)
+    payload = _payload()
+    payload["pages"][0]["blocks"][0]["font_size"] = float("inf")
+    with pytest.raises(EngineError, match="non-finite"):
+        engines._document_from_unidoc_payload(payload)
+    payload = _payload()
+    payload["pages"][0]["blocks"][1]["table"]["col_edges"] = [10, float("inf"), 300]
+    with pytest.raises(EngineError, match="non-finite"):
+        engines._document_from_unidoc_payload(payload)
+
+
+def test_adapter_timeout_is_configurable_via_env(monkeypatch, sample_pdf):
+    monkeypatch.setattr(engines, "_unidoc_bin", lambda: "unidoc-engine.exe")
+    seen = []
+
+    def run(cmd, **kwargs):
+        seen.append(kwargs.get("timeout"))
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(_payload()).encode(), stderr=b"")
+
+    monkeypatch.setattr(engines.subprocess, "run", run)
+    monkeypatch.setenv("UNIDOC_TIMEOUT", "12.5")
+    parse(sample_pdf, engine="unidoc")
+    assert seen[-1] == 12.5
+    for value in ("", "abc", "0", "-3", "nan", "inf"):
+        monkeypatch.setenv("UNIDOC_TIMEOUT", value)
+        parse(sample_pdf, engine="unidoc")
+        assert seen[-1] == 600, value
+    monkeypatch.delenv("UNIDOC_TIMEOUT", raising=False)
+    parse(sample_pdf, engine="unidoc")
+    assert seen[-1] == 600
+
+    monkeypatch.setenv("UNIDOC_TIMEOUT", "7")
+
+    def timeout(cmd, **kwargs):
+        assert kwargs.get("timeout") == 7
+        raise subprocess.TimeoutExpired("unidoc-engine", kwargs.get("timeout"))
+
+    monkeypatch.setattr(engines.subprocess, "run", timeout)
+    with pytest.raises(EngineError, match="timed out after 7s"):
+        parse(sample_pdf, engine="unidoc")
+
+
+def test_adapter_exit2_maps_to_pdf_input_error(monkeypatch, sample_pdf, out_dir, tmp_path, capsys):
+    from pdftoall.cli import main
+    from pdftoall.convert import PDFInputError
+
+    monkeypatch.setattr(engines, "_unidoc_bin", lambda: "unidoc-engine.exe")
+    for stderr, fragment in [
+        (b"error: cannot read PDF: bad xref\n", "cannot read PDF: bad xref"),
+        (b"error: PDF is password-protected; remove the password and try again\n", "password-protected"),
+        (b"cannot read image: broken PNG\n", "cannot read image: broken PNG"),
+    ]:
+        run, _ = _fake_run(returncode=2, stderr=stderr)
+        monkeypatch.setattr(engines.subprocess, "run", run)
+        with pytest.raises(PDFInputError, match=fragment):
+            parse(sample_pdf, engine="unidoc")
+
+    # An image rejected by the engine is also an input error (not a 501).
+    png = tmp_path / "tiny.png"
+    import base64
+
+    png.write_bytes(base64.b64decode(TINY_PNG_B64))
+    run, _ = _fake_run(returncode=2, stderr=b"error: cannot read image: broken PNG\n")
+    monkeypatch.setattr(engines.subprocess, "run", run)
+    with pytest.raises(PDFInputError, match="cannot read image: broken PNG"):
+        parse(str(png), engine="unidoc")
+
+    # Empty stderr still yields a readable input error and CLI exit code 2.
+    run, _ = _fake_run(returncode=2, stderr=b"")
+    monkeypatch.setattr(engines.subprocess, "run", run)
+    with pytest.raises(PDFInputError, match="exit 2"):
+        parse(sample_pdf, engine="unidoc")
+    run, _ = _fake_run(returncode=2, stderr=b"error: cannot read PDF: bad xref\n")
+    monkeypatch.setattr(engines.subprocess, "run", run)
+    assert main(["convert", sample_pdf, "-o", out_dir, "-f", "docx", "-e", "unidoc"]) == 2
+    err = capsys.readouterr().err
+    assert "cannot read PDF: bad xref" in err and "Traceback" not in err
+
+
+def test_ui_humanizes_unidoc_errors():
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "desktop/web/app.js").read_text(encoding="utf-8")
+    for needle in (
+        "unidoc engine binary not found",
+        "UniDoc не установлен",
+        "timed out",
+        "UNIDOC_TIMEOUT",
+        "fetch_models",
+        "OCR-модели UniDoc",
+        "PDF is password-protected",
+        "защищён паролем",
+        "cannot read PDF",
+        "cannot read image",
+        "unsupported input",
+        "повреждён",
+    ):
+        assert needle in js, needle
+
+
 def test_available_engines_reports_unidoc(monkeypatch):
     monkeypatch.setattr(engines, "_unidoc_bin", lambda: None)
     assert available_engines()["unidoc"] is False

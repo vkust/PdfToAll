@@ -17,6 +17,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -715,7 +716,50 @@ def _parse_marker(path: str) -> Document:
 
 # ---------------------------------------------------------------- unidoc
 UNIDOC_SCHEMA = "pdftoall-document/1"
+UNIDOC_TIMEOUT_DEFAULT = 600.0
 _BLOCK_KINDS = {"heading", "paragraph", "bullet", "table", "caption", "image", "footer"}
+
+
+def _unidoc_timeout() -> float:
+    """Subprocess timeout in seconds from `UNIDOC_TIMEOUT` (default 600).
+
+    A malformed/non-positive value falls back to the default instead of
+    breaking conversion on a typo in the environment.
+    """
+    raw = os.environ.get("UNIDOC_TIMEOUT", "").strip()
+    if not raw:
+        return UNIDOC_TIMEOUT_DEFAULT
+    try:
+        value = float(raw)
+    except ValueError:
+        return UNIDOC_TIMEOUT_DEFAULT
+    if not math.isfinite(value) or value <= 0:
+        return UNIDOC_TIMEOUT_DEFAULT
+    return value
+
+
+def _unidoc_float(value, default: float = 0.0, what: str = "number") -> float:
+    if value is None or value == "":
+        return default
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise EngineError(f"invalid unidoc {what}: {value!r}") from exc
+    if not math.isfinite(number):
+        raise EngineError(f"invalid unidoc {what}: non-finite value")
+    return number
+
+
+def _unidoc_json_constant(token: str):
+    raise ValueError(f"non-finite JSON number: {token}")
+
+
+def _unidoc_error_text(raw_err) -> str:
+    stderr = raw_err.decode("utf-8", "replace") if isinstance(raw_err, (bytes, bytearray)) else str(raw_err or "")
+    text = stderr.strip()
+    if text.startswith("error:"):
+        text = text[len("error:"):].strip()
+    return text
 
 
 def _unidoc_bin() -> str | None:
@@ -752,9 +796,12 @@ def _unidoc_bbox(value, default: tuple[float, float, float, float] = (0.0, 0.0, 
     if not isinstance(value, (list, tuple)) or len(value) != 4:
         raise EngineError(f"invalid unidoc bbox: {value!r}")
     try:
-        return (float(value[0]), float(value[1]), float(value[2]), float(value[3]))
+        coords = tuple(float(item) for item in value)
     except (TypeError, ValueError) as exc:
         raise EngineError(f"invalid unidoc bbox: {value!r}") from exc
+    if not all(math.isfinite(coord) for coord in coords):
+        raise EngineError("invalid unidoc bbox: non-finite value")
+    return coords
 
 
 def _unidoc_optional_bbox(value):
@@ -769,7 +816,7 @@ def _unidoc_run(raw: dict) -> TextRun:
     return TextRun(
         text=sanitize_text(str(raw.get("text", "") or "")),
         font_name=sanitize_text(str(raw.get("font_name", "") or "")),
-        font_size=float(raw.get("font_size", 0.0) or 0.0),
+        font_size=_unidoc_float(raw.get("font_size"), what="font_size"),
         bold=bool(raw.get("bold", False)),
         italic=bool(raw.get("italic", False)),
         underline=bool(raw.get("underline", False)),
@@ -783,7 +830,7 @@ def _unidoc_line(raw: dict) -> TextLine:
     return TextLine(
         text=sanitize_text(str(raw.get("text", "") or "")),
         bbox=_unidoc_bbox(raw.get("bbox")),
-        font_size=float(raw.get("font_size", 0.0) or 0.0),
+        font_size=_unidoc_float(raw.get("font_size"), what="font_size"),
         font_name=sanitize_text(str(raw.get("font_name", "") or "")),
         bold=bool(raw.get("bold", False)),
         italic=bool(raw.get("italic", False)),
@@ -821,15 +868,15 @@ def _unidoc_cell(raw: dict) -> TableCell:
         fill=sanitize_text(str(raw.get("fill", "") or "")),
         color=sanitize_text(str(raw.get("color", "") or "")),
         font_name=sanitize_text(str(raw.get("font_name", "") or "")),
-        font_size=float(raw.get("font_size", 0.0) or 0.0),
+        font_size=_unidoc_float(raw.get("font_size"), what="font_size"),
         bold=bool(raw.get("bold", False)),
         italic=bool(raw.get("italic", False)),
         align=sanitize_text(str(raw.get("align", "") or "")),
-        pad_left=float(raw.get("pad_left", 0.0) or 0.0),
-        pad_right=float(raw.get("pad_right", 0.0) or 0.0),
-        pad_top=float(raw.get("pad_top", 0.0) or 0.0),
-        pad_bottom=float(raw.get("pad_bottom", 0.0) or 0.0),
-        rotation=float(raw.get("rotation", 0.0) or 0.0),
+        pad_left=_unidoc_float(raw.get("pad_left"), what="pad_left"),
+        pad_right=_unidoc_float(raw.get("pad_right"), what="pad_right"),
+        pad_top=_unidoc_float(raw.get("pad_top"), what="pad_top"),
+        pad_bottom=_unidoc_float(raw.get("pad_bottom"), what="pad_bottom"),
+        rotation=_unidoc_float(raw.get("rotation"), what="rotation"),
         runs=[_unidoc_run(run) for run in (raw.get("runs") or [])],
     )
 
@@ -844,20 +891,27 @@ def _unidoc_table(raw: dict) -> Table:
     return Table(
         rows=[[sanitize_text(str(cell)) for cell in row] for row in (raw.get("rows") or [])],
         bbox=_unidoc_optional_bbox(raw.get("bbox")),
-        col_edges=[float(edge) for edge in (raw.get("col_edges") or [])],
-        row_edges=[float(edge) for edge in (raw.get("row_edges") or [])],
+        col_edges=[_unidoc_float(edge, what="col_edges") for edge in (raw.get("col_edges") or [])],
+        row_edges=[_unidoc_float(edge, what="row_edges") for edge in (raw.get("row_edges") or [])],
         cells=cells,
         border_color=sanitize_text(str(raw.get("border_color", "") or "")),
-        border_width=float(raw.get("border_width", 0.0) or 0.0),
+        border_width=_unidoc_float(raw.get("border_width"), what="border_width"),
     )
 
 
 def _unidoc_block(raw: dict) -> Block:
     if not isinstance(raw, dict):
         raise EngineError("invalid unidoc block")
-    kind = raw.get("kind", "paragraph")
-    if kind not in _BLOCK_KINDS:
+    if "kind" not in raw:
+        raise EngineError("invalid unidoc block: missing kind")
+    kind = raw.get("kind")
+    if not isinstance(kind, str) or kind not in _BLOCK_KINDS:
         raise EngineError(f"unsupported unidoc block kind '{kind}'")
+    raw_ocr_line = raw.get("ocr_line", False)
+    if raw_ocr_line is True:
+        raise EngineError("invalid unidoc contract: block.ocr_line must never be true")
+    if raw_ocr_line is not False and raw_ocr_line is not None:
+        raise EngineError(f"invalid unidoc ocr_line: {raw_ocr_line!r}")
     raw_table = raw.get("table")
     raw_image = raw.get("image")
     return Block(
@@ -865,7 +919,7 @@ def _unidoc_block(raw: dict) -> Block:
         text=sanitize_text(str(raw.get("text", "") or "")),
         bbox=_unidoc_bbox(raw.get("bbox")),
         level=int(raw.get("level", 0) or 0),
-        font_size=float(raw.get("font_size", 0.0) or 0.0),
+        font_size=_unidoc_float(raw.get("font_size"), what="font_size"),
         bold=bool(raw.get("bold", False)),
         table=_unidoc_table(raw_table) if isinstance(raw_table, dict) else None,
         marker=sanitize_text(str(raw.get("marker", "") or "")),
@@ -880,13 +934,13 @@ def _unidoc_block(raw: dict) -> Block:
         marker_bbox=_unidoc_optional_bbox(raw.get("marker_bbox")),
         marker_body_bbox=_unidoc_optional_bbox(raw.get("marker_body_bbox")),
         marker_font=sanitize_text(str(raw.get("marker_font", "") or "")),
-        marker_size=float(raw.get("marker_size", 0.0) or 0.0),
-        rotation=float(raw.get("rotation", 0.0) or 0.0),
-        ocr_line=bool(raw.get("ocr_line", False)),
-        space_before=float(raw.get("space_before", 0.0) or 0.0),
-        space_after=float(raw.get("space_after", 0.0) or 0.0),
-        first_line_indent=float(raw.get("first_line_indent", 0.0) or 0.0),
-        tab_stop=float(raw.get("tab_stop", 0.0) or 0.0),
+        marker_size=_unidoc_float(raw.get("marker_size"), what="marker_size"),
+        rotation=_unidoc_float(raw.get("rotation"), what="rotation"),
+        ocr_line=False,
+        space_before=_unidoc_float(raw.get("space_before"), what="space_before"),
+        space_after=_unidoc_float(raw.get("space_after"), what="space_after"),
+        first_line_indent=_unidoc_float(raw.get("first_line_indent"), what="first_line_indent"),
+        tab_stop=_unidoc_float(raw.get("tab_stop"), what="tab_stop"),
     )
 
 
@@ -896,8 +950,8 @@ def _unidoc_page(raw: dict, fallback_number: int) -> Page:
     raw_background = raw.get("background")
     return Page(
         number=int(raw.get("number") or fallback_number),
-        width=float(raw.get("width", 0.0) or 0.0),
-        height=float(raw.get("height", 0.0) or 0.0),
+        width=_unidoc_float(raw.get("width"), what="page width"),
+        height=_unidoc_float(raw.get("height"), what="page height"),
         blocks=[_unidoc_block(block) for block in (raw.get("blocks") or [])],
         furniture=[_unidoc_block(block) for block in (raw.get("furniture") or [])],
         background=_unidoc_image(raw_background) if isinstance(raw_background, dict) else None,
@@ -931,34 +985,37 @@ def _parse_unidoc(path: str) -> Document:
         raise EngineError(
             "unidoc engine binary not found: set UNIDOC_ENGINE_BIN or add unidoc-engine to PATH"
         )
+    timeout = _unidoc_timeout()
     cmd = [binary, "parse", path, "--json"]
     try:
         proc = subprocess.run(
             cmd,
             capture_output=True,
-            timeout=600,
+            timeout=timeout,
             check=False,
             env=os.environ.copy(),
         )
     except subprocess.TimeoutExpired as exc:
-        raise EngineError("unidoc engine timed out after 600s") from exc
+        raise EngineError(f"unidoc engine timed out after {timeout:g}s") from exc
     except OSError as exc:
         raise EngineError(f"unidoc engine failed to start: {exc}") from exc
     if proc.returncode != 0:
-        raw_err = proc.stderr or b""
-        stderr = raw_err.decode("utf-8", "replace") if isinstance(raw_err, bytes) else str(raw_err)
-        raise EngineError(f"unidoc failed (exit {proc.returncode}): {stderr.strip()[-800:]}")
+        stderr = _unidoc_error_text(proc.stderr)
+        if proc.returncode == 2:
+            # Exit code 2 is the CLI contract for a bad input file (corrupt or
+            # encrypted PDF, unsupported/broken image): report it like native's
+            # PDFInputError so the API returns 422 and the UI can localize it.
+            from .convert import PDFInputError
+
+            detail = stderr[-800:] if stderr else "unidoc rejected the input file (exit 2)"
+            raise PDFInputError(detail)
+        raise EngineError(f"unidoc failed (exit {proc.returncode}): {stderr[-800:]}")
     raw_out = proc.stdout or b""
     stdout = raw_out.decode("utf-8", "replace") if isinstance(raw_out, bytes) else str(raw_out)
     try:
-        payload = json.loads(stdout)
+        payload = json.loads(stdout, parse_constant=_unidoc_json_constant)
     except (json.JSONDecodeError, ValueError) as exc:
         raise EngineError(f"unidoc returned invalid JSON: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise EngineError("unsupported unidoc schema: payload is not an object")
-    schema = payload.get("schema")
-    if schema != UNIDOC_SCHEMA:
-        raise EngineError(f"unsupported unidoc schema '{schema}'")
     try:
         return _document_from_unidoc_payload(payload)
     except EngineError:

@@ -147,7 +147,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--arctic",
         default=None,
-        help="optional arctic PDF for the 76-page gate (skipped when missing)",
+        help=(
+            "optional arctic PDF for the 76-page gate; a missing default path is "
+            "skipped, but an explicit --arctic path that does not exist fails the gate"
+        ),
     )
     parser.add_argument("--arxiv-pages", type=int, default=4, help="pages sliced from the arXiv two-column PDFs")
     args = parser.parse_args(argv)
