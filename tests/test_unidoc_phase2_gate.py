@@ -278,6 +278,7 @@ def test_main_runs_all_gates_and_writes_reports(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(gate, "slice_pdf", fake_slice)
     monkeypatch.delenv("UNIDOC_ENGINE_BIN", raising=False)
+    monkeypatch.delenv("UNIDOC_MODELS_DIR", raising=False)
     bin_path = tmp_path / "unidoc-engine.exe"
     bin_path.write_bytes(b"MZ")
     out_dir = tmp_path / "out"
@@ -328,7 +329,7 @@ def test_main_runs_all_gates_and_writes_reports(tmp_path, monkeypatch, capsys):
     assert summary["failed"] == []
     assert summary["failures"] == []
     assert summary["binary"] == bin_path.name
-    assert summary["models_dir"] in (None, "models")
+    assert summary["models_dir"] is None
     assert summary["thresholds"] == {
         "min_dirty_f1": 0.81,
         "min_dirty_order": 0.82,
@@ -416,10 +417,12 @@ def test_markdown_repro_uses_actual_args_or_placeholders_and_paths_are_sanitized
     assert "--markdown <report.md>" in default_md
     assert "unidoc_phase2_baseline" not in default_md
 
+    json_arg = os.path.join("benchmarks", "unidoc_phase2_results.json")
+    markdown_arg = os.path.join("docs", "unidoc_phase2_gate.md")
     custom_md = gate.to_markdown(
         summary,
-        json_path="benchmarks\\unidoc_phase2_results.json",
-        markdown_path="docs\\unidoc_phase2_gate.md",
+        json_path=json_arg,
+        markdown_path=markdown_arg,
     )
     assert "--json benchmarks/unidoc_phase2_results.json" in custom_md
     assert "--markdown docs/unidoc_phase2_gate.md" in custom_md

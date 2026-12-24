@@ -475,9 +475,11 @@ def test_install_streams_https_download_and_verifies_sha(monkeypatch, tmp_path):
     zip_path = _write_zip(tmp_path / "pack.zip")
     payload = zip_path.read_bytes()
     install_dir = tmp_path / "installed" / "unidoc"
+    monkeypatch.setattr(pack, "_is_windows", lambda: True)
     monkeypatch.setenv("PDFTOALL_UNIDOC_PACK_URL", "https://example.invalid/unidoc.zip")
     monkeypatch.setenv("PDFTOALL_UNIDOC_PACK_SHA256", hashlib.sha256(payload).hexdigest())
     monkeypatch.setenv("PDFTOALL_UNIDOC_DIR", str(install_dir))
+    monkeypatch.delenv("UNIDOC_ENGINE_BIN", raising=False)
     seen = {}
 
     def fake_urlopen(request, timeout=None):
