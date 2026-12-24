@@ -4,6 +4,14 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 24.12.2026 (ветка `release-0.1.32`, UniDoc v0.2.0): `auto` теперь
+использует установленный `unidoc` (Этапы A+B1+C мемо `docs/superpowers/specs/2026-12-24-unidoc-auto-decision.md`):
+`detect()` получил `dominant_merged_table`; простой цифровой PDF → `unidoc`/`native`, формы → всегда `native`,
+multi-column `docling`→`marker`→`unidoc`→`native`, скан/изображение `marker`→`unidoc`→`docling`→ошибка
+(изображение для `unidoc` — исходный путь без временного PDF). `auto` ничего не скачивает; engine pack,
+`UNIDOC_PACK_SHA256` и версия не менялись. Тесты: **240 passed, 1 skipped** с `UNIDOC_ENGINE_BIN`
+(238 passed, 3 skipped без него), `ruff`/`node --check` чистые. Подробности — в разделе UniDoc ниже.
+
 Обновлено 23.12.2026 (v0.1.31): добавлен формат **Markdown (`.md`)**. Новый `render/markdown.py`:
 `_prepare_flow_blocks` для OCR-группировки; `_block_line_groups`/`_block_runs` (склейка строк абзаца,
 снятие маркеров списков с runs, inline-стили `**bold**`/`*italic*`/`***both***`/`<u>`/`<span
@@ -239,8 +247,14 @@ Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-side
 
 Отдельный MIT-движок `vkust/unidoc-engine` (`..\unidoc-engine`): цифровые PDF, сканы и изображения →
 JSON `pdftoall-document/1`; PdfToAll вызывает `unidoc-engine parse <файл> --json` и переводит JSON в
-`Document` (рендеры DOCX/XLSX/PPTX/MD общие). Включается **только явно** (`-e unidoc`, `engine=unidoc`,
-пункт UI `UniDoc`); `auto` и engine pack не изменялись — `auto` выбирает `native`/`docling`/`marker`.
+`Document` (рендеры DOCX/XLSX/PPTX/MD общие). Включается явно (`-e unidoc`, `engine=unidoc`, пункт UI
+`UniDoc`) и с 2026-12-24 участвует в `auto`, если `available_engines()["unidoc"]` (пакет/бинарник
+установлен); engine pack не менялся, `auto` сам ничего не скачивает и не делает retry при ошибке парса.
+Маршрутизация `auto` (Этапы A+B1+C): простой цифровой PDF → `unidoc` (без него `native`); форма с
+доминирующей merged-таблицей (`detect()["dominant_merged_table"]`) → всегда `native`; multi-column →
+`docling`→`marker`→`unidoc`→`native`; скан/изображение → `marker`→`unidoc`→`docling`→`EngineError`
+(изображение для `unidoc` разбирается по исходному пути, без временного PDF). Без пакета/бинарника
+поведение `auto` прежнее.
 **Phase 2 (v0.2.0, 24.12.2026)** завершена: адаптивная OCR-предобработка (наклон/тени/шум/апскейл,
 обратимая карта координат), тайлинг детектора, compact fallback `rec_en` (`role: fallback`, height 68),
 таблицы/формы (секции бланков, частичные/открытые границы, безлинейные таблицы, OCR-таблицы с тёмной
@@ -261,9 +275,9 @@ JSON `pdftoall-document/1`; PdfToAll вызывает `unidoc-engine parse <фа
 установка из UI/API по умолчанию отказывает до заполнения SHA из `.zip.sha256` релиза; локально/в
 разработке — `PDFTOALL_UNIDOC_PACK_URL=file://…zip` + `PDFTOALL_UNIDOC_PACK_SHA256`. Без двойного env —
 ручная распаковка в `%LOCALAPPDATA%\PdfToAll\unidoc` + `VERSION=0.2.0`. Тесты: `unidoc-engine`
-**256 passed** (`cargo test --workspace --locked`), PdfToAll **221 passed, 1 skipped** с
-`UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`/`ORT_DYLIB_PATH` (219 passed, 3 skipped без бинарника),
-`ruff`/`node --check` чистые. **Порядок релиза Phase 2** (не выполнялся; `main.rs`
+**256 passed** (`cargo test --workspace --locked`), PdfToAll **240 passed, 1 skipped** с
+`UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`/`ORT_DYLIB_PATH` (238 passed, 3 skipped без бинарника),
+`ruff`/`node --check` чистые (обновление `auto` 24.12.2026, ветка `release-0.1.32`). **Порядок релиза Phase 2** (не выполнялся; `main.rs`
 `ENGINE_PACK_VERSION=1.0.8` не менялся): поднять версию PdfToAll и смержить `unidoc-phase2` в
 `main` → в `desktop/src-tauri/src/main.rs` поднять `ENGINE_PACK_VERSION`/`ENGINE_PACK_URL` (1.0.8 →
 следующая) → после релиза приложения запустить `engine-pack.yml` из merged `main` (собрать pack с
@@ -274,8 +288,9 @@ JSON `pdftoall-document/1`; PdfToAll вызывает `unidoc-engine parse <фа
 Uninstaller NSIS (`installer-hooks.nsh`, `NSIS_HOOK_PREUNINSTALL`) удаляет и `engines`, и `unidoc`.
 Отчёты/доки: `docs/unidoc.md`, `docs/unidoc_phase2_gate.md`
 (`benchmarks/unidoc_phase2_results.json`, baseline FAIL — `docs/unidoc_phase2_baseline.md`),
-`docs/unidoc_*_benchmark.md` (перегенерированы), `unidoc-engine/docs/benchmark.md`; рекомендация по
-включению в `auto` (без изменений кода до одобрения) — `docs/superpowers/specs/2026-12-24-unidoc-auto-decision.md`.
+`docs/unidoc_*_benchmark.md` (перегенерированы), `unidoc-engine/docs/benchmark.md`; решение по `auto`
+одобрено и реализовано (Этапы A+B1+C) — `docs/superpowers/specs/2026-12-24-unidoc-auto-decision.md`
+(отчёты бенчмарков не перегенерировались; будущие прогоны с `UNIDOC_ENGINE_BIN` дадут `unidoc` в `auto_choice`).
 
 ## Что это за проект
 
@@ -447,7 +462,8 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   (A4 long side, прозрачность на белом) для OCR/LibreOffice; `image_to_document` — native-документ со
   страницей A4 и `Block(kind="image")`; `is_image_file`/`is_supported_input_name`; ошибки `ImageInputError`
   → `PDFInputError`. `convert.parse`/`detect`/`convert_with_libreoffice`, CLI, API и jobs используют эти
-  helpers; `auto` для изображения предпочитает marker/docling при наличии, иначе native.
+  helpers; `auto` для изображения: marker → unidoc (исходный путь) → docling (временный PDF) → понятная
+  ошибка `EngineError` (с упоминанием engine pack и UniDoc-пакета), без автоскачивания.
 - `convert.py` — фасад + путь через LibreOffice: `SUPPORTED=("docx","pptx","xlsx","md")`, `RENDERERS`
   включает `markdown`; `normalize_format()` принимает `md`/`markdown`/`mdown` → `md`; CLI/API/jobs используют
   его и по умолчанию отдают `docx,pptx,xlsx,md`; `unoconvert --input-filter` (если установлен), иначе прямой
@@ -462,9 +478,11 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   оборачивает картинки в PDF), пакетный режим, `--progress`,
   продолжает пакет при ошибке отдельного файла (exit 2), Ctrl+C → 130; `serve [--host --port]` запускает
   локальный API (`uvicorn.run(app, ...)`) — в Windows/Linux-сборки входят API-зависимости.
-- `detect()` возвращает `scanned`, `columns`, `multi_column`, `recommended_engine`: простой цифровой → native;
-  цифровой с 2+/3+ колонками → docling; скан → marker. `resolve_engine("auto")`: multi-column fallback
-  docling→marker→native, скан fallback marker→docling→`EngineError` (нет OCR). Эвристика колонок —
+- `detect()` возвращает `scanned`, `columns`, `multi_column`, `dominant_merged_table`, `recommended_engine`:
+  простой цифровой → native; цифровой с 2+/3+ колонками → docling; скан → marker. `resolve_engine("auto")`:
+  простой цифровой → `unidoc` при наличии, иначе `native`; доминирующая merged-форма → всегда `native`;
+  multi-column fallback `docling`→`marker`→`unidoc`→`native`; скан fallback `marker`→`unidoc`→`docling`→
+  `EngineError` (нет OCR, с упоминанием UniDoc-пакета). Эвристика колонок —
   `_detect_column_count()` в `convert.py`: проекция слов (вне таблиц, тело страницы 8–92% высоты) на 100
   x-бинов по 1% ширины; колонки — серии бинов выше 25% пика, отбрасываются серии <3 бинов, <5 слов и <30% слов
   самой большой колонки; страница с 2+ колонками голосует, берётся максимум по документу.
@@ -1316,9 +1334,14 @@ API marker, проверенное в версии 2.2.1:
   Тест генерации проверяет, что PDF получается `scanned=True`, 0 символов и 1 картинка.
 - **Пайплайн docling с EasyOCR работает и на цифровых PDF** (~38 с на 3 страницы против ~27 с по умолчанию);
   всё равно включать OCR по умолчанию (`do_ocr=True`) полезно для смешанных документов.
-- **`resolve_engine("auto")`** использует `detect()`: простой цифровой PDF — `native` без загрузки моделей;
-  цифровой с `multi_column=True` (`columns>=2`) — `docling` (fallback `marker`, затем `native`); скан — `marker`
-  (fallback `docling`; если нет ни одного OCR-движка — `EngineError`, а не пустой файл). `columns` считается
+- **`resolve_engine("auto")`** использует `detect()`: простой цифровой PDF — `unidoc` при установленном
+  пакете/бинарнике, иначе `native` без загрузки моделей; доминирующая merged-форма
+  (`dominant_merged_table`) — всегда `native`; цифровой с `multi_column=True` (`columns>=2`) — `docling`
+  (fallback `marker`, затем `unidoc`, затем `native`); скан — `marker` (fallback `unidoc`, затем `docling`;
+  если нет ни одного OCR-движка — `EngineError`, а не пустой файл). `auto` только проверяет
+  `available_engines()` и ничего не скачивает; retry при ошибке парса нет. Изображения `auto`:
+  `marker`→`unidoc`→`docling`→`EngineError` (`unidoc` получает исходный файл, остальные — временный PDF).
+  `columns` считается
   `_detect_column_count()` по вертикальным разрывам occupancy-профиля (100 бинов по 1% ширины; порог 25% пика;
   серии <3 бинов, <5 слов или <30% самой большой колонки отбрасываются; max по страницам). Старая эвристика по
   разрывам в строках (≥4% ширины, ≥60% строк) не видела реальные двухколоночные arXiv-статьи (`1512.03385` и

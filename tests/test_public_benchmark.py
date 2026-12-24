@@ -261,7 +261,10 @@ def test_public_benchmark_applies_per_document_ocr_lang(sample_pdf, tmp_path, mo
     assert data["manifest"] == "manifest.json"
 
 
-def test_public_benchmark_runner_reports_engine_and_auto(sample_pdf, tmp_path):
+def test_public_benchmark_runner_reports_engine_and_auto(sample_pdf, tmp_path, monkeypatch):
+    from pdftoall import engines
+
+    monkeypatch.setattr(engines, "_unidoc_bin", lambda: None)
     runner = _load_benchmark_module("run_public_benchmark")
     corpus = tmp_path / "corpus"
     corpus.mkdir()

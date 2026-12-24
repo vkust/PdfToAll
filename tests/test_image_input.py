@@ -20,6 +20,7 @@ from pdftoall.convert import PDFInputError, convert_with_libreoffice
 from pdftoall.image_input import (
     IMAGE_PAGE_HEIGHT,
     IMAGE_PAGE_WIDTH,
+    image_as_pdf,
     image_to_pdf,
     is_image_file,
 )
@@ -49,6 +50,7 @@ def test_is_image_file_and_detect_native_image(tmp_path):
         "scanned": True,
         "columns": 1,
         "multi_column": False,
+        "dominant_merged_table": False,
         "recommended_engine": "marker",
     }
 
@@ -142,6 +144,15 @@ def test_image_auto_requires_ocr_and_uses_available_engine(tmp_path, monkeypatch
     convert_mod = __import__("pdftoall.convert", fromlist=["x"])
 
     monkeypatch.setattr(
+        convert_mod,
+        "available_engines",
+        lambda: {"native": True, "docling": False, "marker": False, "unidoc": False},
+    )
+    with pytest.raises(EngineError, match="no OCR engine is installed") as excinfo:
+        parse(str(png), engine="auto")
+    assert "UniDoc" in str(excinfo.value)
+    # A legacy availability dict without `unidoc` also falls back to the error.
+    monkeypatch.setattr(
         convert_mod, "available_engines", lambda: {"native": True, "docling": False, "marker": False}
     )
     with pytest.raises(EngineError, match="no OCR engine is installed"):
@@ -154,27 +165,83 @@ def test_image_auto_requires_ocr_and_uses_available_engine(tmp_path, monkeypatch
     captured: dict[str, str] = {}
 
     class FakeEngine:
+        def __init__(self, name: str):
+            self.name = name
+
         def parse(self, path: str):
             from pdftoall.model import Document, Page
 
             captured["path"] = path
+            captured["engine"] = self.name
             assert Path(path).suffix == ".pdf" and Path(path).exists()
-            return Document(pages=[Page(number=1, width=595.0, height=842.0)], engine="marker")
+            return Document(pages=[Page(number=1, width=595.0, height=842.0)], engine=self.name)
 
     def fake_get_engine(name: str):
         captured["engine"] = name
-        return FakeEngine()
+        return FakeEngine(name)
 
-    monkeypatch.setattr(
-        convert_mod, "available_engines", lambda: {"native": True, "docling": True, "marker": True}
-    )
     monkeypatch.setattr(convert_mod, "get_engine", fake_get_engine)
+    # marker stays first even when unidoc and docling are installed.
+    monkeypatch.setattr(
+        convert_mod,
+        "available_engines",
+        lambda: {"native": True, "docling": True, "marker": True, "unidoc": True},
+    )
     ocr_doc = parse(str(png), engine="auto")
     assert captured["engine"] == "marker"
     assert ocr_doc.engine == "marker"
     assert ocr_doc.source == str(png)
     assert ocr_doc.title == ""
     assert not Path(captured["path"]).exists()  # temporary PDF cleaned up
+
+    # Without marker, unidoc gets the original image path (no temporary PDF).
+    monkeypatch.setattr(
+        convert_mod,
+        "available_engines",
+        lambda: {"native": True, "docling": True, "marker": False, "unidoc": True},
+    )
+
+    class UnidocFakeEngine:
+        def parse(self, path: str):
+            from pdftoall.model import Document, Page
+
+            captured["path"] = path
+            assert path == str(png)
+            return Document(
+                pages=[Page(number=1, width=595.0, height=842.0)],
+                engine="unidoc",
+                source=str(png),
+                title="",
+            )
+
+    def fake_unidoc_engine(name: str):
+        captured["engine"] = name
+        assert name == "unidoc"
+        return UnidocFakeEngine()
+
+    def must_not_wrap(*args, **kwargs):
+        raise AssertionError("auto→unidoc must not wrap the image into a temporary PDF")
+
+    monkeypatch.setattr(convert_mod, "get_engine", fake_unidoc_engine)
+    monkeypatch.setattr(convert_mod, "image_as_pdf", must_not_wrap)
+    unidoc_doc = parse(str(png), engine="auto")
+    assert captured["engine"] == "unidoc"
+    assert unidoc_doc.engine == "unidoc"
+    assert captured["path"] == str(png)
+
+    # Without marker/unidoc, docling still gets the temporary PDF fallback.
+    monkeypatch.setattr(
+        convert_mod,
+        "available_engines",
+        lambda: {"native": True, "docling": True, "marker": False, "unidoc": False},
+    )
+    monkeypatch.setattr(convert_mod, "image_as_pdf", image_as_pdf)
+    monkeypatch.setattr(convert_mod, "get_engine", fake_get_engine)
+    docling_doc = parse(str(png), engine="auto")
+    assert captured["engine"] == "docling"
+    assert docling_doc.engine == "docling"
+    assert docling_doc.source == str(png)
+    assert not Path(captured["path"]).exists()
 
 
 def test_image_to_pdf_wraps_png_into_readable_pdf(tmp_path):

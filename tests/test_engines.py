@@ -198,30 +198,109 @@ def test_marker_builder_missing_page_bbox_falls_back_to_actual_size():
     assert doc.pages[0].blocks[0].bbox == (10.0, 20.0, 100.0, 30.0)
 
 
+def _mock_detect(monkeypatch, **fields):
+    convert_mod = importlib.import_module("pdftoall.convert")
+    info = {
+        "scanned": False,
+        "multi_column": False,
+        "dominant_merged_table": False,
+        "recommended_engine": "native",
+    }
+    info.update(fields)
+    monkeypatch.setattr(convert_mod, "detect", lambda src: dict(info))
+
+
+def _mock_available(monkeypatch, **flags):
+    # `unidoc` defaults to absent/False so old dict mocks keep working too.
+    available = {"native": True, "docling": False, "marker": False, "unidoc": False}
+    available.update(flags)
+    monkeypatch.setattr(engines, "available_engines", lambda: dict(available))
+
+
 def test_resolve_engine_auto_routes_via_detect(monkeypatch):
+    _mock_detect(monkeypatch)
+    _mock_available(monkeypatch)
+    assert resolve_engine("auto", "text.pdf") == "native"
+
+    # Mocks omitting `unidoc` must behave as "not installed".
+    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": True, "marker": True})
+    assert resolve_engine("auto", "text.pdf") == "native"
+
+    _mock_available(monkeypatch, unidoc=True)
+    assert resolve_engine("auto", "text.pdf") == "unidoc"
+
+    # Legacy detect() dicts without the new field are treated as non-forms.
     convert_mod = importlib.import_module("pdftoall.convert")
     monkeypatch.setattr(
         convert_mod, "detect", lambda src: {"scanned": False, "multi_column": False, "recommended_engine": "native"}
     )
-    assert resolve_engine("auto", "text.pdf") == "native"
+    assert resolve_engine("auto", "text.pdf") == "unidoc"
 
-    monkeypatch.setattr(
-        convert_mod, "detect", lambda src: {"scanned": True, "multi_column": False, "recommended_engine": "marker"}
-    )
-    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": True, "marker": True})
-    assert resolve_engine("auto", "scan.pdf") == "marker"
 
-    monkeypatch.setattr(
-        convert_mod, "detect", lambda src: {"scanned": True, "multi_column": False, "recommended_engine": "docling"}
-    )
-    assert resolve_engine("auto", "scan.pdf") == "docling"
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        ({"unidoc": True, "docling": True, "marker": True}, "native"),
+        ({"unidoc": True}, "native"),
+        ({"unidoc": False, "docling": True, "marker": True}, "native"),
+    ],
+)
+def test_resolve_engine_auto_keeps_forms_native(monkeypatch, flags, expected):
+    _mock_detect(monkeypatch, dominant_merged_table=True, recommended_engine="native")
+    _mock_available(monkeypatch, **flags)
+    assert resolve_engine("auto", "form.pdf") == expected
 
-    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": False, "marker": True})
-    assert resolve_engine("auto", "scan.pdf") == "marker"
 
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        ({"docling": True, "marker": True, "unidoc": True}, "docling"),
+        ({"docling": True, "marker": False, "unidoc": True}, "docling"),
+        ({"docling": False, "marker": True, "unidoc": True}, "marker"),
+        ({"docling": False, "marker": False, "unidoc": True}, "unidoc"),
+        ({"docling": False, "marker": False, "unidoc": False}, "native"),
+        ({"docling": True, "marker": False, "unidoc": False}, "docling"),
+        ({"docling": False, "marker": True, "unidoc": False}, "marker"),
+    ],
+)
+def test_resolve_engine_auto_multicolumn_matrix(monkeypatch, flags, expected):
+    _mock_detect(monkeypatch, multi_column=True, recommended_engine="docling")
+    _mock_available(monkeypatch, **flags)
+    assert resolve_engine("auto", "columns.pdf") == expected
+
+
+def test_resolve_engine_auto_multicolumn_without_unidoc_key(monkeypatch):
+    _mock_detect(monkeypatch, multi_column=True, recommended_engine="docling")
     monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": False, "marker": False})
-    with pytest.raises(EngineError, match="no OCR engine is installed"):
-        resolve_engine("auto", "scan.pdf")
+    assert resolve_engine("auto", "columns.pdf") == "native"
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        ({"marker": True, "unidoc": True, "docling": True}, "marker"),
+        ({"marker": True, "unidoc": False, "docling": True}, "marker"),
+        ({"marker": False, "unidoc": True, "docling": True}, "unidoc"),
+        ({"marker": False, "unidoc": True, "docling": False}, "unidoc"),
+        ({"marker": False, "unidoc": False, "docling": True}, "docling"),
+        ({"marker": False, "unidoc": False, "docling": False}, None),
+    ],
+)
+def test_resolve_engine_auto_scan_matrix(monkeypatch, flags, expected):
+    _mock_detect(monkeypatch, scanned=True, recommended_engine="docling")
+    _mock_available(monkeypatch, **flags)
+    if expected is None:
+        with pytest.raises(EngineError, match="no OCR engine is installed") as excinfo:
+            resolve_engine("auto", "scan.pdf")
+        assert "UniDoc" in str(excinfo.value)
+    else:
+        assert resolve_engine("auto", "scan.pdf") == expected
+
+
+def test_resolve_engine_auto_scan_without_unidoc_key(monkeypatch):
+    _mock_detect(monkeypatch, scanned=True, recommended_engine="marker")
+    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": True, "marker": False})
+    assert resolve_engine("auto", "scan.pdf") == "docling"
 
 
 def test_detect_multicolumn_and_auto_routes(two_column_pdf, sample_pdf, monkeypatch):
@@ -230,17 +309,21 @@ def test_detect_multicolumn_and_auto_routes(two_column_pdf, sample_pdf, monkeypa
     info = detect(two_column_pdf)
     assert info["columns"] == 2
     assert info["multi_column"] is True
+    assert info["dominant_merged_table"] is False
     assert info["scanned"] is False
     assert info["recommended_engine"] == "docling"
     sample_info = detect(sample_pdf)
     assert sample_info["columns"] == 1
     assert sample_info["multi_column"] is False
+    assert sample_info["dominant_merged_table"] is False
 
-    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": True, "marker": True})
+    _mock_available(monkeypatch, docling=True, marker=True, unidoc=True)
     assert resolve_engine("auto", two_column_pdf) == "docling"
-    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": False, "marker": True})
+    _mock_available(monkeypatch, docling=False, marker=True, unidoc=True)
     assert resolve_engine("auto", two_column_pdf) == "marker"
-    monkeypatch.setattr(engines, "available_engines", lambda: {"native": True, "docling": False, "marker": False})
+    _mock_available(monkeypatch, docling=False, marker=False, unidoc=True)
+    assert resolve_engine("auto", two_column_pdf) == "unidoc"
+    _mock_available(monkeypatch, docling=False, marker=False, unidoc=False)
     assert resolve_engine("auto", two_column_pdf) == "native"
 
 
@@ -250,6 +333,7 @@ def test_detect_three_columns(three_column_pdf):
     info = detect(three_column_pdf)
     assert info["columns"] == 3
     assert info["multi_column"] is True
+    assert info["dominant_merged_table"] is False
     assert info["recommended_engine"] == "docling"
 
 
@@ -259,15 +343,51 @@ def test_detect_two_columns_despite_spanning_rows(two_column_spanning_pdf):
     info = detect(two_column_spanning_pdf)
     assert info["columns"] == 2
     assert info["multi_column"] is True
+    assert info["dominant_merged_table"] is False
     assert info["recommended_engine"] == "docling"
 
 
-def test_parse_auto_on_digital_pdf_uses_native(sample_pdf):
+def test_parse_auto_on_digital_pdf_uses_native(sample_pdf, monkeypatch):
     from pdftoall import parse
 
+    monkeypatch.setattr(engines, "_unidoc_bin", lambda: None)
     doc = parse(sample_pdf, engine="auto")
     assert doc.engine == "native"
     assert doc.page_count == 3
+
+
+def test_parse_auto_on_digital_pdf_uses_unidoc_when_installed(sample_pdf, monkeypatch):
+    import json
+    import subprocess
+
+    from pdftoall import parse
+
+    payload = {
+        "schema": "pdftoall-document/1",
+        "source": sample_pdf,
+        "title": "Auto UniDoc",
+        "scanned": False,
+        "pages": [
+            {
+                "number": 1,
+                "width": 595.0,
+                "height": 842.0,
+                "blocks": [{"kind": "heading", "text": "Auto UniDoc", "bbox": [10, 10, 200, 30]}],
+            }
+        ],
+    }
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(payload).encode(), stderr=b"")
+
+    monkeypatch.setattr(engines, "_unidoc_bin", lambda: "unidoc-engine.exe")
+    monkeypatch.setattr(engines.subprocess, "run", run)
+    doc = parse(sample_pdf, engine="auto")
+    assert doc.engine == "unidoc"
+    assert doc.title == "Auto UniDoc"
+    assert calls and calls[0][:3] == ["unidoc-engine.exe", "parse", sample_pdf]
 
 
 def test_cli_accepts_auto_engine(sample_pdf, tmp_path):

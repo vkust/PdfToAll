@@ -19,7 +19,7 @@ const MIME = {
 };
 const ENGINE_HINTS = {
   native: 'native работает без OCR: цифровой текст — редактируемые абзацы и таблицы; скан/изображение вставляется картинкой.',
-  auto: 'auto запускает detect(): цифровой PDF → native, скан/изображение → docling/marker (нужен engine pack, чтобы получить редактируемый текст).',
+  auto: 'auto запускает detect(): простой цифровой PDF → UniDoc (если установлен) или native; формы с большой объединённой таблицей → native; многоколоночные PDF → docling → marker → UniDoc → native; скан/изображение → marker → UniDoc → docling (auto ничего не скачивает; нужен установленный engine pack или UniDoc-пакет).',
   docling: 'docling нужен для колонок, сложных таблиц и OCR; входит в engine pack.',
   marker: 'marker — максимальная точность на сканах; входит в engine pack.',
   unidoc: 'UniDoc (Rust) — экспериментальный локальный движок: цифровые PDF, сканы и изображения. Устанавливается кнопкой в панели (~41 МБ) или задаётся UNIDOC_ENGINE_BIN / PATH.',

@@ -651,8 +651,9 @@ def test_ui_unidoc_pack_block_buttons_and_api_routes():
         "status.install_available !== false",
     ):
         assert marker in js, marker
-    # auto routing and engine pack UI hints remain untouched.
+    # auto routing hint documents UniDoc participation; engine pack UI hints remain intact.
     assert "auto: 'auto запускает detect()" in js
+    assert "UniDoc (если установлен)" in js
     assert "engine_pack_status" in js and "install_engine_pack" in js
 
 

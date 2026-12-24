@@ -37,7 +37,7 @@ Native-конвейер работает end-to-end и покрыт тестам
 DOCX/XLSX и их предпросмотре), фильтрация белых фоновых прямоугольников (ложные таблицы/картинки) и
 сохранение текста на страницах с плашками. Адаптеры нейродвижков (docling, marker) сохраняют геометрию,
 заголовки, списки и таблицы; docling использует EasyOCR для русского/английского, есть `--engine auto`
-по `detect()`.
+по `detect()` (с установленным UniDoc-пакетом — также `unidoc`).
 CLI умеет пакетный режим (файлы/каталоги) и команду `pdftoall serve` (локальный API входит в Windows/Linux
 сборки), API — фоновые задания с прогрессом и отменой. Десктоп-оболочка Tauri 2 (`desktop/`): drag&drop,
 пакетный режим, предпросмотр PDF/DOCX/XLSX/PPTX (для layout-DOCX, XLSX и PPTX — собственные офлайн-рендереры),
@@ -55,7 +55,7 @@ pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, re
 pdftoall convert report.pdf -f md -o out/      # только Markdown (report.md)
 pdftoall convert photo.png scan.jpg -o out/    # изображения: DOCX/PPTX/XLSX/MD с картинкой
 pdftoall convert report.pdf --docx-mode flow -o out/  # линейный редактируемый DOCX со стилями Word
-pdftoall convert scan.pdf -e auto -o out/      # native для цифрового PDF, neural для скана/изображения (если установлен)
+pdftoall convert scan.pdf -e auto -o out/      # auto: цифровой PDF → UniDoc (если установлен) или native; колонки → docling; сканы → marker/UniDoc
 pdftoall convert a.pdf b.pdf folder/ -o out/ --progress  # пакетный режим (каталоги рекурсивно)
 pdftoall serve --port 8765                     # локальный API для десктоп-оболочки
 pdftoall info report.pdf                       # скан? сколько таблиц? какой движок?
@@ -102,10 +102,12 @@ docling/marker ставятся отдельно и в пакет не вход�
 **Изображения на входе:** PNG, JPEG, WebP, BMP, TIFF (включая многостраничный) и GIF. Native не
 перекодирует исходный PNG/JPEG и вставляет его в DOCX (layout/flow) и PPTX по центру A4-страницы
 (альбомной для горизонтальных, книжной для вертикальных изображений), а также в XLSX «Документ»; EXIF-поворот
-учитывается. С `engine=auto` картинка распознаётся через marker/docling, и текст становится
-редактируемым (для этого нужен установленный engine pack; если OCR-движков нет, auto вернёт понятную
-ошибку с предложением установить движки, а не молча вставит картинку). Явный `native` вставляет
-изображение как картинку без OCR. Для OCR/LibreOffice изображение временно оборачивается в PDF.
+учитывается. С `engine=auto` картинка распознаётся через marker/UniDoc/docling (в этом порядке, если
+движок установлен), и текст становится редактируемым (нужен установленный engine pack или UniDoc-пакет;
+если OCR-движков нет, auto вернёт понятную ошибку с предложением установить движки, а не молча вставит
+картинку). `auto` сам ничего не скачивает и не ставит. Явный `native` вставляет
+изображение как картинку без OCR. Для marker/docling изображение временно оборачивается в PDF;
+UniDoc разбирает исходный файл изображения напрямую.
 
 Растровые изображения извлекаются в native и docling (маркеру добавляются из цифрового PDF), native
 дополнительно рендерит кластеры векторной графики (графики, диаграммы) в PNG; векторные линии/плашки
@@ -150,8 +152,8 @@ src/pdftoall/
 | native | входит в пакет | MIT | цифровые PDF, простая вёрстка, важна скорость |
 | docling | `.[docling]` | MIT | многоколоночный текст, сложные таблицы, нужен OCR (EasyOCR, языки по умолчанию `ru,en`, переопределяются `PDFTOALL_OCR_LANG`) |
 | marker | `.[marker]` | Apache-2.0 код / OpenRAIL-M веса | плохие сканы, максимальная точность; работает на CPU |
-| unidoc | отдельный бинарник `unidoc-engine` и ONNX-модели | MIT | **экспериментально**: цифровые PDF, сканы и изображения; в `auto` и engine pack не входит — см. `docs/unidoc.md` |
-| `--engine auto` | — | — | `detect()` выбирает native для цифрового PDF и docling/marker для скана |
+| unidoc | отдельный бинарник `unidoc-engine` и ONNX-модели (UniDoc-пакет из оболочки/API) | MIT | **экспериментально**: цифровые PDF, сканы и изображения; в engine pack не входит; в `auto` участвует, если пакет/бинарник установлен — см. `docs/unidoc.md` |
+| `--engine auto` | — | — | `detect()`: простой цифровой PDF → UniDoc (если установлен) или native; форма с доминирующей merged-таблицей → native; 2+ колонок → docling/marker/UniDoc; скан/изображение → marker/UniDoc/docling (автоскачивания нет) |
 | LibreOffice | LibreOffice (`soffice`) и/или apt + unoserver | MPL-2.0 | **экспериментально** (проверяется отдельным job'ом в CI): сохранение вёрстки, `--libreoffice` — см. `docs/libreoffice.md` |
 
 Сознательно **не** используется: PyMuPDF (AGPL-3.0) — см. `docs/licensing.md`, прежде чем его добавлять.
@@ -189,10 +191,13 @@ curl -X DELETE http://127.0.0.1:8765/jobs/<id>      # удалить задан�
 Лёгкий установщик (~48 МБ) содержит только `native`; для сканов и OCR в сайдбаре есть кнопка установки
 **engine pack** (`docling` + `marker` + модели, ~1.2 ГБ, один раз нужен интернет): пакет кладётся в
 `%LOCALAPPDATA%\PdfToAll\engines\pack`, API перезапускается на встроенном Python пакета и дальше работает офлайн.
+Отдельно в сайдбаре ставится **UniDoc-пакет** (~41 МБ, см. `docs/unidoc.md`).
 Кнопка «Удалить движки OCR» освобождает ~2 ГБ и возвращает API на `native`; NSIS-uninstaller также очищает
-`engines`. По умолчанию выбран `auto`: для сканов и изображений он распознаёт текст через marker/docling
-(нужен установленный engine pack), а без него показывает понятную ошибку с кнопкой установки движков;
-явный `native` вставляет скан/изображение картинкой без OCR.
+`engines` и `unidoc`. По умолчанию выбран `auto`: простой цифровой PDF → `unidoc` (если UniDoc-пакет
+установлен) или `native`; формы с доминирующей merged-таблицей → `native`; многоколоночные PDF →
+`docling` → `marker` → `unidoc` → `native`; сканы и изображения → `marker` → `unidoc` → `docling`.
+Без установленных OCR-движков `auto` показывает понятную ошибку с кнопкой установки движков; сам `auto`
+ничего не скачивает. Явный `native` вставляет скан/изображение картинкой без OCR.
 
 ```bash
 cd desktop
@@ -250,7 +255,7 @@ npm run build     # NSIS + MSI в desktop/src-tauri/target/release/bundle/
 ## План
 
 - [x] native-движок + три рендерера + CLI + локальный API + тесты
-- [x] `--engine auto`: `detect()` выбирает native / docling (2+ колонок) / marker (сканы)
+- [x] `--engine auto`: `detect()` выбирает native / docling (2+ колонок) / marker (сканы); с установленным UniDoc-пакетом — `unidoc` для простых цифровых PDF и fallback (формы → native, автоскачивания нет)
 - [x] бенчмарк качества и скорости на воспроизводимом корпусе (`benchmarks/corpus`, `docs/benchmark.md`)
 - [x] десктоп-оболочка Tauri 2 (drag&drop, пакетный режим, предпросмотр, NSIS/MSI)
 - [x] извлечение и размещение растровых изображений (native/docling → DOCX/PPTX)
@@ -266,6 +271,7 @@ npm run build     # NSIS + MSI в desktop/src-tauri/target/release/bundle/
 - [x] реальные публичные сканы Wikimedia Commons (`docs/real_scan_benchmark.md`, `benchmarks/real_scan_corpus.json`)
 - [x] «камерные» сканы: перспектива/тени en/ru/fr/es (`docs/camera_scan_benchmark.md`)
 - [x] рукописный текст с эталонной транскрипцией: Gettysburg Address (`docs/handwriting_benchmark.md`)
+- [x] UniDoc (Rust) движок: отдельный пакет (~41 МБ) и участие в `auto` (простые цифровые PDF, fallback для колонок/сканов/изображений; формы → `native`)
 - [ ] подпись сборок (Authenticode/GPG), macOS dmg, arm64
 
 ## Лицензия

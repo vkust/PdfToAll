@@ -36,7 +36,7 @@ bold/italic runs, semantic heading levels (chapters/subsections), lettered and n
 numbering, dot-leader TOCs, rotated table headers (vertical text in DOCX/XLSX and their previews), filtering of
 white background rectangles (phantom tables/images), and keeping text over background shape layers. Neural
 adapters (docling, marker) preserve geometry, headings, lists and tables; docling uses EasyOCR
-for Russian/English, and `--engine auto` routes via `detect()`. The CLI supports batch mode
+for Russian/English, and `--engine auto` routes via `detect()` (also `unidoc` when the UniDoc package is installed). The CLI supports batch mode
 (files/directories) and `pdftoall serve` (the local API is included in Windows/Linux builds); the API has
 background jobs with progress and cancellation. Tauri 2 desktop shell (`desktop/`): drag & drop, batch queue,
 PDF/image/DOCX/XLSX/PPTX preview (layout-DOCX, XLSX and PPTX use custom offline renderers), NSIS and MSI installers; the API
@@ -53,7 +53,7 @@ pdftoall convert report.pdf -o out/            # -> report.docx, report.pptx, re
 pdftoall convert report.pdf -f md -o out/      # Markdown only (report.md)
 pdftoall convert photo.png scan.jpg -o out/    # images: DOCX/PPTX/XLSX/MD with the picture
 pdftoall convert report.pdf --docx-mode flow -o out/  # linear editable DOCX with Word styles
-pdftoall convert scan.pdf -e auto -o out/      # native for digital PDFs, neural for scans/images (if installed)
+pdftoall convert scan.pdf -e auto -o out/      # auto: digital PDF → UniDoc (if installed) or native; columns → docling; scans → marker/UniDoc
 pdftoall convert a.pdf b.pdf folder/ -o out/ --progress  # batch mode (directories recursively)
 pdftoall serve --port 8765                     # local API for the desktop shell
 pdftoall info report.pdf                       # scanned? how many tables? which engine?
@@ -100,10 +100,11 @@ docling/marker are installed separately and are not part of the package.
 **Image inputs:** PNG, JPEG, WebP, BMP, TIFF (including multipage) and GIF. Native keeps the original
 PNG/JPEG bytes and embeds the picture in DOCX (layout/flow) and PPTX centred on an A4 page (landscape for wide
 images, portrait for tall ones), as well as in XLSX “Документ”; EXIF rotation is applied. With `engine=auto`
-the image is OCR'd by marker/docling and the text becomes editable (this needs the engine pack installed;
-without OCR engines auto returns a clear error prompting to install them instead of silently embedding a
-picture). Explicit `native` embeds the picture without OCR. For OCR/LibreOffice the image is temporarily
-wrapped in a PDF.
+the image is OCR'd by marker/UniDoc/docling (in that order, when installed) and the text becomes editable
+(this needs the installed engine pack or the UniDoc package; without OCR engines auto returns a clear error
+prompting to install them instead of silently embedding a picture). `auto` never downloads or installs
+anything itself. Explicit `native` embeds the picture without OCR. For marker/docling the image is
+temporarily wrapped in a PDF; UniDoc parses the original image file directly.
 
 Raster images are extracted by native and docling (marker gets them attached from the digital PDF), and
 native also renders clusters of vector graphics (charts, diagrams) to PNG; vector rules/fills are rendered
@@ -148,8 +149,8 @@ src/pdftoall/
 | native | included | MIT | born-digital PDFs, simple layout, speed matters |
 | docling | `.[docling]` | MIT | multi-column, complex tables, OCR (EasyOCR, default languages `ru,en`; override with `PDFTOALL_OCR_LANG`) |
 | marker | `.[marker]` | Apache-2.0 code / OpenRAIL-M weights | degraded scans, highest accuracy; runs on CPU |
-| unidoc | standalone `unidoc-engine` binary + ONNX models | MIT | **experimental**: digital PDFs, scans and images; not part of `auto` or the engine pack — see `docs/unidoc.md` |
-| `--engine auto` | — | — | `detect()` picks native for digital PDFs and docling/marker for scans |
+| unidoc | standalone `unidoc-engine` binary + ONNX models (UniDoc package from the shell/API) | MIT | **experimental**: digital PDFs, scans and images; not part of the engine pack; participates in `auto` when the package/binary is installed — see `docs/unidoc.md` |
+| `--engine auto` | — | — | `detect()`: simple digital PDF → UniDoc (if installed) or native; dominant merged-table form → native; 2+ columns → docling/marker/UniDoc; scan/image → marker/UniDoc/docling (no auto-downloads) |
 | LibreOffice | LibreOffice (`soffice`) and/or apt + unoserver | MPL-2.0 | **experimental** (own CI job): layout-preserving path, `--libreoffice` — see `docs/libreoffice.md` |
 
 Deliberately **not** used: PyMuPDF (AGPL-3.0) — see `docs/licensing.md` before adding it.
@@ -185,10 +186,13 @@ The `md` format is included in CLI/API default formats and in the shell format t
 The lightweight installer (~48 MB) bundles only `native`; for scans/OCR the sidebar has an **engine pack** install
 button (`docling` + `marker` + models, ~1.2 GB, one-time internet download): the pack is extracted to
 `%LOCALAPPDATA%\PdfToAll\engines\pack`, the API restarts with the pack's embedded Python and works offline afterwards.
+A separate **UniDoc package** (~41 MB, see `docs/unidoc.md`) can be installed from the sidebar too.
 A "Remove OCR engines" button frees ~2 GB and switches the API back to `native`; the NSIS uninstaller also removes
-`engines`. `auto` is the default: for scans and images it OCRs the text via marker/docling (requires the
-engine pack) and otherwise shows a clear error with an install button; explicit `native` embeds scans/images
-as pictures without OCR.
+`engines` and `unidoc`. `auto` is the default: simple digital PDF → `unidoc` (if the UniDoc package is installed)
+or `native`; dominant merged-table forms → `native`; multi-column PDFs → `docling` → `marker` → `unidoc` → `native`;
+scans and images → `marker` → `unidoc` → `docling`. Without any installed OCR engine `auto` shows a clear error
+with an install button; `auto` never downloads anything itself. Explicit `native` embeds scans/images as pictures
+without OCR.
 
 ```bash
 cd desktop
@@ -246,7 +250,7 @@ docling bundled, **~150 MB** for the native-only build.
 ## Roadmap
 
 - [x] native engine + three renderers + CLI + local API + tests
-- [x] `--engine auto`: `detect()` selects native / docling (2+ columns) / marker (scans)
+- [x] `--engine auto`: `detect()` selects native / docling (2+ columns) / marker (scans); with the UniDoc package installed — `unidoc` for simple digital PDFs and as fallback (forms → native, no auto-downloads)
 - [x] quality/speed benchmark on a reproducible corpus (`benchmarks/corpus`, `docs/benchmark.md`)
 - [x] Tauri 2 desktop shell (drag & drop, batch mode, previews, NSIS/MSI)
 - [x] raster image extraction and placement (native/docling → DOCX/PPTX)
@@ -262,6 +266,7 @@ docling bundled, **~150 MB** for the native-only build.
 - [x] real public scans from Wikimedia Commons (`docs/real_scan_benchmark.md`, `benchmarks/real_scan_corpus.json`)
 - [x] camera scans: perspective/shadows en/ru/fr/es (`docs/camera_scan_benchmark.md`)
 - [x] handwritten text with reference transcription: Gettysburg Address (`docs/handwriting_benchmark.md`)
+- [x] UniDoc (Rust) engine: separate package (~41 MB) and `auto` participation (simple digital PDFs, fallback for columns/scans/images; forms → `native`)
 - [ ] signed builds (Authenticode/GPG), macOS dmg, arm64
 
 ## License

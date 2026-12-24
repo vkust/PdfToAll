@@ -19,6 +19,7 @@ from .engines import (
     available_engines,
     get_engine,
     resolve_engine,
+    select_auto_ocr_engine,
     soffice_path,
     unoconvert_path,
 )
@@ -113,6 +114,16 @@ def parse(src: str, engine: str = "native") -> Document:
     if not os.path.isfile(src):
         raise FileNotFoundError(src)
     if is_image_file(src):
+        if engine == "auto":
+            available = available_engines()
+            selected = select_auto_ocr_engine(available)
+            if not selected:
+                raise EngineError(
+                    "image OCR needs an OCR engine, but no OCR engine is installed; "
+                    "install the OCR engine pack or the UniDoc engine package "
+                    "(or choose native to embed the image as a picture)"
+                )
+            engine = selected
         if engine == "unidoc":
             # The Rust engine decodes images itself (EXIF, multi-frame, A4 layout);
             # wrapping into a temporary PDF would hide the original bytes.
@@ -126,17 +137,6 @@ def parse(src: str, engine: str = "native") -> Document:
         try:
             if engine == "native":
                 return clean_document(image_to_document(src))
-            if engine == "auto":
-                available = available_engines()
-                if available.get("marker"):
-                    engine = "marker"
-                elif available.get("docling"):
-                    engine = "docling"
-                else:
-                    raise EngineError(
-                        "image OCR needs an OCR engine, but no OCR engine is installed; "
-                        "install the OCR engine pack (or choose native to embed the image as a picture)"
-                    )
             with image_as_pdf(src) as pdf_path:
                 doc = get_engine(engine).parse(pdf_path)
             doc.source = src
@@ -498,11 +498,13 @@ def detect(path: str) -> dict:
             "scanned": True,
             "columns": 1,
             "multi_column": False,
+            "dominant_merged_table": False,
             "recommended_engine": "marker",
         }
     doc = parse(path, engine="native")
+    dominant_merged_table = (not doc.scanned) and _has_dominant_merged_table(doc)
     columns = 1 if doc.scanned else _detect_column_count(path, doc)
-    if not doc.scanned and _has_dominant_merged_table(doc):
+    if dominant_merged_table:
         columns = 1
     multi_column = columns >= 2
     recommended = "marker" if doc.scanned else ("docling" if multi_column else "native")
@@ -513,5 +515,6 @@ def detect(path: str) -> dict:
         "scanned": doc.scanned,
         "columns": columns,
         "multi_column": multi_column,
+        "dominant_merged_table": dominant_merged_table,
         "recommended_engine": recommended,
     }

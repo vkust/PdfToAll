@@ -82,10 +82,24 @@ def get_engine(name: str) -> EngineInfo:
     return ENGINES[name]
 
 
+def select_auto_ocr_engine(available: dict[str, bool]) -> str | None:
+    """Pick the first installed OCR engine for `auto` scans/images: marker, unidoc, docling."""
+    for candidate in ("marker", "unidoc", "docling"):
+        if available.get(candidate):
+            return candidate
+    return None
+
+
 def resolve_engine(name: str, src: str) -> str:
-    """Resolve `auto` via detect(): native for simple digital PDFs, docling/marker for
-    multi-column digital layouts, marker (fallback docling) for scans. Never silently
-    returns an empty native result for a scan when no OCR engine is installed."""
+    """Resolve `auto` via detect().
+
+    Simple digital PDFs go to `unidoc` when its package/binary is installed, else
+    `native`. Dominant merged forms stay `native` regardless of engines. Multi-column
+    digital layouts prefer docling, then marker, then unidoc, then native. Scans prefer
+    marker, then unidoc, then docling; never silently fall back to an empty native
+    result for a scan when no OCR engine is installed. Only availability is checked:
+    `auto` never downloads or installs engines/models.
+    """
     if name != "auto":
         return name
     from .convert import detect  # local import: convert imports this module
@@ -93,18 +107,23 @@ def resolve_engine(name: str, src: str) -> str:
     info = detect(src)
     scanned = bool(info.get("scanned"))
     multi_column = bool(info.get("multi_column"))
-    if not scanned and not multi_column:
-        return "native"
-    available = available_engines()
-    preferred = info.get("recommended_engine") or ("marker" if scanned else "docling")
-    for candidate in (preferred, "marker", "docling"):
-        if available.get(candidate):
-            return candidate
     if scanned:
+        available = available_engines()
+        candidate = select_auto_ocr_engine(available)
+        if candidate:
+            return candidate
         raise EngineError(
             "scanned PDF or image detected, but no OCR engine is installed; "
-            "install pdftoall[docling] or pdftoall[marker]"
+            "install pdftoall[docling] or pdftoall[marker], or install the UniDoc engine package"
         )
+    if bool(info.get("dominant_merged_table")):
+        return "native"
+    available = available_engines()
+    if not multi_column:
+        return "unidoc" if available.get("unidoc") else "native"
+    for candidate in ("docling", "marker", "unidoc"):
+        if available.get(candidate):
+            return candidate
     return "native"
 
 
