@@ -22,7 +22,7 @@ const ENGINE_HINTS = {
   auto: 'auto запускает detect(): цифровой PDF → native, скан/изображение → docling/marker (нужен engine pack, чтобы получить редактируемый текст).',
   docling: 'docling нужен для колонок, сложных таблиц и OCR; входит в engine pack.',
   marker: 'marker — максимальная точность на сканах; входит в engine pack.',
-  unidoc: 'UniDoc (Rust) — экспериментальный локальный движок: цифровые PDF, сканы и изображения; нужен бинарник unidoc-engine (UNIDOC_ENGINE_BIN или PATH).',
+  unidoc: 'UniDoc (Rust) — экспериментальный локальный движок: цифровые PDF, сканы и изображения. Устанавливается кнопкой в панели (~41 МБ) или задаётся UNIDOC_ENGINE_BIN / PATH.',
 };
 
 const state = {
@@ -42,6 +42,9 @@ const state = {
   engines: { native: true },
   enginePack: null,
   enginePackInstalling: false,
+  unidocPack: null,
+  unidocPackLoaded: false,
+  unidocPackBusy: null,
   dragDepth: 0,
   idSeq: 0,
   bootedAt: Date.now(),
@@ -124,7 +127,7 @@ function updateEngineHint() {
   } else if (engine === 'auto' && !state.engines?.docling && !state.engines?.marker) {
     hint += ' Сейчас доступен только native: сканы и изображения не распознаются — установите движки OCR или выберите native (вставит картинкой).';
   } else if (engine === 'unidoc' && !state.engines?.unidoc) {
-    hint += ' Движок недоступен — установите бинарник unidoc-engine или задайте UNIDOC_ENGINE_BIN.';
+    hint += ' Движок недоступен — установите UniDoc-пакет кнопкой в панели или задайте UNIDOC_ENGINE_BIN.';
   }
   $('engine-hint').textContent = hint;
 }
@@ -279,6 +282,131 @@ async function installEnginePack() {
   }
 }
 
+/* ------------------------------------------------------------------ UniDoc pack */
+
+function updateUnidocPackStatus(status) {
+  state.unidocPack = status || null;
+  const statusEl = $('unidoc-pack-status');
+  const installBtn = $('unidoc-pack-install');
+  const removeBtn = $('unidoc-pack-remove');
+  const busy = state.unidocPackBusy;
+  if (!status) {
+    statusEl.textContent = 'Проверяем движок UniDoc…';
+    installBtn.hidden = true;
+    removeBtn.hidden = true;
+    return;
+  }
+  const expected = status.expected_version || '0.2.0';
+  const outdated = Boolean(
+    status.installed && (status.update_available || (status.version && status.version !== expected)),
+  );
+  if (status.installed) {
+    if (outdated) {
+      statusEl.textContent = `Установлен UniDoc v${status.version || '?'}, доступна версия ${expected}.`;
+      installBtn.textContent = busy === 'install' ? 'Обновление…' : `Обновить UniDoc до v${expected}`;
+      installBtn.hidden = false;
+    } else {
+      statusEl.textContent = `Установлен движок UniDoc v${status.version || expected}.`;
+      installBtn.hidden = true;
+    }
+    removeBtn.hidden = false;
+    removeBtn.textContent = busy === 'remove' ? 'Удаление…' : 'Удалить движок UniDoc';
+    installBtn.disabled = Boolean(busy);
+    removeBtn.disabled = Boolean(busy);
+  } else {
+    const detail = status.error ? ` (${status.error})` : '';
+    statusEl.textContent = `Движок UniDoc не установлен${detail}. Отдельный пакет ~41 МБ, не входит в engine pack.`;
+    installBtn.hidden = false;
+    installBtn.textContent = busy === 'install' ? 'Установка…' : 'Установить движок UniDoc';
+    installBtn.disabled = Boolean(busy);
+    removeBtn.hidden = true;
+  }
+}
+
+async function refreshUnidocPack() {
+  if (!state.apiOnline) return;
+  try {
+    const response = await fetch(`${apiUrl()}/unidoc-pack`, { cache: 'no-store' });
+    if (!response.ok) throw new Error(await errorDetail(response));
+    const status = await response.json();
+    state.unidocPackLoaded = true;
+    if (status?.engines) updateEngineAvailability(status.engines);
+    updateUnidocPackStatus(status);
+  } catch (error) {
+    state.unidocPackLoaded = false;
+    $('unidoc-pack-status').textContent = `Не удалось проверить движок UniDoc: ${String(error)}`;
+    $('unidoc-pack-install').hidden = true;
+    $('unidoc-pack-remove').hidden = true;
+  }
+}
+
+async function refreshAfterUnidocChange(status) {
+  state.unidocPackBusy = null;
+  state.unidocPackLoaded = true;
+  if (status?.engines) updateEngineAvailability(status.engines);
+  updateUnidocPackStatus(status);
+  await refreshAutoApiUrl();
+  await checkHealth(true);
+  await refreshUnidocPack();
+}
+
+async function onUnidocInstallClick() {
+  if (state.unidocPackBusy) return;
+  if (!state.apiOnline) {
+    toast('Локальный API недоступен — установка UniDoc невозможна', 'error');
+    return;
+  }
+  state.unidocPackBusy = 'install';
+  updateUnidocPackStatus(state.unidocPack || { installed: false, expected_version: '0.2.0' });
+  $('unidoc-pack-status').textContent = 'Скачиваем и устанавливаем движок UniDoc (~41 МБ)…';
+  try {
+    const response = await fetch(`${apiUrl()}/unidoc-pack/install`, { method: 'POST' });
+    if (!response.ok) throw new Error(await errorDetail(response));
+    const status = await response.json();
+    updateUnidocPackStatus(status);
+    $('unidoc-pack-status').textContent = 'Движок UniDoc установлен — обновляем список движков…';
+    state.unidocPackLoaded = false;
+    await refreshAfterUnidocChange(status);
+    toast(`Движок UniDoc v${status?.version || status?.expected_version || ''} установлен`, 'ok');
+  } catch (error) {
+    state.unidocPackBusy = null;
+    const message = String(error?.message || error);
+    updateUnidocPackStatus(state.unidocPack || { installed: false, expected_version: '0.2.0' });
+    $('unidoc-pack-status').textContent = `Ошибка установки UniDoc: ${message}`;
+    toast(`Не удалось установить движок UniDoc: ${message}`, 'error');
+  } finally {
+    state.unidocPackBusy = null;
+  }
+}
+
+async function onUnidocRemoveClick() {
+  if (state.unidocPackBusy) return;
+  if (!state.apiOnline) {
+    toast('Локальный API недоступен — удаление UniDoc невозможно', 'error');
+    return;
+  }
+  if (!window.confirm('Удалить движок UniDoc? Пакет ~41 МБ придётся скачать заново.')) return;
+  state.unidocPackBusy = 'remove';
+  updateUnidocPackStatus(state.unidocPack || { installed: false, expected_version: '0.2.0' });
+  try {
+    const response = await fetch(`${apiUrl()}/unidoc-pack`, { method: 'DELETE' });
+    if (!response.ok) throw new Error(await errorDetail(response));
+    const status = await response.json();
+    updateUnidocPackStatus(status);
+    state.unidocPackLoaded = false;
+    await refreshAfterUnidocChange(status);
+    toast('Движок UniDoc удалён', 'ok');
+  } catch (error) {
+    state.unidocPackBusy = null;
+    const message = String(error?.message || error);
+    updateUnidocPackStatus(state.unidocPack || { installed: false, expected_version: '0.2.0' });
+    $('unidoc-pack-status').textContent = `Ошибка удаления UniDoc: ${message}`;
+    toast(`Не удалось удалить движок UniDoc: ${message}`, 'error');
+  } finally {
+    state.unidocPackBusy = null;
+  }
+}
+
 function fileExt(name) {
   const match = /\.([^.\\/]+)$/.exec(String(name || ''));
   return match ? match[1].toLowerCase() : '';
@@ -360,6 +488,7 @@ async function checkHealth(silent = false) {
     const response = await fetch(`${apiUrl()}/health`, { signal: controller.signal, cache: 'no-store' });
     if (!response.ok) throw new Error(`${response.status}`);
     const data = await response.json();
+    const wasOnline = state.apiOnline;
     state.apiOnline = true;
     state.apiEverOnline = true;
     state.apiLastOnlineAt = Date.now();
@@ -368,6 +497,9 @@ async function checkHealth(silent = false) {
     $('api-status-text').textContent = `API на связи · ${data.version || ''}`;
     $('api-status').title = `Доступные движки: ${engines || 'native'}`;
     updateEngineAvailability(data.engines || {});
+    if ((!wasOnline || !state.unidocPackLoaded) && !state.unidocPackBusy) {
+      refreshUnidocPack();
+    }
     $('api-hint').textContent = 'Локальный сервис отвечает; документы обрабатываются на этом компьютере.';
     if (!silent) toast('Локальный API доступен', 'ok');
     return true;
@@ -1429,6 +1561,8 @@ apiInput.addEventListener('keydown', (event) => {
   }
 });
 $('engine-pack-install').addEventListener('click', onEnginePackClick);
+$('unidoc-pack-install').addEventListener('click', onUnidocInstallClick);
+$('unidoc-pack-remove').addEventListener('click', onUnidocRemoveClick);
 $('engine-select').addEventListener('change', () => {
   updateEngineHint();
   saveSettings();

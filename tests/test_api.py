@@ -339,3 +339,104 @@ def test_jobs_validation_and_cancel_endpoint(tmp_path, monkeypatch):
         time.sleep(0.02)
     assert final and final["status"] == "cancelled"
     assert client.get(f"/jobs/{job_id}/result").status_code == 409
+
+
+def _make_unidoc_zip(path) -> str:
+    import hashlib
+    import json
+
+    entries = {
+        "unidoc-engine.exe": b"MZ stub unidoc engine",
+        "onnxruntime.dll": b"ort dll",
+        "onnxruntime_providers_shared.dll": b"ort provider dll",
+        "pdfium.dll": b"pdfium dll",
+        "models/manifest.json": json.dumps({"version": 1, "models": []}).encode("utf-8"),
+    }
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_unidoc_pack_endpoints_install_health_remove(tmp_path, monkeypatch):
+    from pdftoall import engines
+
+    zip_path = tmp_path / "unidoc.zip"
+    sha = _make_unidoc_zip(zip_path)
+    install_dir = tmp_path / "installed" / "unidoc"
+    monkeypatch.setenv("PDFTOALL_UNIDOC_PACK_URL", zip_path.resolve().as_uri())
+    monkeypatch.setenv("PDFTOALL_UNIDOC_PACK_SHA256", sha)
+    monkeypatch.setenv("PDFTOALL_UNIDOC_DIR", str(install_dir))
+    monkeypatch.delenv("UNIDOC_ENGINE_BIN", raising=False)
+    monkeypatch.setattr(engines.shutil, "which", lambda name: None)
+    monkeypatch.setattr(engines.sys, "executable", str(tmp_path / "python.exe"))
+
+    status = client.get("/unidoc-pack")
+    assert status.status_code == 200
+    data = status.json()
+    assert data["installed"] is False
+    assert data["expected_version"] == "0.2.0"
+    assert data["update_available"] is False
+    assert data["engines"]["unidoc"] is False
+    assert client.get("/health").json()["engines"]["unidoc"] is False
+
+    installed = client.post("/unidoc-pack/install")
+    assert installed.status_code == 200, installed.text
+    data = installed.json()
+    assert data["installed"] is True
+    assert data["version"] == "0.2.0"
+    assert data["update_available"] is False
+    assert data["engine_path"] == str(install_dir / "unidoc-engine.exe")
+    assert data["engines"]["unidoc"] is True
+    assert (install_dir / "VERSION").read_text(encoding="utf-8").strip() == "0.2.0"
+    assert client.get("/health").json()["engines"]["unidoc"] is True
+    assert client.get("/unidoc-pack").json()["installed"] is True
+
+    removed = client.delete("/unidoc-pack")
+    assert removed.status_code == 200
+    data = removed.json()
+    assert data["installed"] is False
+    assert data["engine_path"] is None
+    assert data["engines"]["unidoc"] is False
+    assert not install_dir.exists()
+    assert client.get("/health").json()["engines"]["unidoc"] is False
+    # Removing an already absent pack is idempotent.
+    again = client.delete("/unidoc-pack")
+    assert again.status_code == 200 and again.json()["installed"] is False
+
+
+def test_unidoc_pack_endpoint_errors_and_busy_lock(monkeypatch):
+    api_mod = importlib.import_module("pdftoall.api")
+    from pdftoall import unidoc_pack as pack
+
+    def fail_config(progress=None):
+        raise pack.UnidocPackConfigError("UniDoc SHA-256 is not pinned")
+
+    monkeypatch.setattr(api_mod, "install_unidoc_pack", fail_config)
+    r = client.post("/unidoc-pack/install")
+    assert r.status_code == 400
+    assert "SHA-256" in r.json()["detail"]
+
+    def fail_install(progress=None):
+        raise pack.UnidocPackError("download failed")
+
+    monkeypatch.setattr(api_mod, "install_unidoc_pack", fail_install)
+    r = client.post("/unidoc-pack/install")
+    assert r.status_code == 502
+    assert "download failed" in r.json()["detail"]
+
+    monkeypatch.setattr(api_mod, "install_unidoc_pack", lambda progress=None: {})
+    api_mod._unidoc_pack_lock.acquire()
+    try:
+        assert client.post("/unidoc-pack/install").status_code == 409
+        assert client.delete("/unidoc-pack").status_code == 409
+    finally:
+        api_mod._unidoc_pack_lock.release()
+
+    def fail_remove():
+        raise pack.UnidocPackError("cannot remove")
+
+    monkeypatch.setattr(api_mod, "remove_unidoc_pack", fail_remove)
+    r = client.delete("/unidoc-pack")
+    assert r.status_code == 502
+    assert "cannot remove" in r.json()["detail"]

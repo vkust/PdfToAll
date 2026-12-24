@@ -329,8 +329,9 @@ def test_real_unidoc_scan_end_to_end(out_dir):
     assert "|" in md_text or "<table" in md_text
 
 
-def test_unidoc_bin_lookup_env_path_and_next_to_python(monkeypatch, tmp_path):
+def test_unidoc_bin_lookup_env_installed_path_and_next_to_python(monkeypatch, tmp_path):
     monkeypatch.delenv("UNIDOC_ENGINE_BIN", raising=False)
+    monkeypatch.setenv("PDFTOALL_UNIDOC_DIR", str(tmp_path / "no-unidoc-pack"))
     which_calls = []
 
     def fake_which(name):
@@ -341,17 +342,36 @@ def test_unidoc_bin_lookup_env_path_and_next_to_python(monkeypatch, tmp_path):
     monkeypatch.setattr(engines.sys, "executable", str(tmp_path / "python.exe"))
     assert engines._unidoc_bin() is None
 
+    # Installed pack directory wins over PATH and next-to-python.
+    pack_dir = tmp_path / "unidoc-pack"
+    pack_dir.mkdir()
+    pack_exe = pack_dir / "unidoc-engine.exe"
+    pack_exe.write_bytes(b"")
+    monkeypatch.setenv("PDFTOALL_UNIDOC_DIR", str(pack_dir))
+    monkeypatch.setattr(
+        engines.shutil,
+        "which",
+        lambda name: "C:/bin/unidoc-engine.exe" if name == "unidoc-engine.exe" else None,
+    )
+    assert engines._unidoc_bin() == str(pack_exe)
+
+    # Explicit env binary wins over the installed pack, even when pack exists.
     env_binary = tmp_path / "custom" / "unidoc-engine.exe"
     env_binary.parent.mkdir()
     env_binary.write_bytes(b"")
     monkeypatch.setenv("UNIDOC_ENGINE_BIN", str(env_binary))
     assert engines._unidoc_bin() == str(env_binary)
 
+    # Missing explicit env path falls through to the installed pack.
     monkeypatch.setenv("UNIDOC_ENGINE_BIN", str(tmp_path / "missing.exe"))
-    monkeypatch.setattr(engines.shutil, "which", lambda name: "C:/bin/unidoc-engine.exe" if name == "unidoc-engine.exe" else None)
+    assert engines._unidoc_bin() == str(pack_exe)
+
+    # No installed pack -> PATH order (unidoc-engine then unidoc-engine.exe).
+    monkeypatch.setenv("PDFTOALL_UNIDOC_DIR", str(tmp_path / "empty-pack"))
+    monkeypatch.delenv("UNIDOC_ENGINE_BIN", raising=False)
     assert engines._unidoc_bin() == "C:/bin/unidoc-engine.exe"
 
-    monkeypatch.delenv("UNIDOC_ENGINE_BIN", raising=False)
+    # No PATH entry -> binary next to sys.executable.
     monkeypatch.setattr(engines.shutil, "which", lambda name: None)
     beside = tmp_path / "unidoc-engine.exe"
     beside.write_bytes(b"")
@@ -463,6 +483,34 @@ def test_fake_payload_converts_to_all_renderers_with_content(monkeypatch, sample
     # Layout renders all four requested formats too.
     for ext in ("xlsx", "pptx", "md"):
         assert Path(layout[ext]).stat().st_size > (100 if ext == "md" else 1000), ext
+
+
+def test_ui_unidoc_pack_block_buttons_and_api_routes():
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "desktop/web/index.html").read_text(encoding="utf-8")
+    js = (root / "desktop/web/app.js").read_text(encoding="utf-8")
+    assert 'id="unidoc-pack-block"' in html
+    assert "Движок UniDoc" in html and "~41 МБ" in html
+    assert 'id="unidoc-pack-status"' in html
+    assert 'id="unidoc-pack-install"' in html
+    assert 'id="unidoc-pack-remove"' in html
+    # Existing engine select option and engine pack block stay intact.
+    assert '<option value="unidoc">' in html
+    assert 'id="engine-pack-block"' in html and 'id="engine-pack-install"' in html
+    for marker in (
+        "/unidoc-pack",
+        "/unidoc-pack/install",
+        "method: 'DELETE'",
+        "unidoc-pack-status",
+        "unidoc-pack-install",
+        "unidoc-pack-remove",
+        "refreshUnidocPack",
+        "updateEngineAvailability",
+    ):
+        assert marker in js, marker
+    # auto routing and engine pack UI hints remain untouched.
+    assert "auto: 'auto запускает detect()" in js
+    assert "engine_pack_status" in js and "install_engine_pack" in js
 
 
 def test_ui_unidoc_availability_hint_and_job_paths_are_wired():

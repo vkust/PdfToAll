@@ -12,6 +12,9 @@ Endpoints:
   POST /jobs/{id}/cancel  cooperative cancel between conversion stages
   GET  /jobs/{id}/result  zip bundle of produced files (409 until done)
   DELETE /jobs/{id}       remove job metadata and its temp workspace
+  GET  /unidoc-pack       installed UniDoc engine pack status (+ engines snapshot)
+  POST /unidoc-pack/install  download/verify/extract the UniDoc pack atomically
+  DELETE /unidoc-pack     remove the installed UniDoc pack
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 
@@ -32,6 +36,13 @@ from .convert import SUPPORTED, PDFInputError, convert, convert_with_libreoffice
 from .engines import EngineError, available_engines
 from .image_input import is_supported_input_name
 from .jobs import JobManager
+from .unidoc_pack import (
+    UnidocPackConfigError,
+    UnidocPackError,
+    install_unidoc_pack,
+    remove_unidoc_pack,
+    unidoc_status,
+)
 
 app = FastAPI(title="PdfToAll", version=__version__)
 # Desktop shell origins: Tauri serves the webview from tauri.localhost (Windows) or tauri://localhost
@@ -99,6 +110,65 @@ def _detect_payload(payload: bytes, filename: str | None) -> dict:
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "version": __version__, "engines": available_engines()}
+
+
+class _UnidocPackBusy(Exception):
+    pass
+
+
+_unidoc_pack_lock = threading.Lock()
+
+
+def _unidoc_payload() -> dict:
+    payload = dict(unidoc_status())
+    payload["engines"] = available_engines()
+    return payload
+
+
+def _run_unidoc_install() -> dict:
+    if not _unidoc_pack_lock.acquire(blocking=False):
+        raise _UnidocPackBusy()
+    try:
+        install_unidoc_pack()
+        return _unidoc_payload()
+    finally:
+        _unidoc_pack_lock.release()
+
+
+def _run_unidoc_remove() -> dict:
+    if not _unidoc_pack_lock.acquire(blocking=False):
+        raise _UnidocPackBusy()
+    try:
+        remove_unidoc_pack()
+        return _unidoc_payload()
+    finally:
+        _unidoc_pack_lock.release()
+
+
+async def _run_unidoc_action(action):
+    try:
+        return await run_in_threadpool(action)
+    except _UnidocPackBusy as exc:
+        raise HTTPException(status_code=409, detail="a UniDoc pack operation is already in progress") from exc
+    except UnidocPackConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (UnidocPackError, OSError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/unidoc-pack")
+def get_unidoc_pack() -> dict:
+    return _unidoc_payload()
+
+
+@app.post("/unidoc-pack/install")
+async def install_unidoc_pack_endpoint() -> dict:
+    return await _run_unidoc_action(_run_unidoc_install)
+
+
+@app.delete("/unidoc-pack")
+async def remove_unidoc_pack_endpoint() -> dict:
+    return await _run_unidoc_action(_run_unidoc_remove)
 
 
 @app.post("/detect")

@@ -719,10 +719,20 @@ _BLOCK_KINDS = {"heading", "paragraph", "bullet", "table", "caption", "image", "
 
 
 def _unidoc_bin() -> str | None:
-    """Locate the standalone Rust `unidoc-engine` binary (env, PATH, next to Python)."""
+    """Locate the standalone Rust `unidoc-engine` binary.
+
+    Order: explicit `UNIDOC_ENGINE_BIN`, the app-installed UniDoc pack directory
+    (`%LOCALAPPDATA%\\PdfToAll\\unidoc` or `PDFTOALL_UNIDOC_DIR`), PATH, then
+    next to the running Python/sidecar executable.
+    """
     explicit = os.environ.get("UNIDOC_ENGINE_BIN", "").strip()
     if explicit and os.path.isfile(explicit):
         return explicit
+    from .unidoc_pack import unidoc_engine_path
+
+    installed = unidoc_engine_path()
+    if installed and os.path.isfile(installed):
+        return installed
     for name in ("unidoc-engine", "unidoc-engine.exe"):
         found = shutil.which(name)
         if found:
