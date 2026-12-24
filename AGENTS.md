@@ -4,6 +4,27 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 25.12.2026 (v0.1.34, UniDoc v0.2.1, engine pack 1.0.11): релиз опубликован — PdfToAll **0.1.34**
+(тег `v0.1.34`: `.deb` 63 647 350 Б, `.rpm` 63 742 288 Б, `.tar.gz` 62 446 329 Б, windows zip
+47 190 978 Б, NSIS 48 870 146 Б, MSI 50 106 368 Б, `SHA256SUMS.txt`), release/CI workflows
+`51651869657`/`51651862627` успешны; **engine pack 1.0.11** (`pdftoall-engines-1.0.11-windows-x64.zip`,
+1 812 625 388 Б, SHA-256 `9afa9cab189c9d259602e9e0c29286658df6a822a2728decafde6b6f8f4e4d3e`, workflow
+`engine-pack.yml` run `51652990018`) и **UniDoc v0.2.1** (CI-ассет `unidoc-engine-0.2.1-windows-x64.zip`,
+43 454 071 Б, SHA-256 `676b370e185fba0e4ad03e1964e37abf6264c1f5868bfcc218611536c0003241`, release run
+`51645965781`; закреплён в `UNIDOC_PACK_VERSION`/`UNIDOC_PACK_SHA256`). Исправлено форматирование UniDoc
+на двух реальных файлах (`Условия полетов в арктике 2022 год.pdf`, `document_1.pdf`): движок разделяет
+широкие разрывы форм/колонок, склеивает плотные ink-bbox абзацы, собирает строки TOC с номерами страниц,
+распознаёт многострочные вертикальные заголовки таблиц и выравнивает выключенные ячейки как justify;
+рендереры не растягивают буквы вместо пробелов, подбирают интерлиньяж/шрифт ячеек под фиксированную высоту
+строки и дают flow-строкам небольшой запас ширины. Тесты: Rust **262 passed**, PdfToAll **242 passed,
+1 skipped** с `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`/`ORT_DYLIB_PATH`, `ruff`/`node --check`/
+`version.py --check --tag 0.1.34` чистые, `unidoc_gate.py` exit 0. Live на установленной 0.1.34: pack
+1.0.10→1.0.11 из UI (кнопка снова enabled без reload), UniDoc 0.2.0→0.2.1 из UI (~7 с), `/health`
+`0.1.34`/все движки true; конвертация обоих файлов через backend (engine=unidoc, flow): арктика 3,7 с
+(76 стр. в Word и flow, и layout), `document_1` 0,45 с (2 стр.); TOC, поля формы, таблицы (стр. 28/29/51),
+вертикальные шапки, синяя рамка подписи и строки таблиц сверены с оригиналом. Подробности — в разделе
+«Что проверено запуском».
+
 Обновлено 24.12.2026 (v0.1.33, engine pack 1.0.10): релиз опубликован — PdfToAll **0.1.33** (тег
 `v0.1.33`: `.deb` 63 646 052 Б, `.rpm` 63 740 468 Б, `.tar.gz` 62 447 742 Б, windows zip
 47 188 862 Б, NSIS 48 880 180 Б, MSI 50 118 656 Б, `SHA256SUMS.txt`), release workflow run
@@ -329,13 +350,13 @@ false. Uninstaller NSIS (`installer-hooks.nsh`, `NSIS_HOOK_PREUNINSTALL`) уда
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.33`; релиз v0.1.33 опубликован с `.deb` (63 646 052 Б), `.rpm` (63 740 468 Б),
-`.tar.gz` (62 447 742 Б), windows `.zip` (47 188 862 Б), `PdfToAll_0.1.33_x64-setup.exe` (48 880 180 Б),
-`PdfToAll_0.1.33_x64_en-US.msi` (50 118 656 Б), `SHA256SUMS.txt` (579 Б) и
-**OCR engine pack 1.0.10** (`pdftoall-engines-1.0.10-windows-x64.zip`, 1 812 622 765 Б, SHA-256
-`04af005c5a1af3e601168c1d743e01b028aa5a8171069f29688356ad944c316c`, workflow `engine-pack.yml` run
-`51555674840`); в паке version 1.0.10 и код `pdftoall 0.1.33` с исправленным flow-DOCX. Предыдущий релиз
-v0.1.32 (engine pack 1.0.9) и более старые остаются в истории.
+Текущая версия `0.1.34`; релиз v0.1.34 опубликован с `.deb` (63 647 350 Б), `.rpm` (63 742 288 Б),
+`.tar.gz` (62 446 329 Б), windows `.zip` (47 190 978 Б), `PdfToAll_0.1.34_x64-setup.exe` (48 870 146 Б),
+`PdfToAll_0.1.34_x64_en-US.msi` (50 106 368 Б), `SHA256SUMS.txt` (579 Б) и
+**OCR engine pack 1.0.11** (`pdftoall-engines-1.0.11-windows-x64.zip`, 1 812 625 388 Б, SHA-256
+`9afa9cab189c9d259602e9e0c29286658df6a822a2728decafde6b6f8f4e4d3e`, workflow `engine-pack.yml` run
+`51652990018`); в паке version 1.0.11 и код `pdftoall 0.1.34` с исправленным форматированием. Предыдущий релиз
+v0.1.33 (engine pack 1.0.10, UniDoc 0.2.0) и более старые остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -474,7 +495,7 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   изображения max-width 100%, пунктирный `.md-page-break`, `@media print` page-break).
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
-  `ENGINE_PACK_VERSION=1.0.10`, `ENGINE_PACK_URL` → `v0.1.33/pdftoall-engines-1.0.10-windows-x64.zip` (актуально для 0.1.33; 1.0.9 остался на v0.1.32, 1.0.8 — на v0.1.31).
+  `ENGINE_PACK_VERSION=1.0.11`, `ENGINE_PACK_URL` → `v0.1.34/pdftoall-engines-1.0.11-windows-x64.zip` (актуально для 0.1.34; 1.0.10 остался на v0.1.33, 1.0.9 — на v0.1.32).
 - `render/markdown.py` (v0.1.31) — Markdown (`.md`): `_prepare_flow_blocks` для OCR-группировки,
   `_block_line_groups`/`_block_runs` (строки в абзац, маркеры списков снимаются с runs, inline-стили
   `TextRun`: `**bold**`, `*italic*`, `***both***`, `<u>`, `<span style="color:#...">`, моно `` `code` ``;
@@ -606,6 +627,26 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 
 ## Что проверено запуском
 
+- **v0.1.34 / UniDoc v0.2.1 (проверено 25.12.2026, реальные файлы из Downloads):**
+  проверены `Условия полетов в арктике 2022 год.pdf` (76 стр., 3 таблицы, TOC, 11 изображений) и
+  `document_1.pdf` (2 ландшафтные стр., сложная merged-форма, 2 таблицы, фоновая синяя рамка). В
+  `unidoc-engine` исправлены: широкие (>6em) разрывы формы/колонок в `lines.rs`; порог склейки абзацев
+  (1.25em gap + top pitch ≤2em) в `blocks.rs`; объединение same-row фрагментов TOC (`merge_toc_row_fragments`);
+  многострочные вертикальные заголовки (`cell_rotation` по x-кластерам) и `justify` для выключенных
+  многострочных ячеек, `center` для повёрнутых/шапок (`tables.rs`). В PdfToAll: `_fit_line_spacing`/
+  `_flow_line_char_spacing` не дают положительный трекинг на больших разрывах; `_layout_cell_line_pitch`/
+  `_cell_line_pitch` допускают ~1em интерлиньяж вместо fallback 1.28em (иначе обрезалась последняя строка);
+  `_fit_cell_font_size` подбирает полупунктовый кегль под ширину ячейки (5.8→5.5pt в узкой колонке формы);
+  flow-`render_prose` получает 4pt запас ширины, а 2-строчные justify-блоки идут через positional-ветку.
+  Визуально через Word COM (flow/layout DOCX→PDF, pdfium-страницы) сверено с оригиналом: TOC на 2 стр.
+  (страницы 3–4), таблицы стр. 28/29/51 (justify ячеек, вертикальные шапки, без обрезки строк), поля
+  формы (`Фамилия … КУСТОВСКИЙ` без letter-spacing), подпись/дата и синяя рамка `document_1` внутри
+  границ; арктика flow **76 стр.**, layout **76 стр.**; `document_1` flow/layout **2 стр.** Тесты:
+  Rust 262 passed; PdfToAll 242 passed, 1 skipped; `ruff`/`node --check`/`version.py --check --tag 0.1.34`
+  чистые; `benchmarks/unidoc_gate.py` — exit 0 (все gate PASS). Live-установка: NSIS 0.1.34, pack
+  1.0.10→1.0.11 из UI (кнопка сразу enabled), UniDoc 0.2.0→0.2.1 из UI (7 с), `/health` `0.1.34`
+  (`native/docling/marker/unidoc=true`), API-конвертация обоих файлов `engine=unidoc` flow — 200 OK
+  (3,7 с и 0,45 с). Релизы: PdfToAll `v0.1.34`, engine pack 1.0.11, UniDoc `v0.2.1`.
 - **v0.1.33 (проверено 24.12.2026):** исправлены и покрыты тестами 2 дефекта: (1)
   `desktop/web/app.js` — `installEnginePack`/`removeEnginePack` в `finally` после сброса
   `state.enginePackInstalling` вызывают `updateEnginePackStatus(state.enginePack)` (кнопка
