@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T20:27:04+00:00",
+  "generated_at": "2026-12-24T06:21:54+00:00",
   "machine": {
     "platform": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10",
@@ -12,8 +12,8 @@
     }
   },
   "warmup_seconds": {
-    "native": 0.082,
-    "unidoc": 0.077
+    "native": 0.083,
+    "unidoc": 0.06
   },
   "documents": [
     {
@@ -88,24 +88,24 @@
       "avg_order": 0.5762,
       "avg_table_recall": 0.6,
       "avg_table_cell_accuracy": 0.6,
-      "total_seconds": 0.875,
-      "avg_seconds": 0.125
+      "total_seconds": 0.892,
+      "avg_seconds": 0.127
     },
     "unidoc": {
       "documents_ok": 7,
       "documents_total": 7,
-      "avg_text_f1": 0.994,
-      "avg_order": 0.994,
+      "avg_text_f1": 0.9947,
+      "avg_order": 0.9947,
       "avg_table_recall": 1.0,
       "avg_table_cell_accuracy": 0.9875,
-      "total_seconds": 7.724,
-      "avg_seconds": 1.103
+      "total_seconds": 7.866,
+      "avg_seconds": 1.124
     }
   },
   "results": {
     "native": {
       "digital_report": {
-        "seconds": 0.071,
+        "seconds": 0.079,
         "chars": 680,
         "scanned": false,
         "tables": 1,
@@ -122,7 +122,7 @@
         "auto_choice": "native"
       },
       "two_column": {
-        "seconds": 0.055,
+        "seconds": 0.06,
         "chars": 801,
         "scanned": false,
         "tables": 0,
@@ -139,7 +139,7 @@
         "auto_choice": "docling"
       },
       "tables": {
-        "seconds": 0.058,
+        "seconds": 0.057,
         "chars": 322,
         "scanned": false,
         "tables": 2,
@@ -156,7 +156,7 @@
         "auto_choice": "native"
       },
       "three_column": {
-        "seconds": 0.045,
+        "seconds": 0.041,
         "chars": 589,
         "scanned": false,
         "tables": 0,
@@ -173,7 +173,7 @@
         "auto_choice": "docling"
       },
       "cyrillic_digital": {
-        "seconds": 0.069,
+        "seconds": 0.066,
         "chars": 267,
         "scanned": false,
         "tables": 1,
@@ -190,7 +190,7 @@
         "auto_choice": "native"
       },
       "scan_cyrillic": {
-        "seconds": 0.391,
+        "seconds": 0.355,
         "chars": 0,
         "scanned": true,
         "tables": 0,
@@ -207,7 +207,7 @@
         "auto_choice": "marker"
       },
       "scan_english": {
-        "seconds": 0.186,
+        "seconds": 0.234,
         "chars": 0,
         "scanned": true,
         "tables": 0,
@@ -226,7 +226,7 @@
     },
     "unidoc": {
       "digital_report": {
-        "seconds": 0.055,
+        "seconds": 0.059,
         "chars": 680,
         "scanned": false,
         "tables": 1,
@@ -243,7 +243,7 @@
         "auto_choice": "native"
       },
       "two_column": {
-        "seconds": 0.048,
+        "seconds": 0.05,
         "chars": 801,
         "scanned": false,
         "tables": 0,
@@ -277,7 +277,7 @@
         "auto_choice": "native"
       },
       "three_column": {
-        "seconds": 0.043,
+        "seconds": 0.048,
         "chars": 589,
         "scanned": false,
         "tables": 0,
@@ -294,7 +294,7 @@
         "auto_choice": "docling"
       },
       "cyrillic_digital": {
-        "seconds": 0.048,
+        "seconds": 0.053,
         "chars": 267,
         "scanned": false,
         "tables": 1,
@@ -311,7 +311,7 @@
         "auto_choice": "native"
       },
       "scan_cyrillic": {
-        "seconds": 3.531,
+        "seconds": 3.57,
         "chars": 267,
         "scanned": true,
         "tables": 1,
@@ -328,16 +328,16 @@
         "auto_choice": "marker"
       },
       "scan_english": {
-        "seconds": 3.943,
-        "chars": 560,
+        "seconds": 4.03,
+        "chars": 563,
         "scanned": true,
         "tables": 1,
-        "text_f1": 0.9792,
-        "order": 0.9792,
-        "precision": 0.9895,
-        "recall": 0.9691,
+        "text_f1": 0.9845,
+        "order": 0.9845,
+        "precision": 0.9896,
+        "recall": 0.9794,
         "expected_words": 97,
-        "actual_words": 95,
+        "actual_words": 96,
         "table_recall": 1.0,
         "table_cell_accuracy": 1.0,
         "tables_expected": 1,

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T20:28:15+00:00",
+  "generated_at": "2026-12-24T06:18:55+00:00",
   "machine": {
     "platform": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10",
@@ -230,8 +230,8 @@
     "unidoc": {
       "documents_ok": 8,
       "documents_total": 8,
-      "total_seconds": 47.969,
-      "avg_seconds": 5.996,
+      "total_seconds": 50.001,
+      "avg_seconds": 6.25,
       "total_chars": 29856,
       "total_tables": 0,
       "total_images": 0
@@ -240,7 +240,7 @@
   "results": {
     "unidoc": {
       "un_udhr_en": {
-        "seconds": 0.204,
+        "seconds": 0.087,
         "chars": 3050,
         "tables": 0,
         "pages": 2,
@@ -248,7 +248,7 @@
         "scanned": false
       },
       "un_udhr_ru": {
-        "seconds": 0.249,
+        "seconds": 0.116,
         "chars": 5217,
         "tables": 0,
         "pages": 2,
@@ -256,7 +256,7 @@
         "scanned": false
       },
       "un_udhr_fr": {
-        "seconds": 0.197,
+        "seconds": 0.08,
         "chars": 3433,
         "tables": 0,
         "pages": 2,
@@ -264,7 +264,7 @@
         "scanned": false
       },
       "un_udhr_es": {
-        "seconds": 0.182,
+        "seconds": 0.083,
         "chars": 3234,
         "tables": 0,
         "pages": 2,
@@ -272,7 +272,7 @@
         "scanned": false
       },
       "scan_udhr_en": {
-        "seconds": 12.562,
+        "seconds": 10.942,
         "chars": 3050,
         "tables": 0,
         "pages": 2,
@@ -282,7 +282,7 @@
         "ocr_order": 1.0
       },
       "scan_udhr_ru": {
-        "seconds": 15.057,
+        "seconds": 16.421,
         "chars": 5208,
         "tables": 0,
         "pages": 2,
@@ -292,7 +292,7 @@
         "ocr_order": 0.9596
       },
       "scan_udhr_fr": {
-        "seconds": 8.883,
+        "seconds": 10.853,
         "chars": 3433,
         "tables": 0,
         "pages": 2,
@@ -302,7 +302,7 @@
         "ocr_order": 1.0
       },
       "scan_udhr_es": {
-        "seconds": 10.635,
+        "seconds": 11.419,
         "chars": 3231,
         "tables": 0,
         "pages": 2,

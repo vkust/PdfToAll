@@ -241,15 +241,32 @@ Gettysburg Address, сравнения с LibreOffice и Stirling-PDF); API-side
 JSON `pdftoall-document/1`; PdfToAll вызывает `unidoc-engine parse <файл> --json` и переводит JSON в
 `Document` (рендеры DOCX/XLSX/PPTX/MD общие). Включается **только явно** (`-e unidoc`, `engine=unidoc`,
 пункт UI `UniDoc`); `auto` и engine pack не изменялись — `auto` выбирает `native`/`docling`/`marker`.
-Сборка/упаковка: `scripts/fetch_models.py`, `scripts/package.ps1` (zip `dist/unidoc-engine-0.1.0-windows-x64.zip`,
-34.2 МиБ, exe + ONNX Runtime 1.31 DLL + `pdfium.dll` + модели OCR; в git не коммитится); для тестов/OCR нужен
-`ORT_DYLIB_PATH` или DLL рядом с exe. Подробности, переменные `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`, отчёты
-и ограничения — в `docs/unidoc.md` и `docs/unidoc_*_benchmark.md`. Итоги Phase 1 (23.12.2026):
-`benchmarks/unidoc_gate.py` exit 0 (`quarterly-review` F1/order 1.0 и 2 таблицы; arXiv ResNet 0.9931/0.9816,
-BERT 0.9840/0.9744 против docling; «Условия полетов в арктике 2022» 0.9984/0.9981, 76 стр., 3 таблицы);
-синтетика 7/7 avg F1/order 0.994; OCR UDHR `--check` exit 0 (avg F1 0.9927/order 0.9875); публичный корпус
-7/7 без ошибок; degraded/camera/handwriting без гейтов (F1 0.02–0.47 — известное ограничение Phase 1).
-Тесты: `unidoc-engine` 185 passed, PdfToAll 178 passed / 1 skipped с `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`.
+**Phase 2 (v0.2.0, 24.12.2026)** завершена: адаптивная OCR-предобработка (наклон/тени/шум/апскейл,
+обратимая карта координат), тайлинг детектора, compact fallback `rec_en` (`role: fallback`, height 68),
+таблицы/формы (секции бланков, частичные/открытые границы, безлинейные таблицы, OCR-таблицы с тёмной
+шапкой), `unidoc-types` (layout без PDFium/ORT), `forbid(unsafe_code)`, потоковый JSON CLI,
+`scripts/verify_package.py`, release workflow, установка UniDoc-пакета из UI/API (`src/pdftoall/unidoc_pack.py`,
+`GET/POST/DELETE /unidoc-pack`, `%LOCALAPPDATA%\PdfToAll\unidoc`, проверка SHA-256/zip-slip/лимитов,
+атомарная замена, `PDFTOALL_UNIDOC_*`/`UNIDOC_TIMEOUT`). Итоговые гейты (release exe, CPU): dirty
+**0.9698/0.8847**, camera **0.9617/0.9147**, handwriting **0.5848/0.5363**, таблицы public **8/10 recall
+0.8000, 0 ложных** (0.80 — структурный максимум: 5 «таблиц» native — панели рисунка BERT), clean OCR
+**0.9927/0.9875**, synthetic 7/7 **0.9947/0.9947** recall 1.000 cell 0.9875; `unidoc_gate.py` 4/4 PASS
+(quarterly 1.0/1.0; arXiv ResNet 0.9931/0.9816, BERT 0.9840/0.9744; arctic 0.9984/0.9981, 76 стр./3 табл.);
+публичный корпус 7/7 без ошибок (18.1 с, 8 таблиц). Память: arctic 76 стр. ~35.4 МБ, A4 200 dpi скан
+~283.4 МБ (≤500 МБ); холодный старт цифрового PDF 136 мс (≤300 мс). Локальный GNU-пакет `0.2.0`:
+`dist/unidoc-engine-0.2.0-windows-x64.zip` — 18 записей, **43 213 760 Б (41.21 MiB)**, SHA-256
+`2f99238b1b6f9793369fd66a6780ebcc9dadfaae0a4cf9b45c43b74c5414f711` (в git не коммитится; модели 8 файлов,
+29 694 871 Б; `docs/benchmark.md` в zip не входит). **Релиз `v0.2.0` ещё не опубликован**: CI-ассет
+(MSVC) будет иметь другой SHA, поэтому `UNIDOC_PACK_SHA256` в `src/pdftoall/unidoc_pack.py` пуст и
+установка из UI/API по умолчанию отказывает до заполнения SHA из `.zip.sha256` релиза; локально/в
+разработке — `PDFTOALL_UNIDOC_PACK_URL=file://…zip` + `PDFTOALL_UNIDOC_PACK_SHA256`. Без двойного env —
+ручная распаковка в `%LOCALAPPDATA%\PdfToAll\unidoc` + `VERSION=0.2.0`. Тесты: `unidoc-engine`
+**256 passed** (`cargo test --workspace --locked`), PdfToAll **216 passed, 1 skipped** с
+`UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`/`ORT_DYLIB_PATH` (214 passed, 3 skipped без бинарника),
+`ruff`/`node --check` чистые. Отчёты/доки: `docs/unidoc.md`, `docs/unidoc_phase2_gate.md`
+(`benchmarks/unidoc_phase2_results.json`, baseline FAIL — `docs/unidoc_phase2_baseline.md`),
+`docs/unidoc_*_benchmark.md` (перегенерированы), `unidoc-engine/docs/benchmark.md`; рекомендация по
+включению в `auto` (без изменений кода до одобрения) — `docs/superpowers/specs/2026-12-24-unidoc-auto-decision.md`.
 
 ## Что это за проект
 

@@ -1,0 +1,265 @@
+{
+  "generated_at": "2026-12-24T06:15:02+00:00",
+  "engine": "unidoc",
+  "binary": "C:\\Users\\vkust\\AppData\\Local\\Temp\\opencode\\unidoc-target\\release\\unidoc-engine.exe",
+  "models_dir": "C:\\Users\\vkust\\Yandex.Disk\\projects\\unidoc-engine\\models",
+  "corpus": "benchmarks/public_corpus",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "pdftoall_version": "0.1.31",
+  "thresholds": {
+    "min_dirty_f1": 0.85,
+    "min_dirty_order": 0.85,
+    "min_camera_f1": 0.85,
+    "min_camera_order": 0.85,
+    "min_handwriting_f1": 0.55,
+    "min_handwriting_order": 0.5,
+    "min_table_recall": 0.8,
+    "arxiv_pages": 4
+  },
+  "ok": true,
+  "failed": [],
+  "failures": [],
+  "gates": {
+    "dirty": {
+      "ok": true,
+      "avg_f1": 0.9698,
+      "avg_order": 0.8847,
+      "min_f1": 0.85,
+      "min_order": 0.85,
+      "documents_ok": 4,
+      "documents_total": 4,
+      "checks": {
+        "avg_f1": true,
+        "avg_order": true,
+        "no_errors": true
+      },
+      "failures": [],
+      "documents": {
+        "dirty_udhr_en": {
+          "pages": 1,
+          "chars": 1726,
+          "tables": 0,
+          "seconds": 6.852,
+          "text_f1": 0.9911,
+          "order": 0.8988,
+          "precision": 0.9929,
+          "recall": 0.9894,
+          "expected_words": 282,
+          "actual_words": 281
+        },
+        "dirty_udhr_ru": {
+          "pages": 1,
+          "chars": 3580,
+          "tables": 0,
+          "seconds": 10.894,
+          "text_f1": 0.9223,
+          "order": 0.729,
+          "precision": 0.9052,
+          "recall": 0.94,
+          "expected_words": 467,
+          "actual_words": 485
+        },
+        "dirty_udhr_fr": {
+          "pages": 1,
+          "chars": 2150,
+          "tables": 0,
+          "seconds": 7.242,
+          "text_f1": 0.9728,
+          "order": 0.9619,
+          "precision": 0.9754,
+          "recall": 0.9701,
+          "expected_words": 368,
+          "actual_words": 366
+        },
+        "dirty_udhr_es": {
+          "pages": 1,
+          "chars": 1760,
+          "tables": 0,
+          "seconds": 6.938,
+          "text_f1": 0.9932,
+          "order": 0.949,
+          "precision": 0.9932,
+          "recall": 0.9932,
+          "expected_words": 294,
+          "actual_words": 294
+        }
+      }
+    },
+    "camera": {
+      "ok": true,
+      "avg_f1": 0.9617,
+      "avg_order": 0.9147,
+      "min_f1": 0.85,
+      "min_order": 0.85,
+      "documents_ok": 4,
+      "documents_total": 4,
+      "checks": {
+        "avg_f1": true,
+        "avg_order": true,
+        "no_errors": true
+      },
+      "failures": [],
+      "documents": {
+        "camera_udhr_en": {
+          "pages": 1,
+          "chars": 1726,
+          "tables": 0,
+          "seconds": 7.051,
+          "text_f1": 0.9929,
+          "order": 0.9681,
+          "precision": 0.9929,
+          "recall": 0.9929,
+          "expected_words": 282,
+          "actual_words": 282
+        },
+        "camera_udhr_ru": {
+          "pages": 1,
+          "chars": 3575,
+          "tables": 0,
+          "seconds": 11.336,
+          "text_f1": 0.8737,
+          "order": 0.7221,
+          "precision": 0.8592,
+          "recall": 0.8887,
+          "expected_words": 467,
+          "actual_words": 483
+        },
+        "camera_udhr_fr": {
+          "pages": 1,
+          "chars": 2154,
+          "tables": 0,
+          "seconds": 7.552,
+          "text_f1": 0.9905,
+          "order": 0.9823,
+          "precision": 0.9918,
+          "recall": 0.9891,
+          "expected_words": 368,
+          "actual_words": 367
+        },
+        "camera_udhr_es": {
+          "pages": 1,
+          "chars": 1761,
+          "tables": 0,
+          "seconds": 7.534,
+          "text_f1": 0.9898,
+          "order": 0.9864,
+          "precision": 0.9898,
+          "recall": 0.9898,
+          "expected_words": 294,
+          "actual_words": 294
+        }
+      }
+    },
+    "handwriting": {
+      "ok": true,
+      "avg_f1": 0.5848,
+      "avg_order": 0.5363,
+      "min_f1": 0.55,
+      "min_order": 0.5,
+      "documents_ok": 1,
+      "documents_total": 1,
+      "checks": {
+        "avg_f1": true,
+        "avg_order": true,
+        "no_errors": true
+      },
+      "failures": [],
+      "documents": {
+        "gettysburg_bliss": {
+          "pages": 3,
+          "chars": 1571,
+          "tables": 0,
+          "seconds": 13.887,
+          "text_f1": 0.5848,
+          "order": 0.5363,
+          "precision": 0.5808,
+          "recall": 0.5889,
+          "expected_words": 287,
+          "actual_words": 291
+        }
+      }
+    },
+    "tables": {
+      "ok": true,
+      "native_total": 10,
+      "unidoc_total": 8,
+      "recall": 0.8,
+      "min_recall": 0.8,
+      "recall_ok": true,
+      "false_positive_ok": true,
+      "false_positives": [],
+      "zero_native_documents": [
+        "arxiv_attention",
+        "arxiv_resnet",
+        "un_udhr_ru",
+        "un_udhr_en",
+        "scan_udhr_ru"
+      ],
+      "checks": {
+        "recall": true,
+        "no_false_positives": true,
+        "no_errors": true
+      },
+      "failures": [],
+      "documents": {
+        "arxiv_attention": {
+          "native_tables": 0,
+          "unidoc_tables": 0,
+          "native_pages": 4,
+          "unidoc_pages": 4,
+          "native_seconds": 1.968,
+          "unidoc_seconds": 0.411
+        },
+        "arxiv_resnet": {
+          "native_tables": 0,
+          "unidoc_tables": 0,
+          "native_pages": 4,
+          "unidoc_pages": 4,
+          "native_seconds": 2.482,
+          "unidoc_seconds": 0.352
+        },
+        "arxiv_bert": {
+          "native_tables": 5,
+          "unidoc_tables": 0,
+          "native_pages": 4,
+          "unidoc_pages": 4,
+          "native_seconds": 3.633,
+          "unidoc_seconds": 0.308
+        },
+        "irs_w9": {
+          "native_tables": 5,
+          "unidoc_tables": 8,
+          "native_pages": 4,
+          "unidoc_pages": 4,
+          "native_seconds": 3.113,
+          "unidoc_seconds": 0.423
+        },
+        "un_udhr_ru": {
+          "native_tables": 0,
+          "unidoc_tables": 0,
+          "native_pages": 2,
+          "unidoc_pages": 2,
+          "native_seconds": 0.606,
+          "unidoc_seconds": 0.12
+        },
+        "un_udhr_en": {
+          "native_tables": 0,
+          "unidoc_tables": 0,
+          "native_pages": 4,
+          "unidoc_pages": 4,
+          "native_seconds": 0.388,
+          "unidoc_seconds": 0.09
+        },
+        "scan_udhr_ru": {
+          "native_tables": 0,
+          "unidoc_tables": 0,
+          "native_pages": 2,
+          "unidoc_pages": 2,
+          "native_seconds": 0.878,
+          "unidoc_seconds": 16.042
+        }
+      }
+    }
+  }
+}

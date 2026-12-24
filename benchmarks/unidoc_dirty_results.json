@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T20:31:07+00:00",
+  "generated_at": "2026-12-24T06:25:21+00:00",
   "machine": {
     "platform": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10",
@@ -167,9 +167,9 @@
     "unidoc": {
       "documents_ok": 4,
       "documents_total": 4,
-      "total_seconds": 26.802,
-      "avg_seconds": 6.7,
-      "total_chars": 2743,
+      "total_seconds": 32.214,
+      "avg_seconds": 8.053,
+      "total_chars": 9216,
       "total_tables": 0,
       "total_images": 0
     }
@@ -177,44 +177,44 @@
   "results": {
     "unidoc": {
       "dirty_udhr_en": {
-        "seconds": 5.931,
-        "chars": 854,
+        "seconds": 6.829,
+        "chars": 1726,
         "tables": 0,
         "pages": 1,
         "images": 0,
         "scanned": true,
-        "ocr_text_f1": 0.1593,
-        "ocr_order": 0.1283
+        "ocr_text_f1": 0.9911,
+        "ocr_order": 0.8988
       },
       "dirty_udhr_ru": {
-        "seconds": 9.643,
-        "chars": 196,
+        "seconds": 11.036,
+        "chars": 3580,
         "tables": 0,
         "pages": 1,
         "images": 0,
         "scanned": true,
-        "ocr_text_f1": 0.024,
-        "ocr_order": 0.024
+        "ocr_text_f1": 0.9223,
+        "ocr_order": 0.729
       },
       "dirty_udhr_fr": {
-        "seconds": 5.73,
-        "chars": 1386,
+        "seconds": 7.272,
+        "chars": 2150,
         "tables": 0,
         "pages": 1,
         "images": 0,
         "scanned": true,
-        "ocr_text_f1": 0.2208,
-        "ocr_order": 0.1244
+        "ocr_text_f1": 0.9728,
+        "ocr_order": 0.9619
       },
       "dirty_udhr_es": {
-        "seconds": 5.498,
-        "chars": 307,
+        "seconds": 7.077,
+        "chars": 1760,
         "tables": 0,
         "pages": 1,
         "images": 0,
         "scanned": true,
-        "ocr_text_f1": 0.112,
-        "ocr_order": 0.0784
+        "ocr_text_f1": 0.9932,
+        "ocr_order": 0.949
       }
     }
   }

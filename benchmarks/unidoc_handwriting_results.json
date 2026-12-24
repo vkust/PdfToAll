@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T20:32:18+00:00",
+  "generated_at": "2026-12-24T06:24:21+00:00",
   "machine": {
     "platform": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10",
@@ -22,10 +22,8 @@
   "engines": [
     "unidoc"
   ],
-  "ids": [
-    "gettysburg_bliss"
-  ],
-  "max_pages": 0,
+  "ids": [],
+  "max_pages": 4,
   "truncated": {
     "gettysburg_bliss": false
   },
@@ -69,9 +67,9 @@
     "unidoc": {
       "documents_ok": 1,
       "documents_total": 1,
-      "total_seconds": 10.169,
-      "avg_seconds": 10.169,
-      "total_chars": 1535,
+      "total_seconds": 13.809,
+      "avg_seconds": 13.809,
+      "total_chars": 1571,
       "total_tables": 0,
       "total_images": 0
     }
@@ -79,14 +77,14 @@
   "results": {
     "unidoc": {
       "gettysburg_bliss": {
-        "seconds": 10.169,
-        "chars": 1535,
+        "seconds": 13.809,
+        "chars": 1571,
         "tables": 0,
         "pages": 3,
         "images": 0,
         "scanned": true,
-        "ocr_text_f1": 0.4685,
-        "ocr_order": 0.4336
+        "ocr_text_f1": 0.5848,
+        "ocr_order": 0.5363
       }
     }
   }
