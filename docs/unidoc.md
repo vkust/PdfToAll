@@ -195,41 +195,39 @@ dev-сборке) или платформа не Windows, кнопка уста�
 показывает «Обновите OCR-движки (engine pack), чтобы управлять UniDoc из
 приложения» и скрывает кнопки.
 
-**Состояние на 2026-12-24 (ветка `release-0.1.32`, подготовка релиза; без
-push/тега/сборки engine pack):**
+**Состояние на 2026-12-24 (релизы опубликованы):**
 
-1. **Версия приложения 0.1.32 поднята (сделано в ветке):** в
-   `src/pdftoall/__init__.py` `__version__ = "0.1.32"`; выполнен
-   `python packaging/version.py --write` (синхронизированы `Cargo.toml` и
-   `Cargo.lock`), обновлены README/README.en/AGENTS. Проверка:
-   `python packaging/version.py --check --tag 0.1.32` → `version ok: 0.1.32`.
-   Осталось: merge `release-0.1.32` в `main`, push и тег `v0.1.32`.
-2. **Константы engine pack подняты (сделано в ветке):** в
-   `desktop/src-tauri/src/main.rs` `ENGINE_PACK_VERSION = "1.0.9"` и
-   `ENGINE_PACK_URL = https://github.com/vkust/PdfToAll/releases/download/v0.1.32/pdftoall-engines-1.0.9-windows-x64.zip`;
-   дефолты `.github/workflows/engine-pack.yml` — `tag=v0.1.32`,
-   `version=1.0.9`. Пользователи с pack 1.0.8 увидят обновление OCR-движков,
-   а новый pack получит `/unidoc-pack` и актуальный `pdftoall`.
-3. **Опубликовать релиз приложения `v0.1.32` и пересобрать engine pack
-   (ожидает):** после merge/push тега `v0.1.32` (release workflow собирает
-   установщики и создаёт GitHub Release) запустить из merged `main`:
-   `gh workflow run engine-pack.yml -f tag=v0.1.32 -f version=1.0.9 --ref main`;
-   дождаться успеха и проверить, что в релиз `v0.1.32` загружены
-   `pdftoall-engines-1.0.9-windows-x64.zip` и `.sha256` (<2 ГиБ, `--clobber`
-   при повторном запуске). Старый pack 1.0.8 остаётся на `v0.1.31`; после
-   обновления `/health` нового backend отдаёт `engines.unidoc` и
-   `/unidoc-pack` работает.
-4. **UniDoc `v0.2.0` опубликован, SHA закреплён (сделано 2026-12-24):**
-   CI-ассет `unidoc-engine-0.2.0-windows-x64.zip` — **43 442 649 Б**, SHA-256
+1. **PdfToAll v0.1.32 опубликован:** merge `release-0.1.32` → `main`, тег `v0.1.32`
+   (release workflow зелёный); ассеты: `pdftoall_0.1.32_amd64.deb` (63 643 374 Б),
+   `pdftoall-0.1.32-1.x86_64.rpm` (63 738 837 Б), `pdftoall-0.1.32-linux-x86_64.tar.gz`
+   (62 442 579 Б), `pdftoall-0.1.32-windows-x64.zip` (47 187 138 Б),
+   `PdfToAll_0.1.32_x64-setup.exe` (48 877 311 Б), `PdfToAll_0.1.32_x64_en-US.msi` (50 114 560 Б),
+   `SHA256SUMS.txt` (579 Б). В коде/`Cargo.toml`/`Cargo.lock` — 0.1.32; `ENGINE_PACK_VERSION=1.0.9`,
+   `ENGINE_PACK_URL` → `v0.1.32/pdftoall-engines-1.0.9-windows-x64.zip`.
+2. **Engine pack 1.0.9 опубликован:** workflow `engine-pack.yml` (run `51544525836`, `tag=v0.1.32`,
+   `version=1.0.9`) собрал и приложил к релизу `v0.1.32`:
+   `https://github.com/vkust/PdfToAll/releases/download/v0.1.32/pdftoall-engines-1.0.9-windows-x64.zip`
+   — **1 812 621 609 Б**, SHA-256
+   `625c6b92c61210b3ea545d65895d0bab4ab4774e097935c9876adc1b8b539bc6`
+   (`.sha256`, 106 Б). Range-проверка удалённого ZIP подтвердила внутри
+   `pdftoall 0.1.32` и `/unidoc-pack` endpoints; старый pack 1.0.8 на `v0.1.31`
+   отдаёт `/unidoc-pack` → 404 (UI показывает «Обновите OCR-движки (engine pack)…»).
+3. **UniDoc v0.2.0 опубликован, SHA закреплён:** CI-ассет
+   `unidoc-engine-0.2.0-windows-x64.zip` — **43 442 649 Б**, SHA-256
    `b80dbd97281c1a5741b2115f26737400066068093d3883566e8008a1ea3c2e50`;
-   константа `UNIDOC_PACK_SHA256` в `src/pdftoall/unidoc_pack.py` заполнена
-   этим SHA (подробности и команды — в следующем разделе).
-5. **Перепроверить (осталось):** после публикации engine pack 1.0.9 — CDP- и
-   API-проверка установки/удаления/конвертации UniDoc на реальном релизном URL
-   `v0.2.0` и pack 1.0.9 (включая обновление с 1.0.8 и сообщение 404 на
-   старом API). Юнит-/API-тесты с закреплённым SHA уже зелёные:
-   `pytest -q` — **240 passed, 1 skipped** с `UNIDOC_ENGINE_BIN`
-   (238 passed, 3 skipped без бинарника).
+   константа `UNIDOC_PACK_SHA256` заполнена (подробности — в следующем разделе).
+4. **Live CDP/API-проверка выполнена (2026-12-24):** backend из engine pack 1.0.9
+   (`pack109\python\python.exe -m pdftoall serve`) + UI `desktop/web` + Edge headless CDP:
+   `/health` 0.1.32 `engines.unidoc=false` → установка из UI с реального релизного URL
+   `v0.2.0` (сверка закреплённого SHA, ~9 с) → `Установлен движок UniDoc v0.2.0`,
+   пункт `unidoc` включился, `/health` `unidoc=true` → конвертация `quarterly-review.pdf`
+   в `auto` (UniDoc) дала вкладки DOCX/XLSX/PPTX/MD и MD-предпросмотр с «Quarterly
+   Operations Review» → удаление из UI: `unidoc=false`, пункт снова disabled. Старый
+   pack 1.0.8 (`127.0.0.1:8765/unidoc-pack`) подтверждён как HTTP 404.
+5. **Тесты:** PdfToAll `pytest -q -o addopts=""` — **240 passed, 1 skipped** с
+   `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`/`ORT_DYLIB_PATH` (238 passed, 3 skipped без
+   бинарника), `ruff`/`node --check`/`version.py --check --tag 0.1.32` чистые;
+   `unidoc-engine` — **256 passed** (`cargo test --workspace --locked`).
 
 ### Публикация релиза UniDoc и закрепление SHA (выполнено 2026-12-24)
 
@@ -262,10 +260,11 @@ push/тега/сборки engine pack):**
    `python packaging/version.py --check --tag 0.1.32` → `version ok: 0.1.32`.
    Установка из UI/API на Windows x64 теперь работает по умолчанию без
    env-переменных.
-4. **Live-проверка на реальном URL (осталось):** после публикации `v0.1.32` и
-   engine pack 1.0.9 — CDP/`/unidoc-pack`: установка с релизного URL `v0.2.0`
-   (сверка SHA), удаление и конвертация `engine=unidoc`, включая обновление с
-   pack 1.0.8 и сообщение 404 на старом API.
+4. **Live-проверка на реальном URL (выполнена 2026-12-24):** backend из engine
+   pack 1.0.9 + UI + Edge CDP: установка с релизного URL `v0.2.0` (сверка SHA),
+   удаление и конвертация в `auto` → UniDoc; старый pack 1.0.8 отдаёт 404 на
+   `/unidoc-pack` (UI показывает «Обновите OCR-движки (engine pack)…»).
+   Подробности — в разделе «Состояние на 2026-12-24» выше.
 
 **Локальная/офлайн-установка (dev/тесты, в обход релизного URL):** распакуйте
 доверенный архив в каталог пакета (по умолчанию `%LOCALAPPDATA%\PdfToAll\unidoc`)
