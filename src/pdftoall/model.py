@@ -115,6 +115,7 @@ class TextRun:
     italic: bool = False
     underline: bool = False
     color: str = ""          # "#RRGGBB" or empty for automatic/black
+    rise: float = 0.0        # vertical baseline shift in points (superscript > 0)
 
 
 @dataclass
@@ -125,6 +126,12 @@ class TextLine:
     bbox: BBox = (0.0, 0.0, 0.0, 0.0)
     baseline: float = 0.0     # baseline y (top-left origin), 0 when unavailable
     marker_body_x: float = 0.0  # x of body text after a bullet marker
+    tab_stops: list[float] = field(default_factory=list)  # absolute x positions of merged fragments
+    # Absolute (x0, x1) boxes of the whitespace-separated tokens of `text`,
+    # taken from the source PDF text layer. Empty when unavailable (OCR or
+    # tests building synthetic lines). Flow DOCX uses them to reproduce the
+    # source's uneven word gaps and indents instead of uniform justification.
+    word_boxes: list[tuple[float, float]] = field(default_factory=list)
     font_size: float = 0.0
     font_name: str = ""
     bold: bool = False
@@ -156,6 +163,10 @@ class TableCell:
     line_pitch: float = 0.0   # baseline-to-baseline pitch for multi-line text
     rotation: float = 0.0      # text direction in degrees (0/90/270, 90 = bottom-to-top)
     runs: list[TextRun] = field(default_factory=list)
+    text_top_offset: float = 0.0  # source text top - cell bbox top (points)
+    # Per visual line (aligned with cell_visual_lines) token x-extents from the
+    # source PDF; lets flow table cells reproduce uneven justification gaps.
+    line_word_boxes: list[list[tuple[float, float]]] = field(default_factory=list)
 
 
 @dataclass

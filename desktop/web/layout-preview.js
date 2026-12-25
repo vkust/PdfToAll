@@ -562,21 +562,55 @@ async function renderLayoutDocument(xmlDoc, zip, container) {
   return host;
 }
 
+function docxCoreMode(coreXml) {
+  if (!coreXml) return null;
+  const match = /<cp:category>([^<]*)<\/cp:category>/i.exec(coreXml);
+  const value = (match?.[1] || '').trim().toLowerCase();
+  if (value.includes('pdftoall docx flow')) return 'flow';
+  if (value.includes('pdftoall docx layout')) return 'layout';
+  return null;
+}
+
+function hasBodyTextOutsideLayoutContainers(xmlDoc) {
+  const texts = xmlDoc.getElementsByTagNameNS(NS.w, 't');
+  for (const node of texts) {
+    if (!(node.textContent || '').trim()) continue;
+    let parent = node.parentNode;
+    let inLayoutContainer = false;
+    while (parent && parent.nodeType === 1) {
+      const name = local(parent);
+      if (name === 'txbxContent' || name === 'tbl') {
+        inLayoutContainer = true;
+        break;
+      }
+      if (name === 'body') break;
+      parent = parent.parentNode;
+    }
+    if (!inLayoutContainer) return true;
+  }
+  return false;
+}
+
 export async function tryRenderLayoutDocx(data, container) {
   if (!window.JSZip) return false;
   const zip = await window.JSZip.loadAsync(data);
   const docFile = zip.file('word/document.xml');
   if (!docFile) return false;
   const documentXml = await docFile.async('string');
-  // A flow DOCX may now contain anchored images too (page background
-  // decoration), so only trigger the absolute layout renderer when the
-  // document actually has layout constructs: VML textboxes/pict or
-  // floating tables. An image-only layout DOCX has no text, only anchors.
+  const coreFile = zip.file('docProps/core.xml');
+  const explicitMode = docxCoreMode(coreFile ? await coreFile.async('string') : '');
+  if (explicitMode === 'flow') return false;
+  // A flow DOCX may contain VML furniture (w:pict) or an anchored page
+  // background while its body remains ordinary editable paragraphs. Only
+  // layout DOX has all body text inside VML textboxes or floating tables.
   const hasText = /<w:t[\s>]/.test(documentXml);
   const hasLayoutConstruct = /w:txbxContent|w:pict|w:tblpPr/.test(documentXml);
-  if (!hasLayoutConstruct && !(hasText === false && /wp:anchor/.test(documentXml))) return false;
+  if (explicitMode !== 'layout') {
+    if (!hasLayoutConstruct && !(hasText === false && /wp:anchor/.test(documentXml))) return false;
+  }
   const xmlDoc = new DOMParser().parseFromString(documentXml, 'application/xml');
   if (xmlDoc.getElementsByTagName('parsererror').length) return false;
+  if (explicitMode !== 'layout' && hasBodyTextOutsideLayoutContainers(xmlDoc)) return false;
   await renderLayoutDocument(xmlDoc, zip, container);
   return true;
 }

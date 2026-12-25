@@ -1059,11 +1059,14 @@ def _parse_unidoc(path: str) -> Document:
     except (json.JSONDecodeError, ValueError) as exc:
         raise EngineError(f"unidoc returned invalid JSON: {exc}") from exc
     try:
-        return _document_from_unidoc_payload(payload)
+        document = _document_from_unidoc_payload(payload)
     except EngineError:
         raise
     except (TypeError, ValueError, KeyError) as exc:
         raise EngineError(f"invalid unidoc payload: {exc}") from exc
+    if not document.source or not os.path.isfile(document.source):
+        document.source = path
+    return document
 
 
 # ---------------------------------------------------------------- registry

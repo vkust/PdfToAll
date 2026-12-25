@@ -92,8 +92,9 @@ def test_flow_docx_preserves_form_positions_colors_and_table(merged_form_pdf, tm
     assert 'w:shd' not in xml  # no invented header fill when the PDF is white
     assert 'w:trHeight w:val="1200" w:hRule="exact"' in xml
     assert 'w:trHeight w:val="1600" w:hRule="exact"' in xml
-    # Page decoration layer (form underlines) is anchored behind flow text.
-    assert xml.count("wp:anchor") >= 1
+    # Form underlines are native paragraph borders, not a background picture.
+    assert "w:pBdr" in xml
+    assert "wp:anchor" not in xml
     # Continuation cells of rowspan-merged header cells keep the real column width.
     grid_cols = [el.get(qn("w:w")) for el in table._tbl.iter(qn("w:gridCol"))]
     widths = [el.get(qn("w:w")) for el in table._tbl.iter(qn("w:tcW"))]

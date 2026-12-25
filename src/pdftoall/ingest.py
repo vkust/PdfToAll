@@ -18,7 +18,7 @@ import logging
 import math
 import re
 import statistics
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pdfplumber
 
@@ -185,6 +185,7 @@ class _Line:
     size: float
     bold: bool
     marker: bool = False
+    baseline: float = 0.0
     font_name: str = ""
     italic: bool = False
     color: str = ""
@@ -194,6 +195,8 @@ class _Line:
     marker_font: str = ""
     marker_size: float = 0.0
     rotation: float = 0.0
+    # (token_text, x0, x1) for whitespace-separated tokens of `text`.
+    words: list[tuple[str, float, float]] = field(default_factory=list)
 
 
 def _trim_runs(runs: list[TextRun]) -> tuple[str, list[TextRun], bool, bool, str, bool]:
@@ -230,23 +233,98 @@ def _char_text(value) -> str:
     return text
 
 
-def _line_from_chars(row: list[dict]) -> _Line | None:
+def _has_space_glyph_between(
+    prev: dict, ch: dict, space_chars: list[dict]
+) -> bool:
+    """True when a real PDF space glyph occupies the visual gap prev..ch.
+
+    Some justified lines compress the space so its advance overlaps the next
+    glyph; relying on the geometric gap alone then merges two words
+    (``предупрежденияоб``). The whitespace glyph itself is the reliable signal.
+    """
+    if not space_chars:
+        return False
+    size = min(
+        float(prev.get("size", 0.0) or 0.0),
+        float(ch.get("size", 0.0) or 0.0),
+    ) or 1.0
+    tol = max(1.2, size * 0.25)
+    mid_y = (
+        float(prev.get("top", 0.0))
+        + float(prev.get("bottom", 0.0))
+        + float(ch.get("top", 0.0))
+        + float(ch.get("bottom", 0.0))
+    ) / 4.0
+    px1 = float(prev.get("x1", 0.0))
+    cx0 = float(ch.get("x0", 0.0))
+    for sp in space_chars:
+        if abs((float(sp["top"]) + float(sp["bottom"])) / 2.0 - mid_y) > max(
+            3.0, size * 0.8
+        ):
+            continue
+        sx0, sx1 = float(sp["x0"]), float(sp["x1"])
+        if abs(sx0 - px1) <= tol and sx1 <= cx0 + tol:
+            return True
+    return False
+
+
+def _line_from_chars(
+    row: list[dict], space_chars: list[dict] | None = None
+) -> _Line | None:
+    row = [c for c in row if str(c.get("text", "")).strip()]
+    if not row:
+        return None
     row.sort(key=lambda c: c["x0"])
+    baseline = statistics.median(
+        float(c["bottom"]) - 0.2 * float(c.get("size", 0.0) or 0.0) for c in row
+    )
+    spaces = space_chars or []
     runs: list[TextRun] = []
+    words: list[tuple[str, float, float]] = []
+    word_parts: list[str] = []
+    word_x0 = word_x1 = 0.0
+
+    def close_word() -> None:
+        nonlocal word_parts, word_x0, word_x1
+        token = "".join(word_parts)
+        if token:
+            words.append((token, word_x0, word_x1))
+        word_parts = []
+        word_x0 = word_x1 = 0.0
+
     for i, ch in enumerate(row):
+        mapped = sanitize_text(_char_text(ch.get("text", "")))
+        if not mapped.strip():
+            close_word()
+            continue
         if i:
             prev = row[i - 1]
             gap = ch["x0"] - prev["x1"]
-            if gap > max(0.8, ch["size"] * 0.16) and runs and not runs[-1].text.endswith(" "):
-                runs[-1].text += " "
+            needs_space = gap > max(0.8, ch["size"] * 0.16) or _has_space_glyph_between(
+                prev, ch, spaces
+            )
+            if needs_space:
+                close_word()
+                if runs and not runs[-1].text.endswith(" "):
+                    runs[-1].text += " "
+        if not word_parts:
+            word_x0 = float(ch["x0"])
+        word_x1 = float(ch["x1"])
+        word_parts.append(mapped)
         raw_font = str(ch.get("fontname", "") or "")
+        char_size = float(ch.get("size", 0.0) or 0.0)
+        char_baseline = float(ch["bottom"]) - 0.2 * char_size
+        rise = baseline - char_baseline
+        if abs(rise) < 0.5:
+            rise = 0.0
         style = TextRun(
-            text=sanitize_text(_char_text(ch.get("text", ""))),
+            text=mapped,
             font_name=_clean_font_name(raw_font),
-            font_size=round(float(ch.get("size", 0.0) or 0.0), 1),
+            font_size=round(char_size, 1),
             bold=_is_bold_font(raw_font),
             italic=_is_italic_font(raw_font),
             color=_color_hex(ch.get("non_stroking_color")),
+            rise=round(rise, 1) if rise else 0.0,
         )
         if runs and (
             runs[-1].font_name == style.font_name
@@ -254,10 +332,12 @@ def _line_from_chars(row: list[dict]) -> _Line | None:
             and runs[-1].bold == style.bold
             and runs[-1].italic == style.italic
             and runs[-1].color == style.color
+            and runs[-1].rise == style.rise
         ):
             runs[-1].text += style.text
         else:
             runs.append(style)
+    close_word()
     text, runs, bold, italic, color, font_name = _trim_runs(runs)
     if not text:
         return None
@@ -270,10 +350,12 @@ def _line_from_chars(row: list[dict]) -> _Line | None:
         bottom=max(c["bottom"] for c in row),
         size=round(statistics.median(sizes), 1),
         bold=bold,
+        baseline=baseline,
         font_name=font_name,
         italic=italic,
         color=color,
         runs=runs,
+        words=words,
     )
 
 
@@ -390,26 +472,6 @@ def _lines_from_chars(chars: list[dict], y_tol: float = 4.5) -> list[_Line]:
         else:
             rows.append([ch])
 
-    def has_space_glyph(prev: dict, ch: dict) -> bool:
-        """A whitespace glyph right after the previous token means a word gap.
-
-        Justified PDFs stretch the *advance after* the space glyph, leaving a
-        huge blank tail; checking the gap's start catches it. Leading spaces
-        that belong to the next column/field start at the far end of the gap
-        and must not hide a real column break.
-        """
-        if not space_chars:
-            return False
-        y0 = min(float(prev["top"]), float(ch["top"])) - y_tol
-        y1 = max(float(prev["bottom"]), float(ch["bottom"])) + y_tol
-        tol = max(0.8, min(float(prev["size"]), float(ch["size"])) * 0.2)
-        for sp in space_chars:
-            if not (y0 <= (float(sp["top"]) + float(sp["bottom"])) / 2.0 <= y1):
-                continue
-            if abs(float(sp["x0"]) - float(prev["x1"])) <= tol and float(sp["x1"]) <= float(ch["x0"]) + 1.0:
-                return True
-        return False
-
     lines: list[_Line] = []
     for row in rows:
         row.sort(key=lambda c: c["x0"])
@@ -439,13 +501,15 @@ def _lines_from_chars(chars: list[dict], y_tol: float = 4.5) -> list[_Line]:
             marker_split = standalone_marker and gap > max(
                 4.0, max(ch["size"], prev["size"]) * 0.6
             )
-            column_split = gap > split_gap and not has_space_glyph(prev, ch)
+            column_split = gap > split_gap and not _has_space_glyph_between(
+                prev, ch, space_chars
+            )
             if marker_split or column_split:
                 segments.append([ch])
             else:
                 segments[-1].append(ch)
         for segment in segments:
-            line = _line_from_chars(segment)
+            line = _line_from_chars(segment, space_chars)
             if line is not None:
                 lines.append(line)
     lines.extend(_rotated_lines_from_chars(rotated))
@@ -480,6 +544,7 @@ def _merge_markers(lines: list[_Line]) -> list[_Line]:
             nxt.marker_font = line.font_name
             nxt.marker_size = line.size
             nxt.text = f"{marker} {nxt.text}"
+            nxt.words = [(marker, line.x0, line.x1), *nxt.words]
             nxt.x0 = min(nxt.x0, line.x0)
             nxt.top = min(nxt.top, line.top)
             nxt.bottom = max(nxt.bottom, line.bottom)
@@ -504,6 +569,7 @@ def _merge_markers(lines: list[_Line]) -> list[_Line]:
             raw_marker = line.text.strip()
             marker = BULLET_GLYPH_MAP.get(raw_marker, raw_marker if raw_marker in BULLET_PREFIXES else "•")
             line.text = marker
+            line.words = [(marker, line.x0, line.x1)]
             if line.runs:
                 line.runs = [TextRun(text=marker, font_size=line.size, font_name=line.font_name, color=line.color)]
         out.append(line)
@@ -734,11 +800,26 @@ def _block_alignment(lines: list[_Line], page_width: float = 0.0) -> str:
     return "left"
 
 
+def _word_boxes_for_line(line: _Line) -> list[tuple[float, float]]:
+    tokens = (line.text or "").split()
+    if len(tokens) != len(line.words):
+        return []
+    if any(token != word[0] for token, word in zip(tokens, line.words, strict=True)):
+        return []
+    return [(word[1], word[2]) for word in line.words]
+
+
 def _text_lines_from(cur: list[_Line]) -> list[TextLine]:
     return [
         TextLine(
             text=sanitize_text(ln.text),
             bbox=(ln.x0, ln.top, ln.x1, ln.bottom),
+            baseline=round(ln.baseline, 2),
+            marker_body_x=(
+                round(ln.marker_body_bbox[0], 2)
+                if ln.marker_body_bbox is not None
+                else 0.0
+            ),
             font_size=round(ln.size, 1),
             font_name=ln.font_name,
             bold=ln.bold,
@@ -753,9 +834,11 @@ def _text_lines_from(cur: list[_Line]) -> list[TextLine]:
                     italic=run.italic,
                     underline=run.underline,
                     color=run.color,
+                    rise=run.rise,
                 )
                 for run in ln.runs
             ],
+            word_boxes=_word_boxes_for_line(ln),
         )
         for ln in cur
     ]
@@ -1653,6 +1736,330 @@ def attach_digital_images(doc: Document, path: str) -> Document:
                     target.blocks.sort(key=lambda b: (b.bbox[1], b.bbox[0]))
     except Exception:
         logging.getLogger(__name__).debug("digital image attachment failed", exc_info=True)
+    return doc
+
+
+def _line_space_flags(text: str, compact_len: int) -> list[bool]:
+    """For every non-whitespace character in ``text``, was whitespace before it?"""
+    flags: list[bool] = []
+    had_space = False
+    for char in text:
+        if char.isspace():
+            if flags:
+                had_space = True
+        else:
+            flags.append(had_space)
+            had_space = False
+    if len(flags) != compact_len:
+        return []
+    return flags
+
+
+def _run_style(run: TextRun) -> TextRun:
+    return TextRun(
+        font_name=run.font_name,
+        font_size=run.font_size,
+        bold=run.bold,
+        italic=run.italic,
+        underline=run.underline,
+        color=run.color,
+        rise=run.rise,
+    )
+
+
+def _apply_char_rises_to_runs(
+    line: TextLine, non_space: list[dict], char_texts: list[str]
+) -> None:
+    """Attach superscript/subscript baseline shifts from PDF glyph positions."""
+    if not line.runs or not non_space:
+        return
+    baselines = [
+        float(c["bottom"]) - 0.2 * float(c.get("size", 0.0) or 0.0) for c in non_space
+    ]
+    baseline = statistics.median(baselines)
+    expanded: list[float] = []
+    for ch, text in zip(non_space, char_texts, strict=True):
+        rise = baseline - (float(ch["bottom"]) - 0.2 * float(ch.get("size", 0.0) or 0.0))
+        rise = round(rise, 1) if abs(rise) >= 0.5 else 0.0
+        expanded.extend([rise] * len(text))
+    compact_chars = "".join(
+        ch for run in line.runs for ch in (run.text or "") if not ch.isspace()
+    )
+    if len(compact_chars) != len(expanded) or compact_chars != "".join(char_texts):
+        return
+    rebuilt: list[TextRun] = []
+    rise_index = 0
+    for run in line.runs:
+        style = _run_style(run)
+        for char in run.text or "":
+            if char.isspace():
+                rise = 0.0
+            else:
+                rise = expanded[rise_index]
+                rise_index += 1
+            item = replace(style, rise=rise)
+            if rebuilt and _run_style(rebuilt[-1]) == item and (
+                rebuilt[-1].text or ""
+            ):
+                rebuilt[-1].text += char
+            else:
+                rebuilt.append(replace(item, text=char))
+    if rise_index == len(expanded):
+        line.runs = rebuilt
+
+
+def _rebuild_line_runs_with_spaces(line: TextLine, compact: str, new_text: str) -> bool:
+    """Rebuild runs after inserting missing word spaces, preserving styles."""
+    runs = line.runs or [
+        TextRun(
+            text=line.text,
+            font_name=line.font_name,
+            font_size=line.font_size,
+            bold=line.bold,
+            italic=line.italic,
+            color=line.color,
+        )
+    ]
+    styles: list[TextRun] = []
+    chars: list[str] = []
+    for run in runs:
+        style = _run_style(run)
+        for char in run.text or "":
+            if char.isspace():
+                continue
+            chars.append(char)
+            styles.append(style)
+    if "".join(chars) != compact:
+        return False
+    rebuilt: list[TextRun] = []
+    index = 0
+    prev_style = styles[0] if styles else _run_style(runs[0])
+    for char in new_text:
+        if char.isspace():
+            style = prev_style
+        else:
+            if index >= len(styles):
+                return False
+            style = styles[index]
+            prev_style = style
+            index += 1
+        if rebuilt and _run_style(rebuilt[-1]) == style:
+            rebuilt[-1].text += char
+        else:
+            item = _run_style(style)
+            item.text = char
+            rebuilt.append(item)
+    if index != len(styles):
+        return False
+    line.text = new_text
+    line.runs = rebuilt
+    return True
+
+
+def _enrich_line_from_chars(line: TextLine, chars: list[dict], spaces: list[dict]) -> bool:
+    non_space = [
+        c
+        for c in chars
+        if str(c.get("text", "")).strip() and _char_rotation(c) == 0.0
+    ]
+    if not non_space:
+        return False
+    non_space.sort(key=lambda c: (float(c["x0"]), float(c["top"])))
+    char_texts = [sanitize_text(_char_text(c.get("text", ""))) for c in non_space]
+    compact = "".join(char_texts)
+    original_compact = "".join((line.text or "").split())
+    if not compact or compact != original_compact:
+        return False
+    space_flags = _line_space_flags(line.text or "", len(char_texts))
+    if not space_flags:
+        return False
+    local_spaces = [
+        sp
+        for sp in chars
+        if not str(sp.get("text", "")).strip() and _char_rotation(sp) == 0.0
+    ]
+    space_chars = local_spaces or [
+        sp for sp in spaces if _char_rotation(sp) == 0.0
+    ]
+    tokens: list[tuple[str, float, float]] = []
+    start = 0
+    for i in range(1, len(non_space)):
+        prev, cur = non_space[i - 1], non_space[i]
+        split = space_flags[i] or _has_space_glyph_between(prev, cur, space_chars)
+        if not split:
+            continue
+        token_text = "".join(char_texts[start:i])
+        if token_text:
+            tokens.append((token_text, float(non_space[start]["x0"]), float(prev["x1"])))
+        start = i
+    token_text = "".join(char_texts[start:])
+    if token_text:
+        tokens.append((token_text, float(non_space[start]["x0"]), float(non_space[-1]["x1"])))
+    if not tokens or "".join(t[0] for t in tokens) != compact:
+        return False
+    token_texts = [t[0] for t in tokens]
+    if token_texts != (line.text or "").split():
+        new_text = " ".join(token_texts)
+        if not _rebuild_line_runs_with_spaces(line, compact, new_text):
+            return False
+    if (line.text or "").split() != token_texts:
+        return False
+    line.word_boxes = [(t[1], t[2]) for t in tokens]
+    _apply_char_rises_to_runs(line, non_space, char_texts)
+    return True
+
+
+def attach_word_positions(doc: Document, path: str) -> Document:
+    """Attach source-PDF token x-extents to model lines (and restore lost spaces).
+
+    UniDoc does not expose per-word geometry; matching its lines with the PDF
+    text layer lets the flow renderer reproduce uneven justification gaps and
+    recover spaces that were visually compressed into the next glyph.
+    """
+    if not path:
+        return doc
+    try:
+        import pdfplumber
+    except Exception:
+        return doc
+    try:
+        with pdfplumber.open(path) as pdf:
+            for index, pdf_page in enumerate(pdf.pages):
+                if index >= len(doc.pages):
+                    break
+                all_chars = list(pdf_page.chars or [])
+                if not all_chars:
+                    continue
+                target = doc.pages[index]
+                entries: list[tuple[TextLine, Block]] = []
+                for block in [*target.blocks, *target.furniture]:
+                    if block.kind in ("table", "image"):
+                        continue
+                    if getattr(block, "rotation", 0.0):
+                        continue
+                    for line in block.lines or []:
+                        if line.text and line.text.strip():
+                            entries.append((line, block))
+                if not entries:
+                    continue
+                spaces = [c for c in all_chars if not str(c.get("text", "")).strip()]
+                per_line_chars: dict[int, list[dict]] = {
+                    id(line): [] for line, _block in entries
+                }
+                for ch in all_chars:
+                    if _char_rotation(ch) != 0.0:
+                        continue
+                    cx = (float(ch["x0"]) + float(ch["x1"])) / 2.0
+                    cy = (float(ch["top"]) + float(ch["bottom"])) / 2.0
+                    best_line: TextLine | None = None
+                    best_dist = 1e9
+                    for line, _block in entries:
+                        x0, top, x1, bottom = line.bbox
+                        if x1 <= x0 or bottom <= top:
+                            continue
+                        if not (x0 - 2.0 <= cx <= x1 + 2.0):
+                            continue
+                        if not (top - 1.0 <= cy <= bottom + 1.0):
+                            continue
+                        dist = abs(cy - (top + bottom) / 2.0)
+                        if dist < best_dist:
+                            best_dist = dist
+                            best_line = line
+                    if best_line is not None:
+                        per_line_chars[id(best_line)].append(ch)
+                for line, _block in entries:
+                    chars = per_line_chars.get(id(line)) or []
+                    if chars:
+                        _enrich_line_from_chars(line, chars, spaces)
+                for block in target.blocks:
+                    if block.kind != "table" or block.table is None:
+                        continue
+                    for row in block.table.cell_grid():
+                        for cell in row:
+                            if (
+                                cell is None
+                                or not cell.bbox
+                            ):
+                                continue
+                            cx0, ctop, cx1, cbottom = cell.bbox
+                            cell_chars = [
+                                ch
+                                for ch in all_chars
+                                if cx0 + 0.2
+                                <= (float(ch["x0"]) + float(ch["x1"])) / 2.0
+                                <= cx1 - 0.2
+                                and ctop + 0.2
+                                <= (float(ch["top"]) + float(ch["bottom"])) / 2.0
+                                <= cbottom - 0.2
+                            ]
+                            if not cell_chars:
+                                continue
+                            visual = cell_visual_lines(cell)
+                            raw_all = _lines_from_chars(cell_chars)
+                            if abs(float(cell.rotation or 0.0)) < 1.0:
+                                text_chars = [
+                                    ch
+                                    for ch in cell_chars
+                                    if str(ch.get("text", "")).strip()
+                                ]
+                                if text_chars:
+                                    cell.text_top_offset = round(
+                                        min(float(ch["top"]) for ch in text_chars)
+                                        - ctop,
+                                        2,
+                                    )
+                            if abs(float(cell.rotation or 0.0)) >= 1.0:
+                                rotated_lines = sorted(
+                                    (ln for ln in raw_all if ln.rotation != 0.0),
+                                    key=lambda line: (line.top, line.x0),
+                                )
+                                if len(rotated_lines) != len(visual):
+                                    continue
+                                changed = False
+                                for raw_line, line_runs in zip(
+                                    rotated_lines, visual, strict=True
+                                ):
+                                    model_text = "".join(
+                                        run.text or "" for run in line_runs
+                                    )
+                                    raw_compact = "".join(raw_line.text.split())
+                                    if not raw_compact or model_text.replace(" ", "") != raw_compact:
+                                        continue
+                                    if (
+                                        len(line_runs) == 1
+                                        and "".join(line_runs[0].text.split()) == raw_compact
+                                        and line_runs[0].text != raw_line.text
+                                    ):
+                                        line_runs[0].text = raw_line.text
+                                        changed = True
+                                if changed:
+                                    cell.text = "\n".join(
+                                        "".join(run.text or "" for run in line_runs)
+                                        for line_runs in visual
+                                    )
+                                continue
+                            cell_lines = [
+                                line
+                                for line in raw_all
+                                if line.rotation == 0.0 and line.text.strip()
+                            ]
+                            cell_lines.sort(key=lambda line: (line.top, line.x0))
+                            if len(cell_lines) != len(visual):
+                                continue
+                            boxes: list[list[tuple[float, float]]] = []
+                            matched = True
+                            for line, line_runs in zip(
+                                cell_lines, visual, strict=True
+                            ):
+                                line_text = "".join(run.text or "" for run in line_runs)
+                                if [w[0] for w in line.words] != line_text.split():
+                                    matched = False
+                                    break
+                                boxes.append([(w[1], w[2]) for w in line.words])
+                            if matched and all(boxes):
+                                cell.line_word_boxes = boxes
+    except Exception:
+        logging.getLogger(__name__).debug("word position attachment failed", exc_info=True)
     return doc
 
 

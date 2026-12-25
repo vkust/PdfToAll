@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import io
+
 from docx import Document as DocxDocument
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml.ns import qn
 
 from pdftoall.model import (
     Block,
     Document,
+    ImageAsset,
     Page,
     Table,
     TableCell,
@@ -179,3 +183,206 @@ def test_flow_table_indent_compensates_first_cell_left_padding(tmp_path):
     # The first cell's rotated left padding (~6.9pt = 137 twips) must be added
     # to tblInd: Word places the table border at margin + tblInd - first pad.
     assert 120 <= int(ind.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}w")) <= 150
+
+
+def test_flow_merges_same_row_fragments_across_blocks(tmp_path):
+    item = Block(
+        kind="bullet",
+        text="Сайт ФГБУ «Авиаметтелеком Росгидромета» [Электронный ресурс] URL:",  # noqa: RUF001
+        marker="20.",
+        bbox=(50.3, 90.8, 369.6, 127.8),
+        font_size=12.0,
+        font_name="Times New Roman",
+        align="justify",
+        lines=[
+            _line(
+                "20. Сайт ФГБУ «Авиаметтелеком Росгидромета»",
+                (71.6, 90.8, 369.6, 107.0),
+                103.32,
+            ),
+            _line("[Электронный", (50.3, 111.6, 124.0, 127.8), 124.08),
+        ],
+    )
+    tail = Block(
+        kind="paragraph",
+        text="ресурс] URL: http://www.aviamettelecom.ru/",  # noqa: RUF001
+        bbox=(50.3, 111.6, 367.1, 148.4),
+        font_size=12.0,
+        font_name="Times New Roman",
+        align="left",
+        lines=[
+            _line("ресурс]", (213.9, 111.6, 251.9, 127.8), 124.08),  # noqa: RUF001
+            _line(
+                "http://www.aviamettelecom.ru/",
+                (50.3, 132.2, 367.1, 148.4),
+                144.72,
+            ),
+        ],
+    )
+    url = Block(
+        kind="paragraph",
+        text="URL:",
+        bbox=(342.0, 111.6, 369.2, 127.8),
+        font_size=12.0,
+        font_name="Times New Roman",
+        align="right",
+        lines=[_line("URL:", (342.0, 111.6, 369.2, 127.8), 124.08)],
+    )
+    page = Page(
+        number=1,
+        width=419.52,
+        height=595.32,
+        blocks=[_body_block(), item, tail, url],
+    )
+    d = _render_flow(tmp_path, "same-row.docx", page)
+    matching = [p for p in d.paragraphs if "Электронный" in p.text]
+    assert len(matching) == 1
+    merged = matching[0]
+    assert "ресурс]" in merged.text and "URL:" in merged.text  # noqa: RUF001
+    assert (
+        merged.text.index("Электронный")
+        < merged.text.index("ресурс]")  # noqa: RUF001
+        < merged.text.index("URL:")
+    )
+
+
+def _patch_measure(monkeypatch, width_per_char: float = 6.0):
+    import pdftoall.render.docx_layout as docx_layout
+
+    def fake_measure(text, font_name, size, bold, italic):
+        return len(text or "") * width_per_char
+
+    monkeypatch.setattr(docx_layout, "_measure_word_width", fake_measure)
+
+
+def test_flow_exact_word_spacing_reproduces_uneven_source_gaps(tmp_path, monkeypatch):
+    _patch_measure(monkeypatch, 6.0)
+    line = _line("Alpha Beta Gamma", (50.0, 90.0, 260.0, 107.0), 103.0)
+    line.word_boxes = [(50.0, 80.0), (120.0, 150.0), (220.0, 260.0)]
+    block = Block(
+        kind="paragraph",
+        text=line.text,
+        align="left",
+        bbox=(50.0, 90.0, 260.0, 107.0),
+        font_size=12.0,
+        font_name="Times New Roman",
+        lines=[line],
+    )
+    page = Page(number=1, width=411.02, height=581.10, blocks=[_body_block(), block])
+    d = _render_flow(tmp_path, "exact-gaps.docx", page)
+    paragraph = next(p for p in d.paragraphs if "Alpha" in p.text)
+    assert paragraph.text == "Alpha Beta Gamma"
+    assert paragraph.alignment == WD_ALIGN_PARAGRAPH.LEFT
+    run_spacings = [
+        int(spacing.get(qn("w:val")))
+        for spacing in paragraph._p.iter(qn("w:spacing"))
+        if spacing.getparent().tag == qn("w:rPr")
+    ]
+    # gap1: target 40pt - natural 6pt = 680 twips; gap2: 70pt - 6pt = 1280.
+    assert 680 in run_spacings
+    assert 1280 in run_spacings
+    # The exact plan gives each word its own spacing instead of stretching
+    # the whole line uniformly when a justification gap is uneven.
+    assert 30 in run_spacings
+
+
+def test_flow_numbered_bullet_does_not_duplicate_marker_without_dot(tmp_path):
+    line = _line("12 Морозов В. Н.", (71.6, 136.4, 369.3, 152.6), 149.1)  # noqa: RUF001
+    block = Block(
+        kind="bullet",
+        text=line.text,
+        marker="12.",
+        bbox=(71.6, 136.4, 369.3, 152.6),
+        font_size=12.0,
+        font_name="Times New Roman",
+        lines=[line],
+    )
+    page = Page(number=1, width=419.52, height=595.32, blocks=[_body_block(), block])
+    d = _render_flow(tmp_path, "marker-dedupe.docx", page)
+    paragraph = next(p for p in d.paragraphs if "Морозов" in p.text)
+    assert paragraph.text.startswith("12 Морозов")
+    assert "12. 12" not in paragraph.text
+
+
+def test_flow_superscript_run_gets_word_position_shift(tmp_path):
+    line = TextLine(
+        text="x2",
+        bbox=(50.0, 90.0, 65.0, 103.0),
+        baseline=100.0,
+        font_size=12.0,
+        font_name="Times New Roman",
+        runs=[
+            TextRun(text="x", font_name="Times New Roman", font_size=12.0),
+            TextRun(text="2", font_name="Times New Roman", font_size=8.0, rise=5.0),
+        ],
+    )
+    block = Block(
+        kind="paragraph",
+        text="x2",
+        bbox=(50.0, 90.0, 65.0, 103.0),
+        font_size=12.0,
+        font_name="Times New Roman",
+        lines=[line],
+    )
+    page = Page(number=1, width=411.02, height=581.10, blocks=[_body_block(), block])
+    out = tmp_path / "rise.docx"
+    render_docx(Document(pages=[page]), str(out), mode="flow")
+    import zipfile
+
+    xml = zipfile.ZipFile(out).read("word/document.xml").decode("utf-8")
+    assert '<w:position w:val="10"/>' in xml
+
+
+def test_flow_variable_baselines_split_into_line_paragraphs(tmp_path, monkeypatch):
+    _patch_measure(monkeypatch, 6.0)
+    lines = []
+    for index, baseline in enumerate([100.0, 121.0, 140.0, 160.0]):
+        text = f"Line{index} alpha beta"
+        line = _line(text, (50.0, baseline - 10.0, 200.0, baseline + 3.0), baseline)
+        x = 50.0
+        boxes = []
+        for word in text.split():
+            width = len(word) * 6.0
+            boxes.append((x, x + width))
+            x += width + 6.0
+        line.word_boxes = boxes
+        lines.append(line)
+    block = Block(
+        kind="paragraph",
+        text=" ".join(line.text for line in lines),
+        align="justify",
+        bbox=(50.0, 90.0, 200.0, 163.0),
+        font_size=12.0,
+        font_name="Times New Roman",
+        lines=lines,
+    )
+    page = Page(number=1, width=411.02, height=581.10, blocks=[_body_block(), block])
+    d = _render_flow(tmp_path, "variable-baselines.docx", page)
+    split_paragraphs = [p for p in d.paragraphs if p.text.startswith("Line")]
+    assert [p.text for p in split_paragraphs] == [line.text for line in lines]
+
+
+def test_flow_pure_horizontal_background_becomes_native_paragraph_border(tmp_path):
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGBA", (100, 50), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((10, 20, 90, 20), fill=(0, 0, 0, 255))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    background = ImageAsset(data=buffer.getvalue(), ext="png", width=100, height=50)
+    page = Page(
+        number=1,
+        width=200.0,
+        height=100.0,
+        blocks=[_body_block(20.0, 180.0)],
+        background=background,
+    )
+    out = tmp_path / "rules.docx"
+    render_docx(Document(pages=[page]), str(out), mode="flow")
+    import zipfile
+
+    xml = zipfile.ZipFile(out).read("word/document.xml").decode("utf-8")
+    assert "<w:pBdr>" in xml and "<w:bottom" in xml
+    assert "<wp:anchor" not in xml
+    assert "<w:drawing" not in xml

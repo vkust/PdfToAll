@@ -158,6 +158,7 @@ def _run_xml(
     underline: bool = False,
     color: str = "",
     char_spacing: int = 0,
+    rise: float = 0.0,
 ) -> str:
     text = sanitize_text(text)
     if not text:
@@ -176,6 +177,8 @@ def _run_xml(
         props.append(f'<w:color w:val="{_hex(color)}"/>')
     if char_spacing:
         props.append(f'<w:spacing w:val="{int(char_spacing)}"/>')
+    if abs(rise) > 0.05:
+        props.append(f'<w:position w:val="{round(rise * 2.0)}"/>')
     sz = max(2, round(max(size, 1.0) * 2))
     props.append(f'<w:sz w:val="{sz}"/><w:szCs w:val="{sz}"/>')
     if underline:
@@ -225,6 +228,7 @@ def _styled_runs_xml(
                 underline=run.underline,
                 color=run.color or fallback_color,
                 char_spacing=char_spacing,
+                rise=run.rise,
             )
         )
     return "".join(pieces)
@@ -466,7 +470,11 @@ def _measure_word_width(text: str, font_name: str, size: float, bold: bool, ital
     if font is None:
         return None
     try:
-        return float(font.getlength(text)) * size / 1000.0
+        # Word stores font sizes in half-points; measuring the raw PDF size
+        # (e.g. 9.8pt for Arial 10) underestimates its real advances and makes
+        # exact per-word spacing drift.
+        word_size = round(float(size) * 2.0) / 2.0
+        return float(font.getlength(text)) * word_size / 1000.0
     except Exception:
         return None
 
@@ -1891,6 +1899,7 @@ def render_layout_docx(doc: Document, out_path: str) -> str:
     if doc.title:
         d.core_properties.title = sanitize_text(doc.title)
     d.core_properties.comments = f"Converted from PDF by PdfToAll (engine: {doc.engine}, layout: exact)"
+    d.core_properties.category = "PdfToAll DOCX layout"
 
     shape_id = 0
     shapetype_done = False
