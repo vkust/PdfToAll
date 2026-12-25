@@ -30,17 +30,17 @@ import json
 import math
 import os
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import numpy as np
-import pdfplumber
-import pypdfium2 as pdfium
-from PIL import Image, ImageDraw
+if TYPE_CHECKING:
+    import numpy as np
+    from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
@@ -180,10 +180,10 @@ def match_words(orig_words: list[dict], out_words: list[dict]) -> dict[str, Any]
         "matched": len(dx),
         "missing": missing,
         "extra": extra,
-        "dx_mean": round(float(np.mean(dx)), 3) if dx else 0.0,
+        "dx_mean": round(statistics.fmean(dx), 3) if dx else 0.0,
         "dx_p95": round(_p95(dx), 3),
         "dx_max": round(max((abs(v) for v in dx), default=0.0), 3),
-        "dy_mean": round(float(np.mean(dy)), 3) if dy else 0.0,
+        "dy_mean": round(statistics.fmean(dy), 3) if dy else 0.0,
         "dy_p95": round(_p95(dy), 3),
         "dy_max": round(max((abs(v) for v in dy), default=0.0), 3),
         "dw_p95": round(_p95(dw), 3),
@@ -221,6 +221,8 @@ def _page_structure(page: Any) -> dict:
 def render_pdf_pages(
     path: Path, *, scale: float = 1.25, max_pages: int = 0
 ) -> list[Image.Image]:
+    import pypdfium2 as pdfium
+
     doc = pdfium.PdfDocument(str(path))
     try:
         total = len(doc)
@@ -244,6 +246,9 @@ def _composite_image(
     diff: np.ndarray | None,
     page_no: int,
 ) -> Image.Image:
+    import numpy as np
+    from PIL import Image, ImageDraw
+
     tiles: list[Image.Image] = []
     if orig is not None:
         tiles.append(orig.copy())
@@ -396,6 +401,8 @@ def _compare_page(
     diff_img = None
     if orig_img is not None and out_img is not None and size_match:
         if orig_img.size == out_img.size:
+            import numpy as np
+
             a = np.asarray(orig_img, dtype=np.int16)
             b = np.asarray(out_img, dtype=np.int16)
             delta = np.abs(a - b)
@@ -588,6 +595,8 @@ th {{ background: #e5e7eb; }} a {{ color:#1d4ed8; }}
 def _collect_pdf_pages(
     pdf_path: Path, *, max_pages: int
 ) -> tuple[list[dict], list[Image.Image]]:
+    import pdfplumber
+
     with pdfplumber.open(pdf_path) as pdf:
         total = len(pdf.pages)
         if max_pages > 0:
@@ -651,6 +660,8 @@ def audit_document(
         word_pdf = run_dir / "word.pdf"
         _export_with_word(docx_path, word_pdf)
         run["word_pdf"] = str(word_pdf)
+
+        import pdfplumber
 
         with pdfplumber.open(word_pdf) as out_pdf:
             out_total = len(out_pdf.pages)

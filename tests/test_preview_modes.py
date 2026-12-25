@@ -89,6 +89,8 @@ document.getElementById('info').textContent = JSON.stringify(out);
             str(edge),
             "--headless=new",
             "--disable-gpu",
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
             "--allow-file-access-from-files",
             "--virtual-time-budget=8000",
             "--dump-dom",
