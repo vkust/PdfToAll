@@ -868,6 +868,8 @@ def _unidoc_line(raw: dict) -> TextLine:
     return TextLine(
         text=sanitize_text(str(raw.get("text", "") or "")),
         bbox=_unidoc_bbox(raw.get("bbox")),
+        baseline=_unidoc_float(raw.get("baseline"), what="baseline"),
+        marker_body_x=_unidoc_float(raw.get("marker_body_x"), what="marker_body_x"),
         font_size=_unidoc_float(raw.get("font_size"), what="font_size"),
         font_name=sanitize_text(str(raw.get("font_name", "") or "")),
         bold=bool(raw.get("bold", False)),
@@ -914,6 +916,8 @@ def _unidoc_cell(raw: dict) -> TableCell:
         pad_right=_unidoc_float(raw.get("pad_right"), what="pad_right"),
         pad_top=_unidoc_float(raw.get("pad_top"), what="pad_top"),
         pad_bottom=_unidoc_float(raw.get("pad_bottom"), what="pad_bottom"),
+        valign=sanitize_text(str(raw.get("valign", "") or "")),
+        line_pitch=_unidoc_float(raw.get("line_pitch"), what="line_pitch"),
         rotation=_unidoc_float(raw.get("rotation"), what="rotation"),
         runs=[_unidoc_run(run) for run in (raw.get("runs") or [])],
     )

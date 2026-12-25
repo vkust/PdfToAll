@@ -248,8 +248,9 @@ def test_docx_layout_page_setup_textboxes_floating_table(tmp_path):
     assert table_obj.cell(0, 0).text == "Region"
     assert table_obj.cell(1, 1).text == "12400"
     # Word positions the first cell content edge at tblpX; add the 4pt first-cell
-    # padding and 0.6pt rounding compensation (148 + 4 + 0.6 = 152.6pt = 3052 twips).
-    assert 'w:tblpX="3052" w:tblpY="6000"' in xml
+    # padding and 0.34pt Word rounding calibration (148 + 4 + 0.34 = 152.34pt =
+    # 3047 twips; tblpY uses the -0.26pt vertical calibration).
+    assert 'w:tblpX="3047" w:tblpY="5995"' in xml
     assert '<w:gridCol w:w="2000"/>' in xml and '<w:gridCol w:w="4000"/>' in xml
     assert 'w:fill="1F2937"' in xml
     assert '<w:color w:val="FFFFFF"/>' in xml
@@ -304,12 +305,16 @@ def test_docx_flow_page_setup_fonts_alignment_and_sizes(tmp_path):
     assert body.alignment == WD_ALIGN_PARAGRAPH.LEFT
 
     image_par = next(p for p in d.paragraphs if p._p.xpath(".//w:drawing"))
-    assert image_par.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    # Flow keeps the image at its PDF x position (197pt) with a left indent
+    # instead of re-centering a synthetic paragraph.
+    assert image_par.alignment == WD_ALIGN_PARAGRAPH.LEFT
+    assert image_par.paragraph_format.left_indent.pt == pytest.approx(137.0, abs=1.5)
     assert d.inline_shapes[0].width.pt == pytest.approx(201.0, abs=1.0)
     assert d.inline_shapes[0].height.pt == pytest.approx(100.0, abs=1.0)
 
     table_obj = d.tables[0]
-    assert table_obj.alignment == WD_TABLE_ALIGNMENT.CENTER
+    # Tables use explicit left indent from tblInd so Word honours their PDF x.
+    assert table_obj.alignment == WD_TABLE_ALIGNMENT.LEFT
     assert table_obj.columns[0].width.pt == pytest.approx(150.0, abs=1.0)
     assert table_obj.cell(0, 0).text == "Region"
 
@@ -385,9 +390,9 @@ def test_docx_layout_native_fidelity_and_flow_mode(sample_pdf, tmp_path):
     assert '<w:color w:val="FFFFFF"/>' in xml
     assert 'w:color="94A3B8"' in xml
     assert '<w:jc w:val="right"/>' in xml
-    # Word positions cell content at tblpX: 99.21 + 6pt cell padding + 0.6pt = 105.81pt.
-    assert 'w:tblpX="2116"' in xml and 'w:tblpY="6734"' in xml
-    assert 'w:tblpX="3250"' in xml and 'w:tblpY="2494"' in xml
+    # Word positions cell content at tblpX: 99.21 + 6pt cell padding + 0.34pt calibration.
+    assert 'w:tblpX="2111"' in xml and 'w:tblpY="6729"' in xml
+    assert 'w:tblpX="3245"' in xml and 'w:tblpY="2489"' in xml
     assert d.styles["Normal"].font.name == "Arial"
     # Native tables render their own borders/fills; no duplicated decoration layer.
     assert len(_anchors(d)) == 0
@@ -410,8 +415,13 @@ def test_docx_layout_keeps_furniture_while_text_api_filters_it(header_footer_pdf
     assert "Quarterly Report - Confidential" in text
     assert "Page 1" in text and "Page 2" in text
     flow_path = convert(header_footer_pdf, str(tmp_path), ("docx",), stem="flow", docx_mode="flow")["docx"]
-    flow_text = _docx_text(Docx(flow_path))
-    assert "Confidential" not in flow_text and "Page 1" not in flow_text
+    flow = Docx(flow_path)
+    flow_text = _docx_text(flow)
+    # Flow keeps headers/footers/page numbers as page-anchored shapes so the
+    # rendered result still matches the original PDF.
+    assert "Confidential" in flow_text
+    assert "Page 1" in flow_text and "Page 2" in flow_text
+    assert flow.element.xml.count("<w:txbxContent") >= 2
 
 
 def test_native_lines_and_table_styles_extracted(sample_pdf):

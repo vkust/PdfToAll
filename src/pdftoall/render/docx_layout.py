@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import math
 import os
+import re
 import statistics
 from dataclasses import replace
 from io import BytesIO
@@ -219,14 +220,26 @@ def _styled_runs_xml(
                 run.text,
                 font=run.font_name or fallback_font,
                 size=run.font_size or fallback_size,
-                bold=run.bold or fallback_bold,
-                italic=run.italic or fallback_italic,
+                bold=run.bold,
+                italic=run.italic,
                 underline=run.underline,
                 color=run.color or fallback_color,
                 char_spacing=char_spacing,
             )
         )
     return "".join(pieces)
+
+
+def _word_baseline_offset(line_height: float) -> float:
+    """Distance (pt) from a word-processor paragraph top to its first baseline.
+
+    Word places the baseline at a constant fraction of an exact line height;
+    calibrated against Microsoft Word 16 PDF exports for Times New Roman and
+    Arial across 5.5-12pt. Keeping source baselines aligned avoids the ~1pt
+    vertical drift of bbox-top positioning (and the variable drift caused by
+    glyph-dependent ink boxes).
+    """
+    return 0.787 * float(line_height) + 0.2
 
 
 def _paragraph_xml(
@@ -241,6 +254,7 @@ def _paragraph_xml(
     right_indent: float = 0.0,
     first_line_indent: float = 0.0,
     tab_stop: float = 0.0,
+    tab_stops: list[tuple[float, str]] | None = None,
     text_direction: str = "",
 ) -> str:
     jc = {"left": "left", "center": "center", "right": "right", "justify": "both"}.get(align, "left")
@@ -251,9 +265,19 @@ def _paragraph_xml(
         spacing.insert(0, 'w:before="0"')
     if line_height > 0:
         spacing.append(f'w:line="{max(1, _twips(line_height))}" w:lineRule="{line_rule}"')
-    tabs_xml = (
-        f'<w:tabs><w:tab w:val="left" w:pos="{_twips(tab_stop)}"/></w:tabs>' if tab_stop > 0 else ""
-    )
+    stops = list(tab_stops or [])
+    if tab_stop > 0:
+        stops.append((tab_stop, "left"))
+    tabs_xml = ""
+    if stops:
+        tabs_xml = (
+            "<w:tabs>"
+            + "".join(
+                f'<w:tab w:val="{kind}" w:pos="{_twips(position)}"/>'
+                for position, kind in stops
+            )
+            + "</w:tabs>"
+        )
     ppr = (
         "<w:pPr>"
         '<w:snapToGrid w:val="0"/>'
@@ -261,6 +285,7 @@ def _paragraph_xml(
         f'<w:spacing {" ".join(spacing)}/>'
         f'<w:ind w:left="{_twips(left_indent)}" w:right="{_twips(right_indent)}" '
         f'w:firstLine="{_twips(first_line_indent)}"/>'
+        '<w:contextualSpacing w:val="0"/>'
         f'<w:jc w:val="{jc}"/>'
         + (f'<w:textDirection w:val="{text_direction}"/>' if text_direction else "")
         + "</w:pPr>"
@@ -325,6 +350,61 @@ def _display_text(block: Block) -> str:
         if not text:
             return marker
     return text
+
+
+_BULLET_MARKERS = "•●■◆□❖▪◦"
+
+
+def _split_bullet_runs(line: TextLine, block: Block, default_font: str, body_size: float):
+    """Split a list line starting with a bullet into marker + body runs."""
+    body_x = float(getattr(line, "marker_body_x", 0.0) or 0.0)
+    if body_x <= 0.0:
+        return None
+    runs = [replace(run) for run in (line.runs or []) if run.text]
+    if not runs:
+        runs = [
+            TextRun(
+                text=line.text,
+                font_name=line.font_name or block.font_name,
+                font_size=line.font_size or block.font_size,
+                bold=line.bold or block.bold,
+                italic=line.italic or block.italic,
+                color=line.color or block.color,
+            )
+        ]
+    first = runs[0]
+    stripped = first.text.lstrip()
+    if not stripped or stripped[0] not in _BULLET_MARKERS:
+        return None
+    marker = stripped[0]
+    first_rest = stripped[1:]
+    rest_specs: list[TextRun] = []
+    if first_rest:
+        rest_specs.append(replace(first, text=first_rest))
+    rest_specs.extend(runs[1:])
+    cleaned: list[TextRun] = []
+    trimming = True
+    for run in rest_specs:
+        text = run.text or ""
+        if trimming:
+            text = text.lstrip()
+            if not text:
+                continue
+            trimming = False
+        cleaned.append(replace(run, text=text))
+    if not cleaned:
+        return None
+    marker_run = replace(
+        first,
+        text=marker,
+        font_name=first.font_name or line.font_name or default_font,
+        font_size=first.font_size or line.font_size or body_size,
+        bold=first.bold,
+        italic=first.italic,
+        underline=first.underline,
+        color=first.color or line.color or block.color,
+    )
+    return marker_run, cleaned
 
 
 def _line_run_xml(
@@ -589,6 +669,121 @@ def _strip_marker_from_line(line: TextLine, block: Block) -> TextLine:
     )
 
 
+def _line_baseline(line: TextLine, block: Block, body_size: float) -> float | None:
+    """Source baseline y for a line, or None for engines without baselines."""
+    baseline = float(getattr(line, "baseline", 0.0) or 0.0)
+    if baseline > 0.0:
+        return baseline
+    return None
+
+
+def _line_stretch_amount(line: TextLine, block: Block, default_font: str, body_size: float) -> float:
+    """How much wider the PDF line is than its natural Word text width (pt)."""
+    width = float(line.bbox[2]) - float(line.bbox[0])
+    measured = _measure_line_width(line, block, default_font, body_size)
+    if measured is None:
+        return 0.0
+    return width - measured
+
+
+TOC_LEADER_RE = re.compile(r"(?:…{2,}|\.{4,}|(?:\.\s*){4,})")
+_TOC_TRAILING_NUMBER_RE = re.compile(r"^(.*?)(\s+)(\d{1,3})\s*$")
+
+
+def _split_trailing_number_runs(
+    line: TextLine, block: Block
+) -> tuple[list[TextRun], TextRun] | None:
+    """Split a TOC leader line into text runs and the trailing page-number run."""
+    text = line.text or ""
+    if not TOC_LEADER_RE.search(text):
+        return None
+    match = _TOC_TRAILING_NUMBER_RE.match(text)
+    if not match:
+        return None
+    number = match.group(3)
+    keep_len = len(match.group(1))
+    runs = line.runs or [
+        TextRun(
+            text=text,
+            font_name=line.font_name or block.font_name,
+            font_size=line.font_size or block.font_size,
+            bold=line.bold or block.bold,
+            italic=line.italic or block.italic,
+            color=line.color or block.color,
+        )
+    ]
+    kept: list[TextRun] = []
+    consumed = 0
+    number_style = runs[-1]
+    for run in runs:
+        run_text = run.text or ""
+        run_start = consumed
+        run_end = consumed + len(run_text)
+        consumed = run_end
+        if run_start >= keep_len:
+            if number_style is run:
+                continue
+            continue
+        take = max(0, min(len(run_text), keep_len - run_start))
+        piece = run_text[:take]
+        if piece:
+            kept.append(replace(run, text=piece))
+    if not kept:
+        return None
+    kept = _trim_trailing_whitespace_runs(kept)
+    number_run = replace(
+        number_style,
+        text=number,
+        font_name=number_style.font_name or line.font_name or block.font_name,
+        font_size=number_style.font_size or line.font_size or block.font_size,
+        bold=number_style.bold,
+        italic=number_style.italic,
+        underline=number_style.underline,
+        color=number_style.color or line.color or block.color,
+    )
+    return kept, number_run
+
+
+def _trim_trailing_whitespace_runs(runs: list[TextRun]) -> list[TextRun]:
+    out = [replace(run) for run in runs if run.text]
+    while out:
+        trimmed = out[-1].text.rstrip()
+        if trimmed:
+            out[-1].text = trimmed
+            break
+        out.pop()
+    return out
+
+
+def _toc_line_runs_xml(
+    line: TextLine,
+    block: Block,
+    default_font: str,
+    body_size: float,
+    split: tuple[list[TextRun], TextRun],
+    *,
+    char_spacing: int = 0,
+) -> str:
+    kept, number_run = split
+    text_xml = _styled_runs_xml(
+        kept,
+        fallback_text=line.text,
+        fallback_font=line.font_name or block.font_name or default_font,
+        fallback_size=line.font_size or block.font_size or body_size,
+        fallback_color=line.color or block.color,
+        char_spacing=char_spacing,
+    )
+    number_xml = _styled_runs_xml(
+        [number_run],
+        fallback_text=number_run.text,
+        fallback_font=line.font_name or block.font_name or default_font,
+        fallback_size=line.font_size or block.font_size or body_size,
+        fallback_color=line.color or block.color,
+        char_spacing=char_spacing,
+    )
+    return text_xml + f"<w:r {XML_NS}><w:tab/></w:r>" + number_xml
+
+
 def _block_textbox_xml(
     block: Block,
     page_width: float,
@@ -647,6 +842,11 @@ def _block_textbox_xml(
         right = max(line.bbox[2] for line in lines)
         if bottom <= top:
             top, bottom = first_top, last_bottom
+        baseline_values = [
+            (float(line.baseline) if getattr(line, "baseline", 0.0) else None) for line in lines
+        ]
+        all_baselines = all(value is not None and value > 0.0 for value in baseline_values)
+        toc_block = bool(TOC_LEADER_RE.search(block.text or ""))
         # Wide box + explicit PDF line breaks => lines never reflow unexpectedly.
         if marker_shape is not None:
             # The marker is a separate shape; the text box starts at the body text.
@@ -661,6 +861,77 @@ def _block_textbox_xml(
         paragraphs: list[str] = []
         prev_top = box_y
         prev_height = 0.0
+        if toc_block and marker_shape is None and all_baselines and len(lines) >= 2:
+            base_left = min(line.bbox[0] for line in lines[1:])
+            cont_ok = all(abs(line.bbox[0] - base_left) <= 2.0 for line in lines[1:])
+            baseline_pitches = [
+                float(baseline_values[i]) - float(baseline_values[i - 1])
+                for i in range(1, len(lines))
+            ]
+            if cont_ok and all(pitch > 0.5 for pitch in baseline_pitches):
+                pitch = statistics.median(baseline_pitches)
+                right_edge = statistics.median(
+                    [line.bbox[2] for line in lines[:-1]]
+                )
+                splits = [_split_trailing_number_runs(line, block) for line in lines]
+                joined: list[str] = []
+                tab_positions: list[float] = []
+                for index, line in enumerate(lines):
+                    if index:
+                        joined.append("<w:br/>")
+                    split = splits[index]
+                    if split is not None:
+                        tab_positions.append(max(1.0, float(line.bbox[2]) - box_x))
+                        joined.append(
+                            _toc_line_runs_xml(
+                                line, block, default_font, body_size, split
+                            )
+                        )
+                    else:
+                        joined.append(
+                            _line_run_xml(
+                                line, block, default_font, body_size, char_spacing=0
+                            )
+                        )
+                left_indent = max(0.0, base_left - box_x)
+                first_indent = lines[0].bbox[0] - base_left
+                right_indent = max(0.0, box_x + page_width - (right_edge + 0.4))
+                text_y = float(baseline_values[0]) - _word_baseline_offset(pitch)
+                tab_stops = (
+                    [(statistics.median(tab_positions), "right")]
+                    if tab_positions
+                    else []
+                )
+                box_h = max(
+                    bottom - text_y,
+                    float(baseline_values[-1])
+                    + (lines[-1].font_size or block.font_size or body_size) * 0.5
+                    - text_y,
+                    len(lines) * pitch,
+                )
+                paragraph = _paragraph_xml(
+                    "".join(joined),
+                    align="justify",
+                    line_height=pitch,
+                    line_rule="exact",
+                    space_before=0.0,
+                    left_indent=left_indent,
+                    right_indent=right_indent,
+                    first_line_indent=first_indent,
+                    tab_stops=tab_stops,
+                )
+                xml = _textbox_run_xml(
+                    shape_id,
+                    box_x,
+                    text_y,
+                    max(box_w, 1.0),
+                    max(box_h, 1.0),
+                    paragraph,
+                    fill=block.background,
+                    z_index=100 + shape_id,
+                    include_shapetype=include_shapetype,
+                )
+                return xml, box_x, text_y, max(box_w, 1.0), max(box_h, 1.0)
         justified = block.align == "justify"
         if justified and len(lines) >= 2 and marker_shape is None:
             base_left = min(line.bbox[0] for line in lines[1:])
@@ -668,6 +939,13 @@ def _block_textbox_xml(
             pitches = [
                 lines[i].bbox[1] - lines[i - 1].bbox[1] for i in range(1, len(lines))
             ]
+            if all_baselines:
+                baseline_pitches = [
+                    float(baseline_values[i]) - float(baseline_values[i - 1])
+                    for i in range(1, len(lines))
+                ]
+                if any(p > 0.5 for p in baseline_pitches):
+                    pitches = baseline_pitches
             if cont_ok and all(pitch > 0.5 for pitch in pitches):
                 # Word justifies every line of a paragraph except the last one;
                 # each PDF line was a separate paragraph before, so 'both' never
@@ -676,10 +954,66 @@ def _block_textbox_xml(
                 pitch = statistics.median(pitches)
                 right_edge = statistics.median([line.bbox[2] for line in lines[:-1]]) if len(lines) > 1 else lines[-1].bbox[2]
                 joined: list[str] = []
+                tab_stops: list[tuple[float, str]] = []
                 for index, line in enumerate(lines):
                     if index:
                         joined.append("<w:br/>")
                     char_spacing = 0
+                    bullet_split = (
+                        _split_bullet_runs(line, block, default_font, body_size)
+                        if index == 0 and block.kind == "bullet"
+                        else None
+                    )
+                    if bullet_split is not None:
+                        marker_run, body_specs = bullet_split
+                        marker_xml = _styled_runs_xml(
+                            [marker_run],
+                            fallback_text=marker_run.text,
+                            fallback_font=marker_run.font_name or default_font,
+                            fallback_size=marker_run.font_size or body_size,
+                            fallback_color=marker_run.color,
+                        )
+                        body_text = "".join(run.text or "" for run in body_specs)
+                        body_target = float(line.bbox[2]) - float(line.marker_body_x)
+                        body_font = line.font_name or block.font_name or default_font
+                        body_size = line.font_size or block.font_size or body_size
+                        body_measured = _measure_word_width(
+                            body_text,
+                            body_font,
+                            body_size,
+                            line.bold or block.bold,
+                            line.italic or block.italic,
+                        )
+                        body_spacing = 0
+                        if (
+                            body_measured is not None
+                            and body_target > 0.0
+                            and body_measured > body_target + 0.05
+                            and body_text
+                        ):
+                            body_spacing = max(
+                                -80,
+                                min(
+                                    -1,
+                                    math.floor(
+                                        (body_target - body_measured)
+                                        * 20.0
+                                        / max(len(body_text), 1)
+                                    ),
+                                ),
+                            )
+                        body_xml = _styled_runs_xml(
+                            body_specs,
+                            fallback_text=line.text,
+                            fallback_font=body_font,
+                            fallback_size=body_size,
+                            fallback_color=line.color or block.color,
+                            char_spacing=body_spacing,
+                        )
+                        joined.append(marker_xml + f"<w:r {XML_NS}><w:tab/></w:r>" + body_xml)
+                        if line.marker_body_x > box_x:
+                            tab_stops.append((float(line.marker_body_x) - box_x, "left"))
+                        continue
                     target_w = right_edge - line.bbox[0]
                     measured = _measure_word_width(
                         line.text,
@@ -701,10 +1035,20 @@ def _block_textbox_xml(
                 # Word lays out a VML text box's lines against the page width;
                 # right indent must therefore be relative to page_width from box_x.
                 right_indent = max(0.0, box_x + page_width - (right_edge + 0.4))
-                first_size = lines[0].font_size or block.font_size or body_size
-                base_line_h = max(lines[0].bbox[3] - lines[0].bbox[1], first_size * 1.02)
-                extra_top = max(0.0, pitch - base_line_h)
-                text_y = box_y - extra_top
+                if all_baselines:
+                    text_y = float(baseline_values[0]) - _word_baseline_offset(pitch)
+                    box_h = max(
+                        bottom - text_y,
+                        float(baseline_values[-1])
+                        + (lines[-1].font_size or block.font_size or body_size) * 0.5
+                        - text_y,
+                        len(lines) * pitch,
+                    )
+                else:
+                    base_line_h = max(lines[0].bbox[3] - lines[0].bbox[1], (lines[0].font_size or block.font_size or body_size) * 1.02)
+                    extra_top = max(0.0, pitch - base_line_h)
+                    text_y = box_y - extra_top
+                    box_h = max(box_h + extra_top, 1.0)
                 paragraphs = [
                     _paragraph_xml(
                         "".join(joined),
@@ -715,11 +1059,12 @@ def _block_textbox_xml(
                         left_indent=left_indent,
                         right_indent=right_indent,
                         first_line_indent=first_indent,
+                        tab_stops=tab_stops,
                     )
                 ]
                 fill = block.background
                 box_w = max(box_w, 1.0)
-                box_h = max(box_h + extra_top, 1.0)
+                box_h = max(box_h, 1.0)
                 xml = _textbox_run_xml(
                     shape_id,
                     box_x,
@@ -732,11 +1077,46 @@ def _block_textbox_xml(
                     include_shapetype=include_shapetype,
                 )
                 return xml, box_x, text_y, box_w, box_h
+        if all_baselines:
+            line_heights: list[float] = []
+            desired_tops: list[float] = []
+            for index, line in enumerate(lines):
+                size = line.font_size or block.font_size or body_size
+                height = round(size * 1.15, 2)
+                if index < len(lines) - 1:
+                    gap = float(baseline_values[index + 1]) - float(baseline_values[index])
+                    if gap > 0.5:
+                        height = min(height, max(size * 0.95, gap - 0.05))
+                line_heights.append(height)
+                desired_tops.append(
+                    float(baseline_values[index]) - _word_baseline_offset(height)
+                )
+            box_y = desired_tops[0]
+            box_h = max(
+                bottom - box_y,
+                last_bottom - box_y + lines[-1].font_size * 0.35,
+                max(
+                    desired_tops[i] + line_heights[i] for i in range(len(lines))
+                )
+                - box_y
+                + lines[-1].font_size * 0.35,
+            )
         for index, line in enumerate(lines):
             size = line.font_size or block.font_size or body_size
             lx0, ltop, lx1, lbottom = line.bbox
-            line_h = max(lbottom - ltop, size * 1.02)
-            before = max(0.0, ltop - box_y) if index == 0 else max(0.0, ltop - prev_top - prev_height)
+            if all_baselines:
+                line_h = line_heights[index]
+                if index == 0:
+                    before = 0.0
+                else:
+                    before = max(
+                        0.0,
+                        desired_tops[index]
+                        - (desired_tops[index - 1] + line_heights[index - 1]),
+                    )
+            else:
+                line_h = max(lbottom - ltop, size * 1.02)
+                before = max(0.0, ltop - box_y) if index == 0 else max(0.0, ltop - prev_top - prev_height)
             # Ensure baseline spacing never collapses below the natural line.
             indent = max(0.0, lx0 - box_x)
             right_indent = 0.0
@@ -755,6 +1135,77 @@ def _block_textbox_xml(
                 line, block, default_font, body_size, char_spacing=char_spacing
             )
             tab_stop = 0.0
+            tab_stops: list[tuple[float, str]] = []
+            bullet_split = (
+                _split_bullet_runs(line, block, default_font, body_size)
+                if index == 0 and block.kind == "bullet"
+                else None
+            )
+            if bullet_split is not None:
+                marker_run, body_specs = bullet_split
+                marker_xml = _styled_runs_xml(
+                    [marker_run],
+                    fallback_text=marker_run.text,
+                    fallback_font=marker_run.font_name or default_font,
+                    fallback_size=marker_run.font_size or body_size,
+                    fallback_color=marker_run.color,
+                )
+                body_text = "".join(run.text or "" for run in body_specs)
+                body_target = float(line.bbox[2]) - float(line.marker_body_x)
+                body_font = line.font_name or block.font_name or default_font
+                body_size = line.font_size or block.font_size or body_size
+                body_measured = _measure_word_width(
+                    body_text,
+                    body_font,
+                    body_size,
+                    line.bold or block.bold,
+                    line.italic or block.italic,
+                )
+                body_spacing = 0
+                if (
+                    body_measured is not None
+                    and body_target > 0.0
+                    and body_measured > body_target + 0.05
+                    and body_text
+                ):
+                    body_spacing = max(
+                        -80,
+                        min(
+                            -1,
+                            math.floor(
+                                (body_target - body_measured)
+                                * 20.0
+                                / max(len(body_text), 1)
+                            ),
+                        ),
+                    )
+                body_xml = _styled_runs_xml(
+                    body_specs,
+                    fallback_text=line.text,
+                    fallback_font=body_font,
+                    fallback_size=body_size,
+                    fallback_color=line.color or block.color,
+                    char_spacing=body_spacing,
+                )
+                runs_xml = marker_xml + f"<w:r {XML_NS}><w:tab/></w:r>" + body_xml
+                if line.marker_body_x > box_x:
+                    tab_stops.append((float(line.marker_body_x) - box_x, "left"))
+            if toc_block:
+                toc_split = _split_trailing_number_runs(line, block)
+                if toc_split is not None:
+                    runs_xml = _toc_line_runs_xml(
+                        line, block, default_font, body_size, toc_split
+                    )
+                    tab_stops.append((max(1.0, lx1 - box_x), "right"))
+                    align = "left"
+                    right_indent = 0.0
+                elif _line_stretch_amount(line, block, default_font, body_size) > 2.0:
+                    align = "justify"
+                    right_indent = max(0.0, box_x + page_width - (lx1 + 0.2))
+                    char_spacing = 0
+                    runs_xml = _line_run_xml(
+                        line, block, default_font, body_size, char_spacing=0
+                    )
             if marker_tab and index == 0:
                 marker_body_x = block.marker_body_bbox[0] if block.marker_body_bbox else lx0
                 tab_stop = max(1.0, marker_body_x - box_x)
@@ -797,6 +1248,7 @@ def _block_textbox_xml(
                     left_indent=indent,
                     right_indent=right_indent,
                     tab_stop=tab_stop,
+                    tab_stops=tab_stops,
                 )
             )
             prev_top = ltop
@@ -876,10 +1328,143 @@ def _block_textbox_xml(
     return xml, box_x, box_y, box_w, box_h
 
 
+def _toc_block_shapes(
+    block: Block,
+    page_width: float,
+    body_size: float,
+    default_font: str,
+    shape_id: int,
+    *,
+    include_shapetype: bool,
+) -> list[str] | None:
+    """Render a multi-line TOC block as one justified paragraph plus
+    separately positioned page-number boxes.
+
+    A single Word paragraph can justify every wrapped TOC title line to the
+    title column width, but page numbers sit in a right-hand column beyond that
+    width. Putting them into the same paragraph with a tab stop causes Word to
+    wrap the tab to the next line, so numbers are drawn in their own tiny VML
+    boxes at the exact source baseline/x while the paragraph keeps the
+    justified title/dot-leader lines.
+    """
+    lines = [line for line in block.lines if line.text.strip()]
+    if len(lines) < 2 or any(not getattr(line, "baseline", 0.0) for line in lines):
+        return None
+    if not TOC_LEADER_RE.search(block.text or ""):
+        return None
+    if abs(float(block.rotation or 0.0)) >= 1.0:
+        return None
+    shapes: list[str] = []
+    next_id = shape_id - 1
+    for line in lines:
+        next_id += 1
+        size = line.font_size or block.font_size or body_size
+        line_height = round(size * 1.15, 2)
+        line_y = float(line.baseline) - _word_baseline_offset(line_height)
+        split = _split_trailing_number_runs(line, block)
+        if split is not None:
+            kept, number_run = split
+            runs_xml = _styled_runs_xml(
+                kept,
+                fallback_text=line.text,
+                fallback_font=line.font_name or block.font_name or default_font,
+                fallback_size=size,
+                fallback_color=line.color or block.color,
+                char_spacing=0,
+            )
+        else:
+            runs_xml = _line_run_xml(
+                line, block, default_font, body_size, char_spacing=0
+            )
+        stretched = split is None and _line_stretch_amount(
+            line, block, default_font, body_size
+        ) > 2.0
+        line_x = float(line.bbox[0])
+        line_w = max(page_width - line_x + 12.0, 24.0)
+        if stretched:
+            right_indent = max(0.0, line_x + page_width - (float(line.bbox[2]) + 0.4))
+            para = _paragraph_xml(
+                runs_xml + f"<w:r {XML_NS}><w:br/></w:r>",
+                align="justify",
+                line_height=line_height,
+                line_rule="exact",
+                space_before=0.0,
+                right_indent=right_indent,
+            )
+            height = max(line_height * 2.0, 2.0)
+        else:
+            para = _paragraph_xml(
+                runs_xml,
+                align="left",
+                line_height=line_height,
+                line_rule="exact",
+                space_before=0.0,
+            )
+            height = max(size * 1.6, line_height + size * 0.5)
+        shapes.append(
+            _textbox_run_xml(
+                next_id,
+                line_x,
+                line_y,
+                line_w,
+                height,
+                para,
+                fill=block.background,
+                z_index=100 + next_id,
+                include_shapetype=include_shapetype and not shapes,
+            )
+        )
+        if split is not None:
+            next_id += 1
+            number_size = (
+                number_run.font_size or size
+            )
+            font = number_run.font_name or line.font_name or block.font_name or default_font
+            numbered = number_run.text or ""
+            measured = _measure_word_width(
+                numbered, font, number_size, number_run.bold, number_run.italic
+            )
+            if measured is None:
+                measured = max(number_size * 0.5 * len(numbered), number_size * 0.5)
+            number_height = round(number_size * 1.15, 2)
+            number_x = max(0.0, float(line.bbox[2]) - measured)
+            number_y = float(line.baseline) - _word_baseline_offset(number_height)
+            number_para = _paragraph_xml(
+                _styled_runs_xml(
+                    [number_run],
+                    fallback_text=numbered,
+                    fallback_font=font,
+                    fallback_size=number_size,
+                    fallback_color=line.color or block.color,
+                    char_spacing=0,
+                ),
+                align="left",
+                line_height=number_height,
+                line_rule="exact",
+                space_before=0.0,
+            )
+            shapes.append(
+                _textbox_run_xml(
+                    next_id,
+                    number_x,
+                    number_y,
+                    measured + 6.0,
+                    max(number_size * 2.0, number_height),
+                    number_para,
+                    z_index=100 + next_id,
+                    include_shapetype=False,
+                )
+            )
+    return shapes
+
+
 # --------------------------------------------------------------------------- floating tables
 def _layout_cell_line_pitch(cell: TableCell, n_lines: int, size: float) -> float | None:
     if n_lines <= 1:
         return None
+    engine_pitch = float(getattr(cell, "line_pitch", 0.0) or 0.0)
+    if engine_pitch > 0.5 and size * 0.70 <= engine_pitch <= size * 4.0:
+        return engine_pitch
     if cell.bbox and len(cell.bbox) == 4:
         cell_h = float(cell.bbox[3]) - float(cell.bbox[1])
         avail = cell_h - float(cell.pad_top or 0.0) - float(cell.pad_bottom or 0.0)
@@ -903,6 +1488,8 @@ def _cell_paragraph_xml(
     font_size_limit: float | None = None,
 ) -> str:
     align = cell.align if cell.align in ("left", "center", "right", "justify") else "left"
+    if abs(float(cell.rotation or 0.0)) >= 1.0:
+        align = "left"
     runs = cell.runs
     if font_size_limit is not None and runs:
         runs = [
@@ -946,6 +1533,18 @@ def _cell_paragraph_xml(
     if font_size_limit is not None:
         size = min(size, font_size_limit)
     n_lines = len(cell_visual_lines(cell))
+    rotated = abs(float(cell.rotation or 0.0)) >= 1.0
+    if rotated:
+        pitch = _layout_cell_line_pitch(cell, n_lines, size) if use_line_pitch else None
+        if pitch is None:
+            pitch = round(size * 1.15, 2)
+        return _paragraph_xml(
+            runs_xml,
+            align=align,
+            line_height=pitch,
+            line_rule="exact",
+            left_indent=_clamp(cell.pad_bottom or 0.0, 0.0, 20.0),
+        )
     pitch = _layout_cell_line_pitch(cell, n_lines, size) if use_line_pitch else None
     if pitch is not None:
         return _paragraph_xml(runs_xml, align=align, line_height=pitch, line_rule="exact")
@@ -1080,12 +1679,51 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
                 else ""
             )
             align = cell.align if cell.align in ("left", "center", "right", "justify") else "left"
+            rotated_cell = abs(float(cell.rotation or 0.0)) >= 1.0
+            bottom_mar = 0.0
             if native_meta:
-                if align == "right":
+                if rotated_cell:
+                    # Rotated text: Word aligns the paragraph along the
+                    # reading direction (bottom-to-top for btLr) and places
+                    # the line box across the cell width from the left cell
+                    # margin. Match the source baseline: the first line
+                    # baseline sits B_rot(H) after the content edge, and the
+                    # loose glyph box starts one ascender before it.
+                    align = "left"
+                    fallback_size = (
+                        cell.font_size
+                        if 4.0 <= (cell.font_size or 0.0) <= 72.0
+                        else (
+                            block.font_size
+                            if 4.0 <= (block.font_size or 0.0) <= 72.0
+                            else body_size
+                        )
+                    )
+                    n_lines = len(cell_visual_lines(cell))
+                    if n_lines > 1:
+                        pitch = _layout_cell_line_pitch(cell, n_lines, fallback_size)
+                        if pitch is None:
+                            pitch = round(fallback_size * 1.15, 2)
+                    else:
+                        pitch = round(fallback_size * 1.15, 2)
+                    target_x = (
+                        float(cell.bbox[0]) if cell.bbox else float(col_edges[c])
+                    ) + float(cell.pad_left or 0.0) + fallback_size * 1.04
+                    b_off = 0.787 * pitch + 0.63
+                    cell_left = float(cell.bbox[0]) if cell.bbox else float(col_edges[c])
+                    left_mar = _clamp(
+                        target_x - cell_left - b_off, 0.0, max(0.0, cell_w)
+                    )
+                    right_mar = 0.0
+                    bottom_mar = 0.0
+                elif align == "right":
                     left_mar = 0.0
                     right_mar = _clamp(cell.pad_right or 0.0, 0.0, 14.0)
                 elif align == "center":
                     left_mar = right_mar = 0.0
+                elif align == "justify":
+                    left_mar = _clamp(cell.pad_left or 0.0, 0.0, 16.0)
+                    right_mar = _clamp(cell.pad_right or 0.0, 0.0, 16.0)
                 else:
                     left_mar = _clamp(cell.pad_left or 0.0, 0.0, 16.0)
                     right_mar = 0.0
@@ -1096,7 +1734,7 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
             tc_mar = (
                 '<w:tcMar><w:top w:w="0" w:type="dxa"/>'
                 f'<w:left w:w="{_twips(left_mar)}" w:type="dxa"/>'
-                '<w:bottom w:w="0" w:type="dxa"/>'
+                f'<w:bottom w:w="{_twips(bottom_mar)}" w:type="dxa"/>'
                 f'<w:right w:w="{_twips(right_mar)}" w:type="dxa"/></w:tcMar>'
             )
             text_dir_xml = ""
@@ -1104,9 +1742,14 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
                 text_dir_xml = '<w:textDirection w:val="btLr"/>'
             elif abs((cell.rotation or 0.0) - 270.0) <= 5.0:
                 text_dir_xml = '<w:textDirection w:val="tbRl"/>'
+            v_align = (
+                "top"
+                if rotated_cell
+                else (cell.valign if cell.valign in ("top", "center", "bottom") else "center")
+            )
             tcpr = (
                 f'<w:tcPr><w:tcW w:w="{tc_width}" w:type="dxa"/>{span_xml}{vmerge_xml}'
-                f"{shd_xml}{tc_mar}{text_dir_xml}<w:vAlign w:val=\"center\"/></w:tcPr>"
+                f"{shd_xml}{tc_mar}{text_dir_xml}<w:vAlign w:val=\"{v_align}\"/></w:tcPr>"
             )
             fallback_size = (
                 cell.font_size
@@ -1117,7 +1760,7 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
                 cell.text = rows[r][c]
             if not cell.font_size:
                 cell.font_size = fallback_size
-            cell_fit = _fit_cell_font_size(
+            cell_fit = None if abs(float(cell.rotation or 0.0)) >= 1.0 else _fit_cell_font_size(
                 cell,
                 cell.font_name or default_font,
                 fallback_size,
@@ -1146,14 +1789,14 @@ def _table_xml(block: Block, body_size: float, default_font: str, *, page_has_ba
     # Word places the first cell's content edge at tblpX (the left border sits
     # one cell margin further left); compensate the first cell's left padding
     # plus a measured 0.6pt rounding bias so Word/PDF coordinates agree.
-    word_table_x = table_x + (first_left_mar or 0.0) + 0.6
+    word_table_x = table_x + (first_left_mar or 0.0) + 0.34
     table_xml = (
         f'<w:tbl {nsdecls("w")}>'
         "<w:tblPr>"
         '<w:tblStyle w:val="TableGrid"/>'
         f'<w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="0" '
         f'w:bottomFromText="0" w:vertAnchor="page" w:horzAnchor="page" '
-        f'w:tblpX="{_twips(word_table_x)}" w:tblpY="{_twips(table_y)}"/>'
+        f'w:tblpX="{_twips(word_table_x)}" w:tblpY="{_twips(table_y - 0.26)}"/>'
         '<w:tblOverlap w:val="overlap"/>'
         f'<w:tblW w:w="{total_twips}" w:type="dxa"/>'
         '<w:jc w:val="left"/>'
@@ -1314,6 +1957,24 @@ def render_layout_docx(doc: Document, out_path: str) -> str:
             if marker_xml:
                 with contextlib.suppress(Exception):
                     anchor_par._p.append(parse_xml(marker_xml))
+            toc_shapes = _toc_block_shapes(
+                block,
+                page_w,
+                body_size,
+                default_font,
+                shape_id,
+                include_shapetype=not shapetype_done,
+            )
+            if toc_shapes:
+                for offset, shape_xml in enumerate(toc_shapes):
+                    try:
+                        anchor_par._p.append(parse_xml(shape_xml))
+                        shapetype_done = True
+                    except Exception:
+                        continue
+                    if offset:
+                        shape_id += 1
+                continue
             result = _block_textbox_xml(
                 block,
                 page_w,

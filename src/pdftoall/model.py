@@ -123,6 +123,8 @@ class TextLine:
 
     text: str = ""
     bbox: BBox = (0.0, 0.0, 0.0, 0.0)
+    baseline: float = 0.0     # baseline y (top-left origin), 0 when unavailable
+    marker_body_x: float = 0.0  # x of body text after a bullet marker
     font_size: float = 0.0
     font_name: str = ""
     bold: bool = False
@@ -150,6 +152,8 @@ class TableCell:
     pad_right: float = 0.0
     pad_top: float = 0.0
     pad_bottom: float = 0.0
+    valign: str = ""          # top | center | bottom (Word w:vAlign)
+    line_pitch: float = 0.0   # baseline-to-baseline pitch for multi-line text
     rotation: float = 0.0      # text direction in degrees (0/90/270, 90 = bottom-to-top)
     runs: list[TextRun] = field(default_factory=list)
 

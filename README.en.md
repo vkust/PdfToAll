@@ -12,8 +12,8 @@ cloud-only (Smallpdf, iLovePDF, ConvertAPI) — and cloud means your contracts, 
 financial statements leave your laptop. Even the strongest open-source PDF app, Stirling-PDF, is a
 server product: your document still travels.
 
-**Status:** v0.1.34 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
-flow mode (`--docx-mode flow`) groups OCR lines into logical paragraphs, lists and tables. Inputs now include
+**Status:** v0.1.35 — DOCX defaults to layout-faithful output driven by PDF coordinates, while the editable
+flow mode (`--docx-mode flow`) anchors lines to the source baseline and leading. Inputs include
 images (PNG, JPEG, WebP, BMP, TIFF, GIF): each image becomes an A4 page (landscape/portrait by orientation);
 native embeds the original picture in DOCX/PPTX/XLSX “Документ”, while marker/docling OCR its text when the
 engine pack is installed; multipage TIFF produces several pages. Markdown (`.md`) output is supported with
@@ -29,7 +29,7 @@ offline preview (slides with text, pictures and tables including merges, borders
 instead of a text list. PPTX tables preserve merges, borders, multiline cells and rotated headers; long
 tables (>16 rows) continue on new slides with a repeated header, and lines of one paragraph/heading are
 grouped into a single editable text box (soft line breaks inside the paragraph) instead of a separate box per
-line. OCR engines update through engine pack 1.0.11. Version 0.1.34 improves UniDoc formatting on real documents: paragraphs are no longer split by tight ink bboxes, TOC lines keep their page numbers, multi-line vertical table headers are rotated, and flushed table cells use justify; renderers no longer spread letters instead of word gaps, tune table margins/leading and flow line width, and shrink narrow form cells to the nearest Word half-point so text is not wrapped or clipped. Version 0.1.34 fixes the OCR engine remove/update button staying disabled after an install or removal (until reload) and duplicate table graphics from the flow-DOCX background layer: table regions are erased from the layer while decorations outside tables are kept. The native pipeline works
+line. OCR engines update through engine pack 1.0.12 (with UniDoc 0.2.2). Version 0.1.35 makes flow-DOCX geometrically faithful: lines follow the PDF baseline and leading (no vertical drift), list markers are not duplicated, centred headings are not shifted, tables honour the source x (tblInd includes the first cell's left padding), rotated headers and page headers/footers stay in place; UniDoc 0.2.2 uses loose glyph bounds, line baselines, multi-line rotated headers and accurate cell alignment. Version 0.1.34 fixed the OCR engine remove/update button staying disabled after an install or removal (until reload) and duplicate table graphics from the flow-DOCX background layer: table regions are erased from the layer while decorations outside tables are kept. The native pipeline works
 end to end and is covered by tests; XLSX numbers, PPTX geometry, lists, headers/footers and broken-PDF errors
 are fixed. Formatting detection is improved: paragraphs with first-line indents and justification, inline
 bold/italic runs, semantic heading levels (chapters/subsections), lettered and numbered lists with restarted
@@ -67,18 +67,18 @@ self-contained, no Python required.
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i pdftoall_0.1.34_amd64.deb
+sudo dpkg -i pdftoall_0.1.35_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo rpm -i pdftoall-0.1.34-1.x86_64.rpm
+sudo rpm -i pdftoall-0.1.35-1.x86_64.rpm
 
 # any Linux without a package manager
-tar -xzf pdftoall-0.1.34-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
+tar -xzf pdftoall-0.1.35-linux-x86_64.tar.gz && ./pdftoall/pdftoall --version
 ```
 
-Windows: unzip `pdftoall-0.1.34-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
-`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.34_x64-setup.exe`
-(NSIS) and `PdfToAll_0.1.34_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
+Windows: unzip `pdftoall-0.1.35-windows-x64.zip` and run `pdftoall.exe` — no installation step (includes
+`pdftoall.exe serve` for the local API and `THIRD_PARTY_LICENSES.txt`). Desktop shell: `PdfToAll_0.1.35_x64-setup.exe`
+(NSIS) and `PdfToAll_0.1.35_x64_en-US.msi` are self-contained — the API sidecar (`pdftoall-api.exe`) is bundled and
 started by the app when port 8765 is free; an external API (`pdftoall serve --port 8765` or
 `uvicorn pdftoall.api:app --port 8765`) is also supported.
 Builds are not code-signed yet: expect a SmartScreen prompt and an rpm GPG warning.
