@@ -4,6 +4,37 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 25.12.2026 (v0.1.36, engine pack 1.0.13): релиз опубликован — PdfToAll **0.1.36**
+(тег `v0.1.36`: `.deb` 63 705 614 Б, `.rpm` 63 803 469 Б, `.tar.gz` 62 504 706 Б, windows zip
+47 249 212 Б, NSIS 48 930 906 Б, MSI 50 163 712 Б, `SHA256SUMS.txt`), release workflow
+`51770980625` успешен; CI main `51772262790` успешен; **engine pack 1.0.13**
+(`pdftoall-engines-1.0.13-windows-x64.zip`, 1 812 667 435 Б, SHA-256
+`c4c804428ac04099b440e5e224f96d1c9173dbc1af1049584a8a6940e644b36c`, workflow `51772334712`,
+внутри код 0.1.36). В PdfToAll 0.1.36 flow-DOCX: реальные x-позиции слов из текстового слоя PDF
+(`TextLine.word_boxes`, `attach_word_positions` в `ingest.py`), по-словная/по-пробельная
+`w:spacing`-раскладка (неравномерное обоснование, сжатые пробелы `предупрежденияоб`→
+`предупреждения об`, вложенные списки с несколькими `<w:tab/>`), `TextRun.rise` и `<w:position>`
+для надстрочных/подстрочных знаков (p10 `км²`, p52 `+4°С`), разбиение блоков с переменным
+interline-шагом на строки-абзацы, точные x/вертикальные смещения ячеек таблиц
+(`TableCell.line_word_boxes`, `text_top_offset`), чистые горизонтальные линейки фона (стр. 2
+арктического PDF) — нативные `w:pBdr` вместо PNG; исправлена классификация flow/layout в
+`layout-preview.js` (flow с VML-колонтитулами не уходит в layout-рендерер). `benchmarks/docx_audit.py`
++ `tests/test_docx_audit.py`, `tests/test_preview_modes.py`, `tests/test_word_positions.py`.
+Word-COM аудит: `Условия полетов в арктике 2022 год.pdf` flow **76/76 стр., 0 bad, 0 missing/extra
+(MAE 13.45)**; `quarterly-review.pdf` flow **3/3, 0 bad**; `document_1.pdf` flow **2/2, 0 missing/extra,
+текст/таблицы ok**, флаги только `images:0->1` (сложный векторный фон формы всё ещё PNG в flow;
+простые линейки уже нативные); layout `document_1`/`quarterly` имеет старые замечания аудита
+(вертикальная геометрия/фон). Protokol_BD: UniDoc OCR по-прежнему даёт плохой результат на этом
+русском скане; marker/auto с engine pack — чистые 5 стр. (последняя пустая страница источника
+опущена), 5 таблиц, визуально близко к скану (мелкие OCR-ошибки `Ne`/`№`). Тесты: PdfToAll
+**260 passed, 2 skipped**, `ruff`/`node --check`/`version.py --check --tag 0.1.36` чистые.
+Live на установленной 0.1.36: pack 1.0.12→1.0.13 из UI за **269,6 с** (кнопка снова enabled,
+`/health` `0.1.36`, все движки true), настройки приложения приведены к `engine=auto`,
+`docxMode=flow`; Protokol_BD в UI auto→marker — 16,1 с, предпросмотр DOCX: 5 секций/5 таблиц/
+8936 символов, без ошибок; арктический PDF в UI auto→UniDoc — 22,3 с, предпросмотр DOCX:
+77 секций/3 таблицы/3 нативные границы абзацев/67854 символа, `Электронный ресурс` и `ISBN`
+на месте. Подробности — в разделе «Что проверено запуском».
+
 Обновлено 25.12.2026 (v0.1.35, UniDoc v0.2.2, engine pack 1.0.12): релиз опубликован — PdfToAll **0.1.35**
 (тег `v0.1.35`: `.deb` 63 675 002 Б, `.rpm` 63 770 616 Б, `.tar.gz` 62 473 371 Б, windows zip
 47 218 136 Б, NSIS 48 898 279 Б, MSI 50 130 944 Б, `SHA256SUMS.txt`), release workflow
@@ -374,13 +405,13 @@ false. Uninstaller NSIS (`installer-hooks.nsh`, `NSIS_HOOK_PREUNINSTALL`) уда
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.35`; релиз v0.1.35 опубликован с `.deb` (63 675 002 Б), `.rpm` (63 770 616 Б),
-`.tar.gz` (62 473 371 Б), windows `.zip` (47 218 136 Б), `PdfToAll_0.1.35_x64-setup.exe` (48 898 279 Б),
-`PdfToAll_0.1.35_x64_en-US.msi` (50 130 944 Б), `SHA256SUMS.txt` (579 Б) и
-**OCR engine pack 1.0.12** (`pdftoall-engines-1.0.12-windows-x64.zip`, 1 812 651 052 Б, SHA-256
-`21ca4932f8a8e6f01c73f4799a449b8810356deeed792e0301a1a8fc622f7dcf`, workflow `engine-pack.yml` run
-`51705579147`); в паке version 1.0.12 и код `pdftoall 0.1.35` с обновлёнными рендерерами. Предыдущие релизы
-v0.1.34 (pack 1.0.11, UniDoc 0.2.1), v0.1.33 и более старые остаются в истории.
+Текущая версия `0.1.36`; релиз v0.1.36 опубликован с `.deb` (63 705 614 Б), `.rpm` (63 803 469 Б),
+`.tar.gz` (62 504 706 Б), windows `.zip` (47 249 212 Б), `PdfToAll_0.1.36_x64-setup.exe` (48 930 906 Б),
+`PdfToAll_0.1.36_x64_en-US.msi` (50 163 712 Б), `SHA256SUMS.txt` (579 Б) и
+**OCR engine pack 1.0.13** (`pdftoall-engines-1.0.13-windows-x64.zip`, 1 812 667 435 Б, SHA-256
+`c4c804428ac04099b440e5e224f96d1c9173dbc1af1049584a8a6940e644b36c`, workflow `engine-pack.yml` run
+`51772334712`); в паке version 1.0.13 и код `pdftoall 0.1.36` с обновлёнными рендерерами. Предыдущие релизы
+v0.1.35 (pack 1.0.12, UniDoc 0.2.2), v0.1.34 (pack 1.0.11, UniDoc 0.2.1) и более старые остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -519,7 +550,7 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   изображения max-width 100%, пунктирный `.md-page-break`, `@media print` page-break).
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
-  `ENGINE_PACK_VERSION=1.0.12`, `ENGINE_PACK_URL` → `v0.1.35/pdftoall-engines-1.0.12-windows-x64.zip` (актуально для 0.1.35; 1.0.11 остался на v0.1.34, 1.0.10 — на v0.1.33).
+  `ENGINE_PACK_VERSION=1.0.13`, `ENGINE_PACK_URL` → `v0.1.36/pdftoall-engines-1.0.13-windows-x64.zip` (актуально для 0.1.36; 1.0.12 остался на v0.1.35, 1.0.11 — на v0.1.34, 1.0.10 — на v0.1.33).
 - `render/markdown.py` (v0.1.31) — Markdown (`.md`): `_prepare_flow_blocks` для OCR-группировки,
   `_block_line_groups`/`_block_runs` (строки в абзац, маркеры списков снимаются с runs, inline-стили
   `TextRun`: `**bold**`, `*italic*`, `***both***`, `<u>`, `<span style="color:#...">`, моно `` `code` ``;
