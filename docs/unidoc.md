@@ -246,7 +246,10 @@ enabled без reload), `/health` `0.1.33` + UniDoc `0.2.0`, `auto` на `quarte
 колонтитулы и точные переносы; layout-DOCX обновлён под новую геометрию UniDoc. Проверено: арктическое
 пособие — 76 страниц в flow и layout, `document_1` — 2 страницы; таблицы стр. 28/29/51, TOC, поля формы,
 повёрнутые шапки и подписи совпадают с оригиналом; Python-тесты (включая новые `test_flow_geometry.py`)
-и Rust-тесты зелёные, `ruff`/`node --check`/`cargo fmt`/`cargo clippy` чистые.
+и Rust-тесты зелёные, `ruff`/`node --check`/`cargo fmt`/`cargo clippy` чистые. Ассеты: UniDoc v0.2.2
+(`unidoc-engine-0.2.2-windows-x64.zip`, 43 460 329 Б, SHA-256 `5c3eb80e…b508fa91`, run `51702969303`);
+engine pack 1.0.12 (`pdftoall-engines-1.0.12-windows-x64.zip`, 1 812 651 052 Б, SHA-256
+`21ca4932…622f7dcf`, workflow run `51705579147`); PdfToAll v0.1.35 (тег `v0.1.35`, run `51704803268`).
 
 **Обновление 0.1.34 / UniDoc 0.2.1 / engine pack 1.0.11 (25.12.2026):** улучшено форматирование по
 реальным файлам: `Условия полетов в арктике 2022 год.pdf` и `document_1.pdf`. В UniDoc 0.2.1 исправлены

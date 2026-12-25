@@ -4,6 +4,30 @@
 PdfToAll. Читай целиком перед первой правкой: здесь то, что уже проверено запуском, и то, что
 выглядит рабочим, но не проверено.
 
+Обновлено 25.12.2026 (v0.1.35, UniDoc v0.2.2, engine pack 1.0.12): релиз опубликован — PdfToAll **0.1.35**
+(тег `v0.1.35`: `.deb` 63 675 002 Б, `.rpm` 63 770 616 Б, `.tar.gz` 62 473 371 Б, windows zip
+47 218 136 Б, NSIS 48 898 279 Б, MSI 50 130 944 Б, `SHA256SUMS.txt`), release workflow
+`51704803268` успешен; **engine pack 1.0.12** (`pdftoall-engines-1.0.12-windows-x64.zip`,
+1 812 651 052 Б, SHA-256 `21ca4932f8a8e6f01c73f4799a449b8810356deeed792e0301a1a8fc622f7dcf`, workflow
+`engine-pack.yml` run `51705579147`) и **UniDoc v0.2.2** (CI-ассет `unidoc-engine-0.2.2-windows-x64.zip`,
+43 460 329 Б, SHA-256 `5c3eb80e0662237b62158d02fdb491a2ffea43b4e16a5022db4c9e09b508fa91`, release run
+`51702969303`; закреплён в `UNIDOC_PACK_VERSION`/`UNIDOC_PACK_SHA256`). В UniDoc 0.2.2: loose-границы
+глифов (`loose_bounds` с fallback `tight_bounds`), `TextLine.baseline` и `marker_body_x`, многострочные
+повёрнутые заголовки таблиц с позиционными/множественными пробелами, `TableCell.valign`/`line_pitch`,
+исправление flush-left ячеек (не `center`). В PdfToAll 0.1.35 flow-DOCX привязан к baseline/интерлиньяжу
+PDF (positional-строки не дрейфуют), не дублирует dash-маркеры списков, симметрично центрирует заголовки,
+ставит таблицы по исходному x (`tblInd` + левое поле первой ячейки, Word-компенсация), сохраняет
+колонтитулы VML-фигурами, фоновые украшения, TOC/номера страниц и переносы; layout-DOCX обновлён под
+новую геометрию UniDoc (`tblpX/Y` калибровка +0.34/−0.26pt, baseline/TOC/повёрнутые ячейки). Тесты:
+Rust **262 passed**, PdfToAll **246 passed, 1 skipped** с `UNIDOC_ENGINE_BIN`/`UNIDOC_MODELS_DIR`/
+`ORT_DYLIB_PATH`, `ruff`/`node --check`/`version.py --check --tag 0.1.35`/`cargo fmt`/`cargo clippy` чистые.
+Live на установленной 0.1.35: обновление engine pack 1.0.11→1.0.12 из UI (244 с, кнопка снова enabled
+без reload), UniDoc 0.2.1→0.2.2 из UI (8,4 с, тост), `/health` `0.1.35`/все движки true; конвертация обоих
+файлов через backend (engine=unidoc): арктика flow 3,44 с / layout 1,15 с, `document_1` flow 0,44 с /
+layout 0,15 с; Word-рендер установленных результатов — 76/76/2/2 страницы, `word/document.xml` побайтно
+совпадает с локально проверенными файлами; TOC, таблицы стр. 28/29/51, повёрнутые шапки, поля формы и
+синяя рамка подписи сверены с оригиналом. Подробности — в разделе «Что проверено запуском».
+
 Обновлено 25.12.2026 (v0.1.34, UniDoc v0.2.1, engine pack 1.0.11): релиз опубликован — PdfToAll **0.1.34**
 (тег `v0.1.34`: `.deb` 63 647 350 Б, `.rpm` 63 742 288 Б, `.tar.gz` 62 446 329 Б, windows zip
 47 190 978 Б, NSIS 48 870 146 Б, MSI 50 106 368 Б, `SHA256SUMS.txt`), release/CI workflows
@@ -350,13 +374,13 @@ false. Uninstaller NSIS (`installer-hooks.nsh`, `NSIS_HOOK_PREUNINSTALL`) уда
 (FastAPI) + десктоп-оболочка на Tauri 2 (`desktop/`). Лицензия MIT, третьи стороны — см. `docs/licensing.md`.
 
 Репозиторий: https://github.com/vkust/PdfToAll (публичный). Ветка `main`, релизы по тегам `v*`.
-Текущая версия `0.1.34`; релиз v0.1.34 опубликован с `.deb` (63 647 350 Б), `.rpm` (63 742 288 Б),
-`.tar.gz` (62 446 329 Б), windows `.zip` (47 190 978 Б), `PdfToAll_0.1.34_x64-setup.exe` (48 870 146 Б),
-`PdfToAll_0.1.34_x64_en-US.msi` (50 106 368 Б), `SHA256SUMS.txt` (579 Б) и
-**OCR engine pack 1.0.11** (`pdftoall-engines-1.0.11-windows-x64.zip`, 1 812 625 388 Б, SHA-256
-`9afa9cab189c9d259602e9e0c29286658df6a822a2728decafde6b6f8f4e4d3e`, workflow `engine-pack.yml` run
-`51652990018`); в паке version 1.0.11 и код `pdftoall 0.1.34` с исправленным форматированием. Предыдущий релиз
-v0.1.33 (engine pack 1.0.10, UniDoc 0.2.0) и более старые остаются в истории.
+Текущая версия `0.1.35`; релиз v0.1.35 опубликован с `.deb` (63 675 002 Б), `.rpm` (63 770 616 Б),
+`.tar.gz` (62 473 371 Б), windows `.zip` (47 218 136 Б), `PdfToAll_0.1.35_x64-setup.exe` (48 898 279 Б),
+`PdfToAll_0.1.35_x64_en-US.msi` (50 130 944 Б), `SHA256SUMS.txt` (579 Б) и
+**OCR engine pack 1.0.12** (`pdftoall-engines-1.0.12-windows-x64.zip`, 1 812 651 052 Б, SHA-256
+`21ca4932f8a8e6f01c73f4799a449b8810356deeed792e0301a1a8fc622f7dcf`, workflow `engine-pack.yml` run
+`51705579147`); в паке version 1.0.12 и код `pdftoall 0.1.35` с обновлёнными рендерерами. Предыдущие релизы
+v0.1.34 (pack 1.0.11, UniDoc 0.2.1), v0.1.33 и более старые остаются в истории.
 
 ## Как устроено (и почему именно так)
 
@@ -495,7 +519,7 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
   изображения max-width 100%, пунктирный `.md-page-break`, `@media print` page-break).
 - `packaging/build_engine_pack.py` собирает engine pack ZIP (docling + marker + embeddable Python 3.12.10 +
   модели + код `pdftoall`); в v0.1.22 код упакован с layout-рендерером/новым ingest и версией 1.0.2; Rust
-  `ENGINE_PACK_VERSION=1.0.11`, `ENGINE_PACK_URL` → `v0.1.34/pdftoall-engines-1.0.11-windows-x64.zip` (актуально для 0.1.34; 1.0.10 остался на v0.1.33, 1.0.9 — на v0.1.32).
+  `ENGINE_PACK_VERSION=1.0.12`, `ENGINE_PACK_URL` → `v0.1.35/pdftoall-engines-1.0.12-windows-x64.zip` (актуально для 0.1.35; 1.0.11 остался на v0.1.34, 1.0.10 — на v0.1.33).
 - `render/markdown.py` (v0.1.31) — Markdown (`.md`): `_prepare_flow_blocks` для OCR-группировки,
   `_block_line_groups`/`_block_runs` (строки в абзац, маркеры списков снимаются с runs, inline-стили
   `TextRun`: `**bold**`, `*italic*`, `***both***`, `<u>`, `<span style="color:#...">`, моно `` `code` ``;
@@ -627,6 +651,28 @@ PDF ──▶ движок ──▶ Document (model.py) ──▶ рендер�
 
 ## Что проверено запуском
 
+- **v0.1.35 / UniDoc v0.2.2 (проверено 25.12.2026, реальные файлы из Downloads):**
+  сверены flow- и layout-DOCX на `Условия полетов в арктике 2022 год.pdf` (76 стр.) и `document_1.pdf`
+  (2 стр., ландшафтная форма). В UniDoc: loose-границы глифов + baseline из `FPDFText_GetCharOrigin`
+  (и fallback на tight), `marker_body_x`, многострочные повёрнутые заголовки таблиц (`rotated_cell_lines`
+  по x-кластерам, позиционные/множественные пробелы), `TableCell.valign`/`line_pitch`, исправление
+  flush-left ячеек (R1C0 p29 больше не `center`); тест `vertical_multiline_cell_glyphs_report_rotation`
+  обновлён под несколько строк. В PdfToAll: flow-DOCX (`_render_flow_docx`) — baseline/leading без дрейфа,
+  dash-маркеры без лишнего `•` (устранён 77-й лишний лист из-за переноса на p64), симметричное
+  центрирование заголовков (doc1), таблицы `jc=left` + `tblInd` с компенсацией левого поля первой ячейки
+  (p51 сдвиг −7,4 pt устранён; совпадение bbox 50,3..378,2), положительный/отрицательный трекинг по ширине,
+  VML-колонтитулы и фоновые украшения, TOC-строки/номера, картинки inline; обновлены layout-калибровки
+  `tblpX/Y` и тесты (`246 passed, 1 skipped`; новые `tests/test_flow_geometry.py` — 4 теста). Метрики
+  Word-рендера (MAE/доли): flow p2 12,5 / p3 5,3 / p4 1,2 / p12 6,3 / p25 1,8 / p28 10,3 / p29 11,3 /
+  p36 5,1 / p45 4,3 / p51 6,2 / p65 1,7; layout p2 13,3 / p3 5,9 / p4 1,2 / p12 5,4 / p28 4,8 / p29 5,5 /
+  p36 5,4 / p51 7,5; doc1 flow 13,1/11,2, layout 11,9/9,8; слова/строки совпадают по координатам
+  (p2/p3/p12/p28/p29/p36/p45/p51/p65; doc1 197/197 и 214/214 слов при `x_tolerance=1`). Rust **262 passed**,
+  PdfToAll **246 passed, 1 skipped**, `ruff`/`node --check`/`cargo fmt`/`cargo clippy`/`version.py --check
+  --tag 0.1.35` чистые. Live на установленной 0.1.35 (NSIS, SHA-256 совпал): pack 1.0.11→1.0.12 из UI
+  (244 с, кнопка снова enabled без reload), UniDoc 0.2.1→0.2.2 из UI (8,4 с, тост), `/health` `0.1.35`,
+  все движки true; API-конвертация установленным backend: арктика flow 3,44 с / layout 1,15 с,
+  `document_1` flow 0,44 с / layout 0,15 с; Word-рендер результатов — 76/76/2/2 страницы, `word/document.xml`
+  побайтно совпадает с локально проверенными файлами; приложение закрыто, порты 8765/9223 свободны.
 - **v0.1.34 / UniDoc v0.2.1 (проверено 25.12.2026, реальные файлы из Downloads):**
   проверены `Условия полетов в арктике 2022 год.pdf` (76 стр., 3 таблицы, TOC, 11 изображений) и
   `document_1.pdf` (2 ландшафтные стр., сложная merged-форма, 2 таблицы, фоновая синяя рамка). В
